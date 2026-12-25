@@ -16,210 +16,126 @@
   body{
     font-family:"Segoe UI",Tahoma,Gurmukhi MN,system-ui,-apple-system,Arial,sans-serif;
     background:var(--bg); color:var(--text); line-height:1.5;
-    -webkit-font-smoothing:antialiased;
-    overflow-x:hidden;
+    -webkit-font-smoothing:antialiased; overflow-x:hidden;
   }
-
-  /* HEADER */
   .plrs-header{
     background:linear-gradient(90deg,var(--navy-dark),var(--navy) 55%,#1558b0);
     color:#fff;display:flex;align-items:center;justify-content:space-between;
     padding:8px 14px;gap:8px;box-shadow:0 2px 8px rgba(0,0,0,.25);
     position:sticky;top:0;z-index:60;min-height:58px;
   }
-  .plrs-left{display:flex;align-items:center;gap:10px;min-width:0;flex-shrink:1}
-  .plrs-logo{
-    width:40px;height:40px;border-radius:50%;background:#fff;color:var(--navy);
-    display:flex;align-items:center;justify-content:center;font-size:20px;flex-shrink:0;
-  }
+  .plrs-left{display:flex;align-items:center;gap:10px;min-width:0}
+  .plrs-logo{width:40px;height:40px;border-radius:50%;background:#fff;color:var(--navy);
+    display:flex;align-items:center;justify-content:center;font-size:20px;flex-shrink:0}
   .plrs-logo-text{font-size:14px;font-weight:700;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .plrs-logo-text span{display:block;font-size:10px;font-weight:500;opacity:.9}
-  .plrs-title{text-align:center;flex:1;min-width:0;display:none}
-  .plrs-title .pa{font-size:16px;font-weight:700}
-  .plrs-title .en{font-size:12px;letter-spacing:.06em;opacity:.9}
-  .plrs-actions{display:flex;align-items:center;gap:5px;flex-wrap:nowrap;justify-content:flex-end;flex-shrink:0}
-  .font-btn{
-    background:#fff;color:var(--navy);border:none;border-radius:4px;
-    padding:3px 6px;font-size:11px;font-weight:700;cursor:pointer;display:none;
-  }
-  .login-btn{
-    background:#1565c0;color:#fff;border:none;border-radius:5px;
+  .plrs-actions{display:flex;align-items:center;gap:5px;justify-content:flex-end;flex-shrink:0}
+  .login-btn{background:#1565c0;color:#fff;border:none;border-radius:5px;
     padding:6px 10px;font-size:11.5px;font-weight:700;cursor:pointer;
-    display:inline-flex;align-items:center;gap:4px;white-space:nowrap;
-  }
+    display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
   .login-btn.green{background:#2e7d32}
-  .menu-toggle{
-    display:inline-flex;background:#1558b0;color:#fff;border:1px solid rgba(255,255,255,.35);
-    border-radius:5px;padding:6px 9px;font-size:17px;cursor:pointer;flex-shrink:0;
-  }
-
-  /* LAYOUT */
+  .menu-toggle{display:inline-flex;background:#1558b0;color:#fff;
+    border:1px solid rgba(255,255,255,.35);border-radius:5px;
+    padding:6px 9px;font-size:17px;cursor:pointer;flex-shrink:0}
   .layout{display:flex;min-height:calc(100vh - 58px)}
-
-  /* SIDEBAR */
-  .sidebar{
-    width:230px;flex-shrink:0;
-    background:linear-gradient(180deg,#0b3d91,#082c6b);color:#fff;
-    position:sticky;top:58px;align-self:flex-start;
-    height:calc(100vh - 58px);overflow-y:auto;
-  }
-  .sidebar a{
-    display:flex;align-items:flex-start;gap:9px;padding:11px 14px;
+  .sidebar{width:230px;flex-shrink:0;background:linear-gradient(180deg,#0b3d91,#082c6b);
+    color:#fff;position:sticky;top:58px;align-self:flex-start;
+    height:calc(100vh - 58px);overflow-y:auto}
+  .sidebar a{display:flex;align-items:flex-start;gap:9px;padding:11px 14px;
     color:#e6efff;text-decoration:none;font-size:13px;line-height:1.3;
-    border-bottom:1px solid rgba(255,255,255,.08);
-  }
+    border-bottom:1px solid rgba(255,255,255,.08)}
   .sidebar a:hover{background:#1558b0}
   .sidebar a .ico{width:20px;text-align:center;font-size:13px;flex-shrink:0}
   .sidebar a .lbl b{display:block;font-weight:600}
   .sidebar a .lbl span{display:block;font-size:10.5px;opacity:.85}
-  .sidebar .sec-title{
-    font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;
-    opacity:.65;padding:12px 14px 6px;
-  }
-
-  /* MAIN */
+  .sidebar .sec-title{font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;
+    opacity:.65;padding:12px 14px 6px}
   .main{flex:1;min-width:0;padding:16px 18px 40px}
   .wrap{max-width:1080px;margin:0 auto}
-  .page-card{
-    background:rgba(255,255,255,.95);border:1px solid #e1ebf7;border-radius:14px;
-    box-shadow:0 3px 14px rgba(11,61,145,.08);padding:22px 20px 26px;
-  }
-
-  /* HEADLINE */
+  .page-card{background:rgba(255,255,255,.95);border:1px solid #e1ebf7;border-radius:14px;
+    box-shadow:0 3px 14px rgba(11,61,145,.08);padding:22px 20px 26px}
   .headline{text-align:center;margin-bottom:20px}
-  .headline .pill{
-    display:inline-block;background:linear-gradient(90deg,#1558b0,#2b8cf0);
-    color:#fff;padding:7px 22px;border-radius:22px;font-size:15px;font-weight:700;
-  }
+  .headline .pill{display:inline-block;background:linear-gradient(90deg,#1558b0,#2b8cf0);
+    color:#fff;padding:7px 22px;border-radius:22px;font-size:15px;font-weight:700}
   .headline p{margin-top:8px;color:var(--muted);font-size:13px}
-
-  /* UPLOAD */
-  .new-card{
-    border:2px solid #6fa8f5;background:linear-gradient(180deg,#ffffff 0%,#e7f1ff 100%);
+  .new-card{border:2px solid #6fa8f5;background:linear-gradient(180deg,#ffffff 0%,#e7f1ff 100%);
     border-radius:14px;padding:20px 16px 22px;text-align:center;
-    box-shadow:0 4px 16px rgba(21,88,176,.12);margin-bottom:22px;
-  }
+    box-shadow:0 4px 16px rgba(21,88,176,.12);margin-bottom:22px}
   .new-card .new-tag{color:#e53935;font-weight:800;font-size:13px;margin-bottom:4px}
   .new-card h2{font-size:17px;color:#0b3d91;font-weight:700;margin-bottom:4px}
   .new-card .sub{font-size:12.5px;color:#37474f;margin-bottom:14px}
-
-  .dropzone{
-    border:2px dashed #1a73e8;border-radius:12px;padding:22px 12px;text-align:center;
-    background:linear-gradient(180deg,#f8fbff,#eef6ff);cursor:pointer;
-    max-width:700px;margin:0 auto;
-  }
+  .dropzone{border:2px dashed #1a73e8;border-radius:12px;padding:22px 12px;text-align:center;
+    background:linear-gradient(180deg,#f8fbff,#eef6ff);cursor:pointer;max-width:700px;margin:0 auto}
   .dropzone.drag{background:#dceeff;border-color:#0b3d91}
   .dropzone .up-ico{font-size:40px;color:#d32f2f;display:block;margin-bottom:4px}
   .dropzone .t1{font-size:15px;font-weight:700;color:#0b3d91;margin-bottom:3px}
   .dropzone .t2{font-size:12px;color:var(--muted);margin-bottom:10px}
-
-  .btn{
-    display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;
     padding:9px 18px;border-radius:6px;border:none;cursor:pointer;
-    font-size:13.5px;font-weight:600;text-decoration:none;
-  }
+    font-size:13.5px;font-weight:600;text-decoration:none}
   .btn-outline{background:#fff;border:1.5px solid #1a73e8;color:#1a73e8}
   .btn-primary{background:linear-gradient(135deg,#1558b0,#2b8cf0);color:#fff}
   .btn-primary:disabled{opacity:.6;cursor:not-allowed}
   .btn-success{background:linear-gradient(135deg,#1b8a3c,#2ea44f);color:#fff}
-
-  .file-pill{
-    display:none;margin:8px auto 0;padding:6px 12px;
-    background:var(--green-bg);border:1px solid #81c784;border-radius:18px;
-    color:var(--green);font-weight:600;font-size:12px;max-width:95%;
-    word-break:break-all;
-  }
+  .file-pill{display:none;margin:8px auto 0;padding:6px 12px;background:var(--green-bg);
+    border:1px solid #81c784;border-radius:18px;color:var(--green);font-weight:600;
+    font-size:12px;max-width:95%;word-break:break-all}
   .submit-row{text-align:center;margin-top:14px}
-
-  .status{display:none;margin-top:14px;padding:10px 12px;border-radius:8px;font-size:12.5px;font-weight:500}
+  .status{display:none;margin-top:14px;padding:10px 12px;border-radius:8px;
+    font-size:12.5px;font-weight:500}
   .status.processing{background:var(--amber-bg);border:1px solid #ffd54f;color:#6d4c41}
   .status.success{background:var(--green-bg);border:1px solid #81c784;color:#14532d}
   .status.error{background:#ffebee;border:1px solid #e57373;color:#b71c1c}
-
-  .result{
-    display:none;margin-top:16px;padding:16px;border-radius:10px;
-    background:linear-gradient(180deg,#e8f5e9,#f1f8e9);border:1px solid #81c784;text-align:center;
-  }
+  .result{display:none;margin-top:16px;padding:16px;border-radius:10px;
+    background:linear-gradient(180deg,#e8f5e9,#f1f8e9);border:1px solid #81c784;text-align:center}
   .result h3{color:#14532d;font-size:15px;margin-bottom:4px}
   .result p{color:#444;font-size:12.5px;margin-bottom:10px}
-
-  /* OPTION GRID */
   .opt-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-  .opt-card{
-    background:linear-gradient(180deg,#ffffff 0%,#f2f8ff 100%);
+  .opt-card{background:linear-gradient(180deg,#ffffff 0%,#f2f8ff 100%);
     border:1px solid #b9d4f5;border-radius:10px;padding:16px 10px;text-align:center;
-    box-shadow:0 2px 8px rgba(21,88,176,.08);
-  }
+    box-shadow:0 2px 8px rgba(21,88,176,.08)}
   .opt-card .pa{font-size:14px;font-weight:700;color:#0b3d91;margin-bottom:2px}
   .opt-card .en{font-size:12px;color:#37474f}
-
-  /* SECTION HEAD */
-  .sec-head{
-    text-align:center;font-size:17px;font-weight:700;color:#0b3d91;
-    margin:24px 0 14px;position:relative;
-  }
-  .sec-head::after{
-    content:"";display:block;width:54px;height:3px;border-radius:2px;
-    background:linear-gradient(90deg,#2b8cf0,#0b3d91);margin:7px auto 0;
-  }
-
-  /* NOTICES */
+  .sec-head{text-align:center;font-size:17px;font-weight:700;color:#0b3d91;
+    margin:24px 0 14px;position:relative}
+  .sec-head::after{content:"";display:block;width:54px;height:3px;border-radius:2px;
+    background:linear-gradient(90deg,#2b8cf0,#0b3d91);margin:7px auto 0}
   .notices{display:grid;grid-template-columns:1fr 1fr;gap:14px}
-  .notice{background:linear-gradient(180deg,#fffdf5,#fff8e1);border:1px solid #ffe082;border-radius:10px;padding:14px 16px}
+  .notice{background:linear-gradient(180deg,#fffdf5,#fff8e1);border:1px solid #ffe082;
+    border-radius:10px;padding:14px 16px}
   .notice.info{background:linear-gradient(180deg,#f1f8e9,#e8f5e9);border-color:#a5d6a7}
   .notice h4{font-size:14px;color:var(--amber);margin-bottom:6px}
   .notice.info h4{color:#1b5e20}
   .notice ul{padding-left:18px}
   .notice li{font-size:12.5px;color:#5d4037;margin-bottom:4px}
   .notice.info li{color:#1b5e20}
-
-  /* FOOTER */
-  .footer{
-    background:linear-gradient(90deg,#082c6b,#0b3d91);
-    color:#fff;margin-top:26px;padding:16px 14px 12px;font-size:12.5px;
-  }
+  .footer{background:linear-gradient(90deg,#082c6b,#0b3d91);color:#fff;
+    margin-top:26px;padding:16px 14px 12px;font-size:12.5px}
   .footer ul{padding-left:18px;margin-bottom:6px}
   .footer li{opacity:.9;margin-bottom:3px}
   .footer .center{text-align:center;opacity:.9;margin-top:4px}
-
-  /* MODALS */
-  .modal-bg{
-    display:none;position:fixed;inset:0;background:rgba(0,0,0,.55);
-    z-index:100;align-items:center;justify-content:center;padding:12px;
-  }
-  .modal-box{
-    background:#fff;border-radius:12px;padding:20px;width:100%;max-width:420px;
-    max-height:92vh;overflow-y:auto;box-shadow:0 10px 40px rgba(0,0,0,.3);
-  }
+  .modal-bg{display:none;position:fixed;inset:0;background:rgba(0,0,0,.55);
+    z-index:100;align-items:center;justify-content:center;padding:12px}
+  .modal-box{background:#fff;border-radius:12px;padding:20px;width:100%;max-width:420px;
+    max-height:92vh;overflow-y:auto;box-shadow:0 10px 40px rgba(0,0,0,.3)}
   .modal-box h3{margin-bottom:12px;color:#0b3d91;font-size:17px}
-  .modal-box input{
-    width:100%;padding:11px;margin-bottom:8px;border:1px solid #ccc;border-radius:7px;
-    font-size:14.5px;font-family:inherit;
-  }
+  .modal-box input{width:100%;padding:11px;margin-bottom:8px;border:1px solid #ccc;
+    border-radius:7px;font-size:14.5px;font-family:inherit}
   .modal-box input:focus{outline:none;border-color:#1a73e8}
   .modal-box .err{color:#c62828;font-size:12px;margin-bottom:8px;min-height:16px}
   .modal-box .ok{color:#1b8a3c;font-size:12px;margin-bottom:8px;min-height:16px}
-
-  /* USER BOX */
-  #userBox{display:none;align-items:center;gap:5px;flex-wrap:nowrap}
-  #walletBox{
-    background:#fff;color:#0b3d91;padding:4px 8px;border-radius:14px;
-    font-weight:700;font-size:12px;white-space:nowrap;
-  }
-  #userName{font-size:11.5px;font-weight:700;max-width:80px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-
-  /* MOBILE */
+  #userBox{display:none;align-items:center;gap:5px}
+  #walletBox{background:#fff;color:#0b3d91;padding:4px 8px;border-radius:14px;
+    font-weight:700;font-size:12px;white-space:nowrap}
+  #userName{font-size:11.5px;font-weight:700;max-width:80px;overflow:hidden;
+    text-overflow:ellipsis;white-space:nowrap}
   @media (max-width: 860px){
-    .plrs-title{display:none}
-    .sidebar{
-      position:fixed;left:0;top:58px;bottom:0;width:250px;z-index:65;
+    .sidebar{position:fixed;left:0;top:58px;bottom:0;width:250px;z-index:65;
       transform:translateX(-105%);transition:.25s;height:auto;
-      box-shadow:4px 0 18px rgba(0,0,0,.3);
-    }
+      box-shadow:4px 0 18px rgba(0,0,0,.3)}
     .sidebar.open{transform:translateX(0)}
     .main{padding:12px 10px 34px}
     .page-card{padding:16px 12px 20px;border-radius:12px}
-    .opt-grid{grid-template-columns:1fr 1fr;gap:10px}
     .notices{grid-template-columns:1fr}
     .new-card{padding:16px 12px 18px}
     .headline .pill{font-size:13px;padding:6px 18px}
@@ -231,7 +147,6 @@
     #userName{max-width:60px;font-size:10.5px}
     #walletBox{font-size:11px;padding:3px 7px}
   }
-
   @media (max-width: 420px){
     .opt-grid{grid-template-columns:1fr}
     .dropzone{padding:18px 10px}
@@ -245,22 +160,12 @@
 </head>
 <body>
 
-<!-- HEADER -->
 <header class="plrs-header">
   <div class="plrs-left">
     <button class="menu-toggle" id="menuBtn">☰</button>
     <div class="plrs-logo">⚖️</div>
-    <div class="plrs-logo-text">
-      ਆਨਲਾਈਨ ਸੇਵਾ
-      <span>Online Service</span>
-    </div>
+    <div class="plrs-logo-text">ਆਨਲਾਈਨ ਸੇਵਾ<span>Online Service</span></div>
   </div>
-
-  <div class="plrs-title">
-    <div class="pa">ਈਜ਼ੀ ਸੇਵਾ</div>
-    <div class="en">EASY SERVICE</div>
-  </div>
-
   <div class="plrs-actions">
     <span id="guestArea">
       <button class="login-btn" onclick="openAuth('login')">🔒 Login</button>
@@ -275,7 +180,6 @@
 </header>
 
 <div class="layout">
-  <!-- SIDEBAR -->
   <aside class="sidebar" id="sidebar">
     <div class="sec-title">ਸੇਵਾਵਾਂ / Services</div>
     <a href="#top"><span class="ico">🏠</span><span class="lbl"><b>ਮੁੱਖ ਪੰਨਾ</b><span>Home</span></span></a>
@@ -285,7 +189,6 @@
     <a href="#help"><span class="ico">❓</span><span class="lbl"><b>ਮਦਦ / FAQ</b><span>Help</span></span></a>
   </aside>
 
-  <!-- MAIN -->
   <main class="main" id="top">
     <div class="wrap">
       <div class="page-card">
@@ -298,7 +201,6 @@
           <div class="new-tag">***** NEW *****</div>
           <h2>ਦਸਤਾਵੇਜ਼ ਅੱਪਲੋਡ ਕਰੋ / Upload Document</h2>
           <div class="sub">ਆਪਣੀ PDF ਫਾਈਲ ਚੁਣੋ ਅਤੇ ਹੇਠਾਂ ਦਿੱਤੇ ਬਟਨ ਨਾਲ ਭੇਜੋ।</div>
-
           <form id="uploadForm" enctype="multipart/form-data">
             <div class="dropzone" id="dropzone">
               <span class="up-ico">📄</span>
@@ -312,9 +214,7 @@
               <button type="submit" id="submitBtn" class="btn btn-primary">🚀 ਅੱਪਲੋਡ ਕਰੋ / Upload</button>
             </div>
           </form>
-
           <div class="status" id="status"></div>
-
           <div class="result" id="result">
             <h3>✅ ਤੁਹਾਡਾ ਦਸਤਾਵੇਜ਼ ਤਿਆਰ ਹੈ</h3>
             <p>ਹੇਠਾਂ ਦਿੱਤੇ ਬਟਨ ਤੋਂ ਫਾਈਲ ਡਾਊਨਲੋਡ ਕਰੋ।</p>
@@ -334,22 +234,16 @@
 
         <h2 class="sec-head" id="notices">ਨੋਟਿਸ ਬੋਰਡ / Notice Board</h2>
         <div class="notices">
-          <div class="notice">
-            <h4>📢 ਨੋਟਿਸ</h4>
-            <ul>
-              <li>ਸੇਵਾ 24 ਘੰਟੇ ਉਪਲਬਧ ਹੈ।</li>
-              <li>ਸਿਰਫ਼ .pdf ਫਾਈਲਾਂ ਹੀ ਅੱਪਲੋਡ ਕਰੋ।</li>
-              <li>ਫਾਈਲ ਅੱਪਲੋਡ ਕਰਨ ਤੋਂ ਬਾਅਦ ਡਾਊਨਲੋਡ ਬਟਨ ਜ਼ਰੂਰ ਦਬਾਓ।</li>
-            </ul>
-          </div>
-          <div class="notice info">
-            <h4>ℹ️ ਜ਼ਰੂਰੀ ਜਾਣਕਾਰੀ</h4>
-            <ul>
-              <li>ਫਾਈਲ ਅੱਪਲੋਡ ਕਰਨ ਤੋਂ ਪਹਿਲਾਂ ਨਾਮ ਅਤੇ ਆਕਾਰ ਚੈੱਕ ਕਰੋ।</li>
-              <li>ਬ੍ਰਾਊਜ਼ਰ ਬੰਦ ਕਰਨ ਤੋਂ ਪਹਿਲਾਂ ਡਾਊਨਲੋਡ ਪੂਰਾ ਕਰੋ।</li>
-              <li>ਵੱਡੀਆਂ ਫਾਈਲਾਂ ਲਈ ਥੋੜ੍ਹਾ ਸਮਾਂ ਲੱਗ ਸਕਦਾ ਹੈ।</li>
-            </ul>
-          </div>
+          <div class="notice"><h4>📢 ਨੋਟਿਸ</h4><ul>
+            <li>ਸੇਵਾ 24 ਘੰਟੇ ਉਪਲਬਧ ਹੈ।</li>
+            <li>ਸਿਰਫ਼ .pdf ਫਾਈਲਾਂ ਹੀ ਅੱਪਲੋਡ ਕਰੋ।</li>
+            <li>ਫਾਈਲ ਅੱਪਲੋਡ ਕਰਨ ਤੋਂ ਬਾਅਦ ਡਾਊਨਲੋਡ ਬਟਨ ਜ਼ਰੂਰ ਦਬਾਓ।</li>
+          </ul></div>
+          <div class="notice info"><h4>ℹ️ ਜ਼ਰੂਰੀ ਜਾਣਕਾਰੀ</h4><ul>
+            <li>ਫਾਈਲ ਅੱਪਲੋਡ ਕਰਨ ਤੋਂ ਪਹਿਲਾਂ ਨਾਮ ਅਤੇ ਆਕਾਰ ਚੈੱਕ ਕਰੋ।</li>
+            <li>ਬ੍ਰਾਊਜ਼ਰ ਬੰਦ ਕਰਨ ਤੋਂ ਪਹਿਲਾਂ ਡਾਊਨਲੋਡ ਪੂਰਾ ਕਰੋ।</li>
+            <li>ਵੱਡੀਆਂ ਫਾਈਲਾਂ ਲਈ ਥੋੜ੍ਹਾ ਸਮਾਂ ਲੱਗ ਸਕਦਾ ਹੈ।</li>
+          </ul></div>
         </div>
 
         <h2 class="sec-head" id="help">ਆਮ ਸਵਾਲ / FAQ</h2>
@@ -383,23 +277,22 @@
 <div id="authModal" class="modal-bg">
   <div class="modal-box">
     <h3 id="authTitle">Register</h3>
-
     <div id="regFields">
       <input id="r_name" placeholder="ਪਹਿਲਾ ਨਾਮ *" />
       <input id="r_lastname" placeholder="ਆਖਰੀ ਨਾਮ / Surname (optional)" />
-      <input id="r_father" placeholder="ਪਿਤਾ ਦਾ ਨਾਮ" />
-      <input id="r_mobile" placeholder="ਮੋਬਾਈਲ ਨੰਬਰ *" />
-      <input id="r_gmail" placeholder="Gmail *" />
-      <input id="r_address" placeholder="ਪਤਾ" />
+      <input id="r_father" placeholder="ਪਿਤਾ ਦਾ ਨਾਮ *" />
+      <input id="r_mobile" placeholder="ਮੋਬਾਈਲ ਨੰਬਰ (10 ਅੰਕ) *" maxlength="10" inputmode="numeric" />
+      <input id="r_gmail" placeholder="Gmail (name@gmail.com) *" type="email" />
+      <input id="r_address" placeholder="ਪਤਾ *" />
     </div>
-
     <div id="loginFields" style="display:none;">
       <input id="l_identifier" placeholder="ਮੋਬਾਈਲ ਨੰਬਰ ਜਾਂ Gmail" />
     </div>
-
-    <input id="r_password" type="password" placeholder="ਪਾਸਵਰਡ *" />
+    <input id="r_password" type="password" placeholder="ਪਾਸਵਰਡ (8+ ਅੱਖਰ, ਅੱਖਰ + ਨੰਬਰ) *" />
+    <small style="display:block;color:#607d8b;font-size:11.5px;margin-bottom:8px;">
+      ਪਾਸਵਰਡ ਘੱਟੋ-ਘੱਟ 8 ਅੱਖਰਾਂ ਦਾ ਹੋਵੇ, ਜਿਸ ਵਿੱਚ ਅੱਖਰ ਅਤੇ ਨੰਬਰ ਦੋਵੇਂ ਹੋਣ।
+    </small>
     <div id="authError" class="err"></div>
-
     <button id="authSubmitBtn" onclick="doAuth()" class="btn btn-primary" style="width:100%;padding:12px;">Submit</button>
     <div id="forgotLink" style="display:none;text-align:center;margin-top:10px;">
       <a href="#" onclick="openForgot(); return false;" style="color:#1558b0;font-size:12.5px;">ਪਾਸਵਰਡ ਭੁੱਲ ਗਏ? / Forgot Password?</a>
@@ -412,11 +305,9 @@
 <div id="verifyModal" class="modal-bg">
   <div class="modal-box">
     <h3>ਈਮੇਲ ਵੈਰੀਫਿਕੇਸ਼ਨ</h3>
-    <p style="font-size:13px;color:#555;margin-bottom:10px;">
-      ਤੁਹਾਡੀ Gmail 'ਤੇ 6 ਅੰਕਾਂ ਦਾ OTP ਭੇਜ ਦਿੱਤਾ ਗਿਆ ਹੈ। ਉਹ ਇੱਥੇ ਭਰੋ।
-    </p>
+    <p style="font-size:13px;color:#555;margin-bottom:10px;">ਤੁਹਾਡੀ Gmail 'ਤੇ 6 ਅੰਕਾਂ ਦਾ OTP ਭੇਜ ਦਿੱਤਾ ਗਿਆ ਹੈ।</p>
     <input id="v_email" placeholder="Gmail" />
-    <input id="v_otp" placeholder="6 ਅੰਕਾਂ ਦਾ OTP" maxlength="6" />
+    <input id="v_otp" placeholder="6 ਅੰਕਾਂ ਦਾ OTP" maxlength="6" inputmode="numeric" />
     <div id="verifyMsg" class="err"></div>
     <button onclick="doVerifyEmail()" class="btn btn-primary" style="width:100%;padding:12px;">OTP ਜਾਂਚੋ</button>
     <button onclick="resendVerify()" class="btn" style="width:100%;padding:9px;margin-top:8px;background:#eaf2fb;color:#0b3d91;border:1px solid #b9d4f5;">OTP ਦੁਬਾਰਾ ਭੇਜੋ</button>
@@ -428,22 +319,18 @@
 <div id="forgotModal" class="modal-bg">
   <div class="modal-box">
     <h3>ਪਾਸਵਰਡ ਰੀਸੈਟ</h3>
-
     <div id="fpStep1">
       <input id="fp_email" placeholder="ਤੁਹਾਡੀ Gmail" />
       <button onclick="fpSendOtp()" class="btn btn-primary" style="width:100%;padding:12px;">OTP ਭੇਜੋ</button>
     </div>
-
     <div id="fpStep2" style="display:none;">
-      <input id="fp_otp" placeholder="6 ਅੰਕਾਂ ਦਾ OTP" maxlength="6" />
+      <input id="fp_otp" placeholder="6 ਅੰਕਾਂ ਦਾ OTP" maxlength="6" inputmode="numeric" />
       <button onclick="fpVerifyOtp()" class="btn btn-primary" style="width:100%;padding:12px;">OTP ਜਾਂਚੋ</button>
     </div>
-
     <div id="fpStep3" style="display:none;">
       <input id="fp_newpw" type="password" placeholder="ਨਵਾਂ ਪਾਸਵਰਡ" />
       <button onclick="fpResetPw()" class="btn btn-primary" style="width:100%;padding:12px;">ਪਾਸਵਰਡ ਬਦਲੋ</button>
     </div>
-
     <div id="fpMsg" class="err"></div>
     <button onclick="closeForgot()" class="btn" style="width:100%;padding:8px;margin-top:8px;background:#eee;color:#333;">Cancel</button>
   </div>
@@ -476,46 +363,59 @@ function openAuth(mode){
 }
 function closeAuth(){ authModal.style.display = 'none'; }
 
+/* Validation helpers */
+function isValidMobile(m){ return /^[6-9]\d{9}$/.test(m); }
+function isValidGmail(e){ return /^[a-z0-9._%+-]+@gmail\.com$/.test(e.toLowerCase()); }
+function validatePassword(pw){
+  if(pw.length < 8) return 'ਪਾਸਵਰਡ ਘੱਟੋ-ਘੱਟ 8 ਅੱਖਰਾਂ ਦਾ ਹੋਵੇ';
+  if(!/[A-Za-z]/.test(pw)) return 'ਪਾਸਵਰਡ ਵਿੱਚ ਅੱਖਰ ਹੋਣੇ ਚਾਹੀਦੇ ਹਨ';
+  if(!/\d/.test(pw)) return 'ਪਾਸਵਰਡ ਵਿੱਚ ਨੰਬਰ ਹੋਣਾ ਚਾਹੀਦਾ ਹੈ';
+  return '';
+}
+
 async function doAuth(){
   authError.textContent = '';
   const pw = document.getElementById('r_password').value.trim();
-  if (!pw) { authError.textContent = 'ਪਾਸਵਰਡ ਭਰੋ'; return; }
-
   let payload, url;
+
   if (authMode === 'register') {
     const firstName = document.getElementById('r_name').value.trim();
     const lastName = document.getElementById('r_lastname').value.trim();
     const fullName = (firstName + ' ' + lastName).trim();
+    const father = document.getElementById('r_father').value.trim();
+    const mobile = document.getElementById('r_mobile').value.trim();
+    const gmail = document.getElementById('r_gmail').value.trim();
+    const address = document.getElementById('r_address').value.trim();
+
+    if (!firstName) { authError.textContent = 'ਪਹਿਲਾ ਨਾਮ ਭਰੋ'; return; }
+    if (!father) { authError.textContent = 'ਪਿਤਾ ਦਾ ਨਾਮ ਭਰੋ'; return; }
+    if (!mobile) { authError.textContent = 'ਮੋਬਾਈਲ ਨੰਬਰ ਭਰੋ'; return; }
+    if (!isValidMobile(mobile)) { authError.textContent = 'ਮੋਬਾਈਲ ਨੰਬਰ 10 ਅੰਕਾਂ ਦਾ ਹੋਵੇ (6-9 ਨਾਲ ਸ਼ੁਰੂ)'; return; }
+    if (!gmail) { authError.textContent = 'Gmail ਭਰੋ'; return; }
+    if (!isValidGmail(gmail)) { authError.textContent = 'ਸਹੀ Gmail ਪਤਾ ਭਰੋ (ਜਿਵੇਂ name@gmail.com)'; return; }
+    if (!address) { authError.textContent = 'ਪਤਾ ਭਰੋ'; return; }
+    if (!pw) { authError.textContent = 'ਪਾਸਵਰਡ ਭਰੋ'; return; }
+    const pwErr = validatePassword(pw);
+    if (pwErr) { authError.textContent = pwErr; return; }
 
     payload = {
-      name: fullName,
-      father_name: document.getElementById('r_father').value.trim(),
-      mobile: document.getElementById('r_mobile').value.trim(),
-      gmail: document.getElementById('r_gmail').value.trim(),
-      address: document.getElementById('r_address').value.trim(),
-      password: pw
+      name: fullName, father_name: father, mobile: mobile,
+      gmail: gmail, address: address, password: pw
     };
-    if (!fullName || !payload.mobile || !payload.gmail) {
-      authError.textContent = 'ਨਾਮ, ਮੋਬਾਈਲ, Gmail ਭਰੋ';
-      return;
-    }
     url = '/api/register';
   } else {
-    payload = {
-      identifier: document.getElementById('l_identifier').value.trim(),
-      password: pw
-    };
-    if (!payload.identifier) { authError.textContent = 'ਮੋਬਾਈਲ ਜਾਂ Gmail ਭਰੋ'; return; }
+    const identifier = document.getElementById('l_identifier').value.trim();
+    if (!identifier) { authError.textContent = 'ਮੋਬਾਈਲ ਜਾਂ Gmail ਭਰੋ'; return; }
+    if (!pw) { authError.textContent = 'ਪਾਸਵਰਡ ਭਰੋ'; return; }
+    payload = { identifier, password: pw };
     url = '/api/login';
   }
 
   const r = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload)
   });
   const j = await r.json();
-
   if (!j.ok) {
     if (j.need_verify) {
       closeAuth();
@@ -525,7 +425,6 @@ async function doAuth(){
     authError.textContent = j.error || 'Error';
     return;
   }
-
   closeAuth();
   await refreshMe();
 }
@@ -553,7 +452,6 @@ async function doLogout(){
   await fetch('/api/logout', { method: 'POST' });
   await refreshMe();
 }
-
 refreshMe();
 
 /* Verify Email */
@@ -571,15 +469,12 @@ async function doVerifyEmail(){
   const otp = document.getElementById('v_otp').value.trim();
   const msg = document.getElementById('verifyMsg');
   if (!email || !otp) { msg.textContent = 'ਈਮੇਲ ਅਤੇ OTP ਭਰੋ'; return; }
-
   const r = await fetch('/api/verify-email', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ email, otp })
   });
   const j = await r.json();
   if (!j.ok) { msg.textContent = j.error; return; }
-
   msg.className = 'ok';
   msg.textContent = '✅ ਈਮੇਲ ਵੈਰੀਫਾਈ ਹੋ ਗਈ!';
   setTimeout(() => { closeVerify(); refreshMe(); }, 900);
@@ -590,8 +485,7 @@ async function resendVerify(){
   const msg = document.getElementById('verifyMsg');
   if (!email) { msg.textContent = 'ਈਮੇਲ ਭਰੋ'; return; }
   const r = await fetch('/api/resend-verify', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ email })
   });
   const j = await r.json();
@@ -643,7 +537,7 @@ async function fpResetPw(){
   const email = document.getElementById('fp_email').value.trim();
   const otp = document.getElementById('fp_otp').value.trim();
   const password = document.getElementById('fp_newpw').value.trim();
-  if(password.length < 6){ document.getElementById('fpMsg').textContent = 'ਘੱਟੋ-ਘੱਟ 6 ਅੱਖਰ'; return; }
+  if(password.length < 8){ document.getElementById('fpMsg').textContent = 'ਘੱਟੋ-ਘੱਟ 8 ਅੱਖਰ'; return; }
   const r = await fetch('/api/reset-password', {
     method:'POST', headers:{'Content-Type':'application/json'},
     body: JSON.stringify({email, otp, password})
@@ -678,7 +572,6 @@ async function fpResetPw(){
   }
 
   fileInput.addEventListener('change', e => showFile(e.target.files[0]));
-
   dropzone.addEventListener('click', e => {
     if(e.target.tagName !== 'INPUT' && e.target.tagName !== 'BUTTON') fileInput.click();
   });
@@ -738,7 +631,6 @@ async function fpResetPw(){
 
     submitBtn.disabled = false;
     submitBtn.textContent = '🚀 ਅੱਪਲੋਡ ਕਰੋ / Upload';
-
     await refreshMe();
   });
 })();
