@@ -436,7 +436,8 @@ async function refreshMe(){
     if (j.ok) {
       document.getElementById('guestArea').style.display = 'none';
       document.getElementById('userBox').style.display = 'flex';
-      document.getElementById('userName').textContent = j.user.name;
+      document.getElementById('userName').innerHTML =
+        j.user.name + '<br><span style="font-size:9px;opacity:.75;">' + j.user.user_id + '</span>';
       document.getElementById('walletBox').textContent = '₹' + j.user.wallet;
     } else {
       document.getElementById('guestArea').style.display = 'inline';
@@ -548,7 +549,7 @@ async function fpResetPw(){
   setTimeout(closeForgot, 1500);
 }
 
-/* Upload */
+/* Upload (no popup, direct process) */
 (function(){
   const fileInput = document.getElementById('pdf_file');
   const filePill  = document.getElementById('filePill');
@@ -562,7 +563,9 @@ async function fpResetPw(){
   function showFile(file){
     if(!file){ filePill.style.display='none'; return; }
     if(!file.name.toLowerCase().endsWith('.pdf')){
-      alert('ਕਿਰਪਾ ਕਰਕੇ ਸਿਰਫ਼ PDF ਫਾਈਲ ਚੁਣੋ।');
+      statusBox.className = 'status error';
+      statusBox.style.display = 'block';
+      statusBox.textContent = '❌ ਸਿਰਫ਼ PDF ਫਾਈਲ ਚੁਣੋ';
       fileInput.value=''; filePill.style.display='none'; return;
     }
     filePill.style.display='inline-block';
@@ -584,36 +587,39 @@ async function fpResetPw(){
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
-    if(!fileInput.files.length){ alert('ਕਿਰਪਾ ਕਰਕੇ ਪਹਿਲਾਂ PDF ਫਾਈਲ ਚੁਣੋ।'); return; }
+    if(!fileInput.files.length){
+      statusBox.className = 'status error';
+      statusBox.style.display = 'block';
+      statusBox.textContent = '❌ ਕਿਰਪਾ ਕਰਕੇ PDF ਫਾਈਲ ਚੁਣੋ';
+      return;
+    }
 
+    // Login check
     const meR = await fetch('/api/me');
     const meJ = await meR.json();
     if (!meJ.ok) { openAuth('login'); return; }
 
-    const fd1 = new FormData();
-    fd1.append('pdf_file', fileInput.files[0]);
-    const r1 = await fetch('/api/count-pages', { method: 'POST', body: fd1 });
-    const j1 = await r1.json();
-    if (!j1.ok) { alert(j1.error || 'Error'); return; }
-
-    const msg = `ਇਸ PDF ਵਿੱਚ ${j1.pages} ਪੇਜ ਹਨ।\nਰੇਟ: ₹${j1.price_per_page} ਪ੍ਰਤੀ ਪੇਜ\nਕੁੱਲ: ₹${j1.total}\n\nਤੁਹਾਡੇ ਵਾਲਿਟ ਵਿੱਚੋਂ ₹${j1.total} ਕੱਟੇ ਜਾਣਗੇ। ਜਾਰੀ ਰੱਖਣਾ ਹੈ?`;
-    if (!confirm(msg)) return;
-
     submitBtn.disabled = true;
-    submitBtn.textContent = '⏳ ਅੱਪਲੋਡ ਹੋ ਰਿਹਾ ਹੈ...';
-    resultBox.style.display='none';
+    submitBtn.textContent = '⏳ ਪ੍ਰੋਸੈਸ ਹੋ ਰਹੀ ਹੈ...';
+    resultBox.style.display = 'none';
     statusBox.className = 'status processing';
-    statusBox.style.display='block';
+    statusBox.style.display = 'block';
     statusBox.textContent = '⏳ ਤੁਹਾਡੀ ਫਾਈਲ ਪ੍ਰੋਸੈਸ ਹੋ ਰਹੀ ਹੈ...';
 
-    const fd2 = new FormData();
-    fd2.append('pdf_file', fileInput.files[0]);
-    const r2 = await fetch('/upload', { method: 'POST', body: fd2 });
+    const fd = new FormData();
+    fd.append('pdf_file', fileInput.files[0]);
+    const r2 = await fetch('/upload', { method: 'POST', body: fd });
 
     if (!r2.ok) {
-      const t = await r2.text();
+      let errMsg = 'Error';
+      try {
+        const j = await r2.json();
+        errMsg = j.error || 'Error';
+      } catch (_) {
+        errMsg = await r2.text();
+      }
       statusBox.className = 'status error';
-      statusBox.textContent = '❌ ' + t;
+      statusBox.textContent = '❌ ' + errMsg;
       submitBtn.disabled = false;
       submitBtn.textContent = '🚀 ਅੱਪਲੋਡ ਕਰੋ / Upload';
       return;
@@ -624,9 +630,13 @@ async function fpResetPw(){
     dlLink.href = url;
     dlLink.setAttribute('download', fileInput.files[0].name.replace(/\.pdf$/i, '') + '_ready.pdf');
 
+    const pages = r2.headers.get('X-Pages') || '?';
+    const cost = r2.headers.get('X-Cost') || '?';
+    const newBal = r2.headers.get('X-New-Balance') || '?';
+
     statusBox.className = 'status success';
-    statusBox.textContent = `✅ ਤਿਆਰ! ${r2.headers.get('X-Pages')} ਪੇਜ, ₹${r2.headers.get('X-Cost')} ਕੱਟੇ। ਬਾਕੀ ਵਾਲਿਟ: ₹${r2.headers.get('X-New-Balance')}`;
-    resultBox.style.display='block';
+    statusBox.textContent = `✅ ਤਿਆਰ! ${pages} ਪੇਜ, ₹${cost} ਕੱਟੇ। ਬਾਕੀ ਵਾਲਿਟ: ₹${newBal}`;
+    resultBox.style.display = 'block';
     dlLink.click();
 
     submitBtn.disabled = false;
