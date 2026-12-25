@@ -6,20 +6,10 @@
 <title>ਈਜ਼ੀ ਸੇਵਾ / Easy Service</title>
 <style>
   :root{
-    --navy:#0b3d91;
-    --navy-dark:#082c6b;
-    --blue:#1558b0;
-    --blue-light:#2b8cf0;
-    --bg:#eef3fa;
-    --card:#ffffff;
-    --text:#1f2937;
-    --muted:#5a6b7d;
-    --line:#d6e2f0;
-    --green:#1b8a3c;
-    --green-bg:#e8f5e9;
-    --amber:#8d6e63;
-    --amber-bg:#fff8e1;
-    --radius:12px;
+    --navy:#0b3d91; --navy-dark:#082c6b; --blue:#1558b0; --blue-light:#2b8cf0;
+    --bg:#eef3fa; --card:#ffffff; --text:#1f2937; --muted:#5a6b7d;
+    --line:#d6e2f0; --green:#1b8a3c; --green-bg:#e8f5e9;
+    --amber:#8d6e63; --amber-bg:#fff8e1; --radius:12px;
   }
   *{box-sizing:border-box;margin:0;padding:0}
   html,body{height:100%}
@@ -386,11 +376,43 @@
       <input id="r_address" placeholder="ਪਤਾ" />
     </div>
 
+    <div id="loginFields" style="display:none;">
+      <input id="l_identifier" placeholder="ਮੋਬਾਈਲ ਨੰਬਰ ਜਾਂ Gmail" />
+    </div>
+
     <input id="r_password" type="password" placeholder="ਪਾਸਵਰਡ" />
     <div id="authError" class="err"></div>
 
     <button onclick="doAuth()" class="btn btn-primary" style="width:100%;padding:12px;">Submit</button>
+    <div id="forgotLink" style="display:none;text-align:center;margin-top:10px;">
+      <a href="#" onclick="openForgot(); return false;" style="color:#1558b0;font-size:13px;">ਪਾਸਵਰਡ ਭੁੱਲ ਗਏ? / Forgot Password?</a>
+    </div>
     <button onclick="closeAuth()" class="btn" style="width:100%;padding:8px;margin-top:8px;background:#eee;color:#333;">Cancel</button>
+  </div>
+</div>
+
+<!-- FORGOT PASSWORD MODAL -->
+<div id="forgotModal" class="modal-bg">
+  <div class="modal-box">
+    <h3>ਪਾਸਵਰਡ ਰੀਸੈਟ</h3>
+
+    <div id="fpStep1">
+      <input id="fp_email" placeholder="ਤੁਹਾਡੀ Gmail" />
+      <button onclick="fpSendOtp()" class="btn btn-primary" style="width:100%;padding:12px;">OTP ਭੇਜੋ</button>
+    </div>
+
+    <div id="fpStep2" style="display:none;">
+      <input id="fp_otp" placeholder="6 ਅੰਕਾਂ ਦਾ OTP" maxlength="6" />
+      <button onclick="fpVerifyOtp()" class="btn btn-primary" style="width:100%;padding:12px;">OTP ਜਾਂਚੋ</button>
+    </div>
+
+    <div id="fpStep3" style="display:none;">
+      <input id="fp_newpw" type="password" placeholder="ਨਵਾਂ ਪਾਸਵਰਡ" />
+      <button onclick="fpResetPw()" class="btn btn-primary" style="width:100%;padding:12px;">ਪਾਸਵਰਡ ਬਦਲੋ</button>
+    </div>
+
+    <div id="fpMsg" class="err"></div>
+    <button onclick="closeForgot()" class="btn" style="width:100%;padding:8px;margin-top:8px;background:#eee;color:#333;">Cancel</button>
   </div>
 </div>
 
@@ -417,12 +439,16 @@ let authMode = 'register';
 const authModal = document.getElementById('authModal');
 const authTitle = document.getElementById('authTitle');
 const regFields = document.getElementById('regFields');
+const loginFields = document.getElementById('loginFields');
+const forgotLink = document.getElementById('forgotLink');
 const authError = document.getElementById('authError');
 
 function openAuth(mode){
   authMode = mode;
   authTitle.textContent = mode === 'register' ? 'Register' : 'Login';
   regFields.style.display = mode === 'register' ? 'block' : 'none';
+  loginFields.style.display = mode === 'login' ? 'block' : 'none';
+  forgotLink.style.display = mode === 'login' ? 'block' : 'none';
   authError.textContent = '';
   authModal.style.display = 'flex';
 }
@@ -433,7 +459,7 @@ async function doAuth(){
   const pw = document.getElementById('r_password').value.trim();
   if (!pw) { authError.textContent = 'ਪਾਸਵਰਡ ਭਰੋ'; return; }
 
-  let payload;
+  let payload, url;
   if (authMode === 'register') {
     payload = {
       name: document.getElementById('r_name').value.trim(),
@@ -444,15 +470,16 @@ async function doAuth(){
       password: pw
     };
     if (!payload.name || !payload.mobile) { authError.textContent = 'ਨਾਮ ਅਤੇ ਮੋਬਾਈਲ ਭਰੋ'; return; }
+    url = '/api/register';
   } else {
     payload = {
-      mobile: document.getElementById('r_mobile').value.trim(),
+      identifier: document.getElementById('l_identifier').value.trim(),
       password: pw
     };
-    if (!payload.mobile) { authError.textContent = 'ਮੋਬਾਈਲ ਭਰੋ'; return; }
+    if (!payload.identifier) { authError.textContent = 'ਮੋਬਾਈਲ ਜਾਂ Gmail ਭਰੋ'; return; }
+    url = '/api/login';
   }
 
-  const url = authMode === 'register' ? '/api/register' : '/api/login';
   const r = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -490,6 +517,61 @@ async function doLogout(){
 }
 
 refreshMe();
+
+/* ---------- Forgot password ---------- */
+const forgotModal = document.getElementById('forgotModal');
+function openForgot(){
+  authModal.style.display = 'none';
+  forgotModal.style.display = 'flex';
+  document.getElementById('fpStep1').style.display = 'block';
+  document.getElementById('fpStep2').style.display = 'none';
+  document.getElementById('fpStep3').style.display = 'none';
+  document.getElementById('fpMsg').textContent = '';
+}
+function closeForgot(){ forgotModal.style.display = 'none'; }
+
+async function fpSendOtp(){
+  const email = document.getElementById('fp_email').value.trim();
+  if(!email){ document.getElementById('fpMsg').textContent = 'ਈਮੇਲ ਭਰੋ'; return; }
+  const r = await fetch('/api/forgot-password', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({email})
+  });
+  const j = await r.json();
+  if(!j.ok){ document.getElementById('fpMsg').textContent = j.error; return; }
+  document.getElementById('fpStep1').style.display = 'none';
+  document.getElementById('fpStep2').style.display = 'block';
+  document.getElementById('fpMsg').textContent = 'OTP ਈਮੇਲ \'ਤੇ ਭੇਜ ਦਿੱਤਾ ਗਿਆ';
+}
+
+async function fpVerifyOtp(){
+  const email = document.getElementById('fp_email').value.trim();
+  const otp = document.getElementById('fp_otp').value.trim();
+  const r = await fetch('/api/verify-otp', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({email, otp})
+  });
+  const j = await r.json();
+  if(!j.ok){ document.getElementById('fpMsg').textContent = j.error; return; }
+  document.getElementById('fpStep2').style.display = 'none';
+  document.getElementById('fpStep3').style.display = 'block';
+  document.getElementById('fpMsg').textContent = 'OTP ਸਹੀ ਹੈ, ਨਵਾਂ ਪਾਸਵਰਡ ਭਰੋ';
+}
+
+async function fpResetPw(){
+  const email = document.getElementById('fp_email').value.trim();
+  const otp = document.getElementById('fp_otp').value.trim();
+  const password = document.getElementById('fp_newpw').value.trim();
+  if(password.length < 6){ document.getElementById('fpMsg').textContent = 'ਘੱਟੋ-ਘੱਟ 6 ਅੱਖਰ'; return; }
+  const r = await fetch('/api/reset-password', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({email, otp, password})
+  });
+  const j = await r.json();
+  if(!j.ok){ document.getElementById('fpMsg').textContent = j.error; return; }
+  document.getElementById('fpMsg').textContent = 'ਪਾਸਵਰਡ ਬਦਲ ਗਿਆ! ਹੁਣ Login ਕਰੋ';
+  setTimeout(closeForgot, 1500);
+}
 
 /* ---------- Upload ---------- */
 (function(){
