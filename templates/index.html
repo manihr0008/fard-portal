@@ -90,6 +90,12 @@
     background:linear-gradient(180deg,#e8f5e9,#f1f8e9);border:1px solid #81c784;text-align:center}
   .result h3{color:#14532d;font-size:15px;margin-bottom:4px}
   .result p{color:#444;font-size:12.5px;margin-bottom:10px}
+  .pin-box{
+    margin:12px auto;padding:14px 18px;background:#fff;
+    border:2px dashed #2b8cf0;border-radius:10px;max-width:280px;
+  }
+  .pin-label{font-size:12px;color:#0b3d91;font-weight:700;margin-bottom:6px}
+  .pin-code{font-size:28px;font-weight:800;color:#1558b0;letter-spacing:8px}
   .opt-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
   .opt-card{background:linear-gradient(180deg,#ffffff 0%,#f2f8ff 100%);
     border:1px solid #b9d4f5;border-radius:10px;padding:16px 10px;text-align:center;
@@ -218,6 +224,10 @@
           <div class="result" id="result">
             <h3>✅ ਤੁਹਾਡਾ ਦਸਤਾਵੇਜ਼ ਤਿਆਰ ਹੈ</h3>
             <p>ਹੇਠਾਂ ਦਿੱਤੇ ਬਟਨ ਤੋਂ ਫਾਈਲ ਡਾਊਨਲੋਡ ਕਰੋ।</p>
+            <div class="pin-box" id="pinBox">
+              <div class="pin-label">🔐 ਤੁਹਾਡਾ 6-ਅੰਕਾਂ ਦਾ PIN</div>
+              <div class="pin-code" id="pinCode">------</div>
+            </div>
             <a id="downloadLink" class="btn btn-success" href="#" download>⬇️ ਡਾਊਨਲੋਡ ਕਰੋ</a>
           </div>
         </section>
@@ -337,13 +347,11 @@
 </div>
 
 <script>
-/* Sidebar */
 const menuBtn = document.getElementById('menuBtn');
 const sidebar = document.getElementById('sidebar');
 menuBtn.addEventListener('click', () => sidebar.classList.toggle('open'));
 sidebar.querySelectorAll('a').forEach(a => a.addEventListener('click', () => sidebar.classList.remove('open')));
 
-/* Auth */
 let authMode = 'register';
 const authModal = document.getElementById('authModal');
 const authTitle = document.getElementById('authTitle');
@@ -363,7 +371,6 @@ function openAuth(mode){
 }
 function closeAuth(){ authModal.style.display = 'none'; }
 
-/* Validation helpers */
 function isValidMobile(m){ return /^[6-9]\d{9}$/.test(m); }
 function isValidGmail(e){ return /^[a-z0-9._%+-]+@gmail\.com$/.test(e.toLowerCase()); }
 function validatePassword(pw){
@@ -398,10 +405,7 @@ async function doAuth(){
     const pwErr = validatePassword(pw);
     if (pwErr) { authError.textContent = pwErr; return; }
 
-    payload = {
-      name: fullName, father_name: father, mobile: mobile,
-      gmail: gmail, address: address, password: pw
-    };
+    payload = { name: fullName, father_name: father, mobile: mobile, gmail: gmail, address: address, password: pw };
     url = '/api/register';
   } else {
     const identifier = document.getElementById('l_identifier').value.trim();
@@ -455,7 +459,6 @@ async function doLogout(){
 }
 refreshMe();
 
-/* Verify Email */
 const verifyModal = document.getElementById('verifyModal');
 function openVerify(email){
   verifyModal.style.display = 'flex';
@@ -494,7 +497,6 @@ async function resendVerify(){
   msg.textContent = j.message || j.error;
 }
 
-/* Forgot password */
 const forgotModal = document.getElementById('forgotModal');
 function openForgot(){
   authModal.style.display = 'none';
@@ -549,7 +551,6 @@ async function fpResetPw(){
   setTimeout(closeForgot, 1500);
 }
 
-/* Upload (no popup, direct process) */
 (function(){
   const fileInput = document.getElementById('pdf_file');
   const filePill  = document.getElementById('filePill');
@@ -559,6 +560,7 @@ async function fpResetPw(){
   const statusBox = document.getElementById('status');
   const resultBox = document.getElementById('result');
   const dlLink    = document.getElementById('downloadLink');
+  const pinCode   = document.getElementById('pinCode');
 
   function showFile(file){
     if(!file){ filePill.style.display='none'; return; }
@@ -594,7 +596,6 @@ async function fpResetPw(){
       return;
     }
 
-    // Login check
     const meR = await fetch('/api/me');
     const meJ = await meR.json();
     if (!meJ.ok) { openAuth('login'); return; }
@@ -633,7 +634,9 @@ async function fpResetPw(){
     const pages = r2.headers.get('X-Pages') || '?';
     const cost = r2.headers.get('X-Cost') || '?';
     const newBal = r2.headers.get('X-New-Balance') || '?';
+    const pin = r2.headers.get('X-Pin') || '------';
 
+    pinCode.textContent = pin;
     statusBox.className = 'status success';
     statusBox.textContent = `✅ ਤਿਆਰ! ${pages} ਪੇਜ, ₹${cost} ਕੱਟੇ। ਬਾਕੀ ਵਾਲਿਟ: ₹${newBal}`;
     resultBox.style.display = 'block';
