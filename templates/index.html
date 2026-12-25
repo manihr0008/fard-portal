@@ -90,10 +90,8 @@
     background:linear-gradient(180deg,#e8f5e9,#f1f8e9);border:1px solid #81c784;text-align:center}
   .result h3{color:#14532d;font-size:15px;margin-bottom:4px}
   .result p{color:#444;font-size:12.5px;margin-bottom:10px}
-  .pin-box{
-    margin:12px auto;padding:14px 18px;background:#fff;
-    border:2px dashed #2b8cf0;border-radius:10px;max-width:280px;
-  }
+  .pin-box{margin:12px auto;padding:14px 18px;background:#fff;
+    border:2px dashed #2b8cf0;border-radius:10px;max-width:280px}
   .pin-label{font-size:12px;color:#0b3d91;font-weight:700;margin-bottom:6px}
   .pin-code{font-size:28px;font-weight:800;color:#1558b0;letter-spacing:8px}
   .opt-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
@@ -180,6 +178,7 @@
     <div id="userBox">
       <span id="userName"></span>
       <span id="walletBox">₹0</span>
+      <button class="login-btn" onclick="openPinSetup()">🔑 PIN</button>
       <button class="login-btn" onclick="doLogout()">Logout</button>
     </div>
   </div>
@@ -346,6 +345,31 @@
   </div>
 </div>
 
+<!-- PIN SETUP MODAL -->
+<div id="pinModal" class="modal-bg">
+  <div class="modal-box">
+    <h3>6-ਅੰਕਾਂ ਦਾ PIN ਸੈੱਟ ਕਰੋ</h3>
+    <p style="font-size:13px;color:#555;margin-bottom:10px;">ਇਹ PIN ਹਰ PDF ਅੱਪਲੋਡ 'ਤੇ ਮੰਗਿਆ ਜਾਵੇਗਾ।</p>
+    <input id="pin1" type="password" placeholder="ਨਵਾਂ PIN (6 ਅੰਕ)" maxlength="6" inputmode="numeric" />
+    <input id="pin2" type="password" placeholder="PIN ਦੁਬਾਰਾ ਭਰੋ" maxlength="6" inputmode="numeric" />
+    <div id="pinMsg" class="err"></div>
+    <button onclick="savePin()" class="btn btn-primary" style="width:100%;padding:12px;">PIN ਸੈੱਟ ਕਰੋ</button>
+    <button onclick="closePinSetup()" class="btn" style="width:100%;padding:8px;margin-top:8px;background:#eee;color:#333;">Cancel</button>
+  </div>
+</div>
+
+<!-- PIN VERIFY MODAL -->
+<div id="pinVerifyModal" class="modal-bg">
+  <div class="modal-box">
+    <h3>PIN ਭਰੋ</h3>
+    <p style="font-size:13px;color:#555;margin-bottom:10px;">PDF ਅੱਪਲੋਡ ਕਰਨ ਲਈ ਆਪਣਾ 6-ਅੰਕਾਂ ਦਾ PIN ਭਰੋ।</p>
+    <input id="vpin" type="password" placeholder="6 ਅੰਕਾਂ ਦਾ PIN" maxlength="6" inputmode="numeric" />
+    <div id="vpinMsg" class="err"></div>
+    <button onclick="submitWithPin()" class="btn btn-primary" style="width:100%;padding:12px;">PIN ਭੇਜੋ</button>
+    <button onclick="closePinVerify()" class="btn" style="width:100%;padding:8px;margin-top:8px;background:#eee;color:#333;">Cancel</button>
+  </div>
+</div>
+
 <script>
 const menuBtn = document.getElementById('menuBtn');
 const sidebar = document.getElementById('sidebar');
@@ -435,7 +459,7 @@ async function doAuth(){
 
 async function refreshMe(){
   try {
-    const r = await fetch('/api/me');
+    const r = await fetch('/api/me', { credentials: 'include' });
     const j = await r.json();
     if (j.ok) {
       document.getElementById('guestArea').style.display = 'none';
@@ -443,6 +467,10 @@ async function refreshMe(){
       document.getElementById('userName').innerHTML =
         j.user.name + '<br><span style="font-size:9px;opacity:.75;">' + j.user.user_id + '</span>';
       document.getElementById('walletBox').textContent = '₹' + j.user.wallet;
+      // Agar PIN set nahi hai to auto-prompt
+      if (!j.user.has_pin) {
+        setTimeout(openPinSetup, 800);
+      }
     } else {
       document.getElementById('guestArea').style.display = 'inline';
       document.getElementById('userBox').style.display = 'none';
@@ -454,7 +482,7 @@ async function refreshMe(){
 }
 
 async function doLogout(){
-  await fetch('/api/logout', { method: 'POST' });
+  await fetch('/api/logout', { method: 'POST', credentials: 'include' });
   await refreshMe();
 }
 refreshMe();
@@ -475,6 +503,7 @@ async function doVerifyEmail(){
   if (!email || !otp) { msg.textContent = 'ਈਮੇਲ ਅਤੇ OTP ਭਰੋ'; return; }
   const r = await fetch('/api/verify-email', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
     body: JSON.stringify({ email, otp })
   });
   const j = await r.json();
@@ -551,102 +580,158 @@ async function fpResetPw(){
   setTimeout(closeForgot, 1500);
 }
 
-(function(){
-  const fileInput = document.getElementById('pdf_file');
-  const filePill  = document.getElementById('filePill');
-  const dropzone  = document.getElementById('dropzone');
-  const form      = document.getElementById('uploadForm');
-  const submitBtn = document.getElementById('submitBtn');
-  const statusBox = document.getElementById('status');
-  const resultBox = document.getElementById('result');
-  const dlLink    = document.getElementById('downloadLink');
-  const pinCode   = document.getElementById('pinCode');
+/* PIN setup */
+const pinModal = document.getElementById('pinModal');
+function openPinSetup(){
+  pinModal.style.display = 'flex';
+  document.getElementById('pinMsg').textContent = '';
+}
+function closePinSetup(){ pinModal.style.display = 'none'; }
 
-  function showFile(file){
-    if(!file){ filePill.style.display='none'; return; }
-    if(!file.name.toLowerCase().endsWith('.pdf')){
-      statusBox.className = 'status error';
-      statusBox.style.display = 'block';
-      statusBox.textContent = '❌ ਸਿਰਫ਼ PDF ਫਾਈਲ ਚੁਣੋ';
-      fileInput.value=''; filePill.style.display='none'; return;
-    }
-    filePill.style.display='inline-block';
-    filePill.textContent = '📄 ' + file.name + ' (' + (file.size/1024).toFixed(1) + ' KB)';
-    resultBox.style.display='none';
-    statusBox.style.display='none';
+async function savePin(){
+  const p1 = document.getElementById('pin1').value.trim();
+  const p2 = document.getElementById('pin2').value.trim();
+  const msg = document.getElementById('pinMsg');
+  if (!/^\d{6}$/.test(p1)) { msg.textContent = 'PIN 6 ਅੰਕਾਂ ਦਾ ਹੋਵੇ'; return; }
+  if (p1 !== p2) { msg.textContent = 'ਦੋਵੇਂ PIN ਮੇਲ ਨਹੀਂ ਖਾਂਦੇ'; return; }
+  const r = await fetch('/api/setup-pin', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify({ pin: p1 })
+  });
+  const j = await r.json();
+  if (!j.ok) { msg.textContent = j.error; return; }
+  msg.className = 'ok';
+  msg.textContent = '✅ PIN ਸੈੱਟ ਹੋ ਗਿਆ!';
+  setTimeout(closePinSetup, 900);
+}
+
+/* PIN verify for upload */
+let pendingFile = null;
+const pinVerifyModal = document.getElementById('pinVerifyModal');
+function openPinVerify(file){
+  pendingFile = file;
+  pinVerifyModal.style.display = 'flex';
+  document.getElementById('vpinMsg').textContent = '';
+  document.getElementById('vpin').value = '';
+}
+function closePinVerify(){ pinVerifyModal.style.display = 'none'; pendingFile = null; }
+
+async function submitWithPin(){
+  const pin = document.getElementById('vpin').value.trim();
+  const msg = document.getElementById('vpinMsg');
+  if (!/^\d{6}$/.test(pin)) { msg.textContent = 'PIN 6 ਅੰਕਾਂ ਦਾ ਹੋਵੇ'; return; }
+  if (!pendingFile) { msg.textContent = 'ਫਾਈਲ ਨਹੀਂ ਹੈ'; return; }
+  closePinVerify();
+  await uploadWithPin(pendingFile, pin);
+}
+
+/* Upload flow */
+const fileInput = document.getElementById('pdf_file');
+const filePill  = document.getElementById('filePill');
+const dropzone  = document.getElementById('dropzone');
+const form      = document.getElementById('uploadForm');
+const submitBtn = document.getElementById('submitBtn');
+const statusBox = document.getElementById('status');
+const resultBox = document.getElementById('result');
+const dlLink    = document.getElementById('downloadLink');
+const pinCode   = document.getElementById('pinCode');
+
+function showFile(file){
+  if(!file){ filePill.style.display='none'; return; }
+  if(!file.name.toLowerCase().endsWith('.pdf')){
+    statusBox.className = 'status error';
+    statusBox.style.display = 'block';
+    statusBox.textContent = '❌ ਸਿਰਫ਼ PDF ਫਾਈਲ ਚੁਣੋ';
+    fileInput.value=''; filePill.style.display='none'; return;
+  }
+  filePill.style.display='inline-block';
+  filePill.textContent = '📄 ' + file.name + ' (' + (file.size/1024).toFixed(1) + ' KB)';
+  resultBox.style.display='none';
+  statusBox.style.display='none';
+}
+
+fileInput.addEventListener('change', e => showFile(e.target.files[0]));
+dropzone.addEventListener('click', e => {
+  if(e.target.tagName !== 'INPUT' && e.target.tagName !== 'BUTTON') fileInput.click();
+});
+dropzone.addEventListener('dragover', e => { e.preventDefault(); dropzone.classList.add('drag'); });
+dropzone.addEventListener('dragleave', e => { e.preventDefault(); dropzone.classList.remove('drag'); });
+dropzone.addEventListener('drop', e => {
+  e.preventDefault(); dropzone.classList.remove('drag');
+  if(e.dataTransfer.files.length){ fileInput.files = e.dataTransfer.files; showFile(e.dataTransfer.files[0]); }
+});
+
+form.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if(!fileInput.files.length){
+    statusBox.className = 'status error';
+    statusBox.style.display = 'block';
+    statusBox.textContent = '❌ ਕਿਰਪਾ ਕਰਕੇ PDF ਫਾਈਲ ਚੁਣੋ';
+    return;
   }
 
-  fileInput.addEventListener('change', e => showFile(e.target.files[0]));
-  dropzone.addEventListener('click', e => {
-    if(e.target.tagName !== 'INPUT' && e.target.tagName !== 'BUTTON') fileInput.click();
-  });
-  dropzone.addEventListener('dragover', e => { e.preventDefault(); dropzone.classList.add('drag'); });
-  dropzone.addEventListener('dragleave', e => { e.preventDefault(); dropzone.classList.remove('drag'); });
-  dropzone.addEventListener('drop', e => {
-    e.preventDefault(); dropzone.classList.remove('drag');
-    if(e.dataTransfer.files.length){ fileInput.files = e.dataTransfer.files; showFile(e.dataTransfer.files[0]); }
-  });
+  const meR = await fetch('/api/me', { credentials: 'include' });
+  const meJ = await meR.json();
+  if (!meJ.ok) { openAuth('login'); return; }
 
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    if(!fileInput.files.length){
-      statusBox.className = 'status error';
-      statusBox.style.display = 'block';
-      statusBox.textContent = '❌ ਕਿਰਪਾ ਕਰਕੇ PDF ਫਾਈਲ ਚੁਣੋ';
-      return;
+  if (!meJ.user.has_pin) {
+    openPinSetup();
+    return;
+  }
+
+  openPinVerify(fileInput.files[0]);
+});
+
+async function uploadWithPin(file, pin){
+  submitBtn.disabled = true;
+  submitBtn.textContent = '⏳ ਪ੍ਰੋਸੈਸ ਹੋ ਰਹੀ ਹੈ...';
+  resultBox.style.display = 'none';
+  statusBox.className = 'status processing';
+  statusBox.style.display = 'block';
+  statusBox.textContent = '⏳ ਤੁਹਾਡੀ ਫਾਈਲ ਪ੍ਰੋਸੈਸ ਹੋ ਰਹੀ ਹੈ...';
+
+  const fd = new FormData();
+  fd.append('pdf_file', file);
+  fd.append('pin', pin);
+
+  const r2 = await fetch('/upload', { method: 'POST', body: fd, credentials: 'include' });
+
+  if (!r2.ok) {
+    let errMsg = 'Error';
+    try {
+      const j = await r2.json();
+      errMsg = j.error || 'Error';
+    } catch (_) {
+      errMsg = await r2.text();
     }
-
-    const meR = await fetch('/api/me');
-    const meJ = await meR.json();
-    if (!meJ.ok) { openAuth('login'); return; }
-
-    submitBtn.disabled = true;
-    submitBtn.textContent = '⏳ ਪ੍ਰੋਸੈਸ ਹੋ ਰਹੀ ਹੈ...';
-    resultBox.style.display = 'none';
-    statusBox.className = 'status processing';
-    statusBox.style.display = 'block';
-    statusBox.textContent = '⏳ ਤੁਹਾਡੀ ਫਾਈਲ ਪ੍ਰੋਸੈਸ ਹੋ ਰਹੀ ਹੈ...';
-
-    const fd = new FormData();
-    fd.append('pdf_file', fileInput.files[0]);
-    const r2 = await fetch('/upload', { method: 'POST', body: fd });
-
-    if (!r2.ok) {
-      let errMsg = 'Error';
-      try {
-        const j = await r2.json();
-        errMsg = j.error || 'Error';
-      } catch (_) {
-        errMsg = await r2.text();
-      }
-      statusBox.className = 'status error';
-      statusBox.textContent = '❌ ' + errMsg;
-      submitBtn.disabled = false;
-      submitBtn.textContent = '🚀 ਅੱਪਲੋਡ ਕਰੋ / Upload';
-      return;
-    }
-
-    const blob = await r2.blob();
-    const url = URL.createObjectURL(blob);
-    dlLink.href = url;
-    dlLink.setAttribute('download', fileInput.files[0].name.replace(/\.pdf$/i, '') + '_ready.pdf');
-
-    const pages = r2.headers.get('X-Pages') || '?';
-    const cost = r2.headers.get('X-Cost') || '?';
-    const newBal = r2.headers.get('X-New-Balance') || '?';
-    const pin = r2.headers.get('X-Pin') || '------';
-
-    pinCode.textContent = pin;
-    statusBox.className = 'status success';
-    statusBox.textContent = `✅ ਤਿਆਰ! ${pages} ਪੇਜ, ₹${cost} ਕੱਟੇ। ਬਾਕੀ ਵਾਲਿਟ: ₹${newBal}`;
-    resultBox.style.display = 'block';
-    dlLink.click();
-
+    statusBox.className = 'status error';
+    statusBox.textContent = '❌ ' + errMsg;
     submitBtn.disabled = false;
     submitBtn.textContent = '🚀 ਅੱਪਲੋਡ ਕਰੋ / Upload';
-    await refreshMe();
-  });
-})();
+    return;
+  }
+
+  const blob = await r2.blob();
+  const url = URL.createObjectURL(blob);
+  dlLink.href = url;
+  dlLink.setAttribute('download', file.name.replace(/\.pdf$/i, '') + '_ready.pdf');
+
+  const pages = r2.headers.get('X-Pages') || '?';
+  const cost = r2.headers.get('X-Cost') || '?';
+  const newBal = r2.headers.get('X-New-Balance') || '?';
+  const txPin = r2.headers.get('X-Pin') || '------';
+
+  pinCode.textContent = txPin;
+  statusBox.className = 'status success';
+  statusBox.textContent = `✅ ਤਿਆਰ! ${pages} ਪੇਜ, ₹${cost} ਕੱਟੇ। ਬਾਕੀ ਵਾਲਿਟ: ₹${newBal}`;
+  resultBox.style.display = 'block';
+  dlLink.click();
+
+  submitBtn.disabled = false;
+  submitBtn.textContent = '🚀 ਅੱਪਲੋਡ ਕਰੋ / Upload';
+  await refreshMe();
+}
 </script>
 </body>
 </html>
