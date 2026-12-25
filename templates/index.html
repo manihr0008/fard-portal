@@ -441,6 +441,7 @@ async function doAuth(){
 
   const r = await fetch(url, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
     body: JSON.stringify(payload)
   });
   const j = await r.json();
@@ -467,7 +468,6 @@ async function refreshMe(){
       document.getElementById('userName').innerHTML =
         j.user.name + '<br><span style="font-size:9px;opacity:.75;">' + j.user.user_id + '</span>';
       document.getElementById('walletBox').textContent = '₹' + j.user.wallet;
-      // Agar PIN set nahi hai to auto-prompt
       if (!j.user.has_pin) {
         setTimeout(openPinSetup, 800);
       }
@@ -585,6 +585,7 @@ const pinModal = document.getElementById('pinModal');
 function openPinSetup(){
   pinModal.style.display = 'flex';
   document.getElementById('pinMsg').textContent = '';
+  document.getElementById('pinMsg').className = 'err';
 }
 function closePinSetup(){ pinModal.style.display = 'none'; }
 
@@ -621,9 +622,11 @@ async function submitWithPin(){
   const pin = document.getElementById('vpin').value.trim();
   const msg = document.getElementById('vpinMsg');
   if (!/^\d{6}$/.test(pin)) { msg.textContent = 'PIN 6 ਅੰਕਾਂ ਦਾ ਹੋਵੇ'; return; }
-  if (!pendingFile) { msg.textContent = 'ਫਾਈਲ ਨਹੀਂ ਹੈ'; return; }
-  closePinVerify();
-  await uploadWithPin(pendingFile, pin);
+  const file = pendingFile;
+  if (!file) { msg.textContent = 'ਫਾਈਲ ਨਹੀਂ ਹੈ'; return; }
+  pinVerifyModal.style.display = 'none';
+  pendingFile = null;
+  await uploadWithPin(file, pin);
 }
 
 /* Upload flow */
