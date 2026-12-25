@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """
 Fard PDF Portal - Final Backend
-- Register / Login (mobile OR email)
+- Register with email OTP verification
+- Login (mobile OR email), only verified users
 - OTP password reset via Gmail
 - Wallet system via Google Sheets
 - PDF: watermark removal + QR every page + Tick page 1
@@ -89,17 +90,37 @@ def update_wallet(sheet, row, bal):
     sheet.update_cell(row, 8, bal)
 
 def create_user(sheet, d):
+    """User banayo, is_verified = 0 (verify karna baaki)"""
     uid = str(uuid.uuid4())[:8]
+    otp = str(random.randint(100000, 999999))
+    otp_hash = hashlib.sha256(otp.encode()).hexdigest()
+    expiry = (datetime.now() + timedelta(minutes=10)).strftime("%Y-%m-%d %H:%M:%S")
+
     sheet.append_row([
-        uid, d["name"], d["father_name"], d["mobile"], d["gmail"],
-        d["address"], hash_password(d["password"]), 0,
-        datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "", ""
+        uid,                      # A user_id
+        d["name"],                # B name
+        d["father_name"],         # C father_name
+        d["mobile"],              # D mobile
+        d["gmail"],               # E gmail
+        d["address"],             # F address
+        hash_password(d["password"]),  # G password_hash
+        0,                        # H wallet
+        datetime.now().strftime("%Y-%m-%d %H:%M:%S"),  # I created_at
+        "",                       # J reset_code
+        "",                       # K reset_expiry
+        otp_hash,                 # L verify_code
+        expiry,                   # M verify_expiry
+        0                         # N is_verified
     ])
-    return uid
+    return uid, otp
+
+def mark_verified(sheet, row):
+    sheet.update_cell(row, 14, 1)   # N column = is_verified
+    sheet.update_cell(row, 12, "")  # L clear
+    sheet.update_cell(row, 13, "")  # M clear
 
 # ================= WATERMARK REMOVAL =================
 def remove_watermark(doc):
-    """Content stream ton (Not For Legal Purpose)Tj nu ()Tj naal replace karo."""
     for pno in range(doc.page_count):
         page = doc[pno]
         for xref in page.get_contents():
@@ -231,20 +252,29 @@ def process_pdf(data):
         doc.close()
 
 # ================= OTP EMAIL =================
-def send_otp_email(to_email, otp_code):
+def send_otp_email(to_email, otp_code, purpose="verify"):
     if not SMTP_USER or not SMTP_PASS:
         raise RuntimeError("SMTP credentials not configured")
+
+    if purpose == "verify":
+        subject = "ਈਮੇਲ ਵੈਰੀਫਿਕੇਸ਼ਨ OTP - ਆਨਲਾਈਨ ਸੇਵਾ ਪੋਰਟਲ"
+        heading = "ਈਮੇਲ ਵੈਰੀਫਿਕੇਸ਼ਨ ਕੋਡ"
+        desc = "ਤੁਹਾਡਾ ਈਮੇਲ ਵੈਰੀਫਿਕੇਸ਼ਨ ਕੋਡ ਹੈ:"
+    else:
+        subject = "ਪਾਸਵਰਡ ਰੀਸੈਟ OTP - ਆਨਲਾਈਨ ਸੇਵਾ ਪੋਰਟਲ"
+        heading = "ਪਾਸਵਰਡ ਰੀਸੈਟ ਕੋਡ"
+        desc = "ਤੁਹਾਡਾ ਪਾਸਵਰਡ ਰੀਸੈਟ ਕੋਡ ਹੈ:"
 
     msg = MIMEMultipart()
     msg["From"] = SMTP_USER
     msg["To"] = to_email
-    msg["Subject"] = "ਪਾਸਵਰਡ ਰੀਸੈਟ OTP - ਆਨਲਾਈਨ ਸੇਵਾ ਪੋਰਟਲ"
+    msg["Subject"] = subject
 
     body = f"""
     <div style="font-family:Arial,sans-serif;padding:20px;background:#f4f7fb;">
       <div style="max-width:480px;margin:0 auto;background:#fff;border-radius:12px;padding:24px;">
-        <h2 style="color:#0b3d91;margin-top:0;">ਪਾਸਵਰਡ ਰੀਸੈਟ ਕੋਡ</h2>
-        <p>ਤੁਹਾਡਾ OTP ਕੋਡ ਹੈ:</p>
+        <h2 style="color:#0b3d91;margin-top:0;">{heading}</h2>
+        <p>{desc}</p>
         <div style="font-size:32px;font-weight:bold;color:#1558b0;letter-spacing:8px;
                     background:#eef5fd;padding:18px;border-radius:10px;text-align:center;margin:16px 0;">
           {otp_code}
@@ -272,21 +302,114 @@ def home():
 def healthz():
     return {"ok": True, "fard_ready": FARD_PATH.is_file()}
 
-# ----- AUTH -----
+# ----- REGISTER -----
 @app.route("/api/register", methods=["POST"])
 def register():
     d = request.json or {}
     try:
         sh = get_gsheet()
+
+        # Mobile duplicate check
         if find_user_by_mobile(sh, d.get("mobile", "")):
             return jsonify({"ok": False, "error": "ਇਹ ਮੋਬਾਈਲ ਪਹਿਲਾਂ ਰਜਿਸਟਰ ਹੈ"}), 400
-        uid = create_user(sh, d)
-        session["user_id"] = uid
-        return jsonify({"ok": True, "user_id": uid})
+
+        # Email duplicate check
+        if d.get("gmail") and find_user_by_email(sh, d.get("gmail", "")):
+            return jsonify({"ok": False, "error": "ਇਹ ਈਮੇਲ ਪਹਿਲਾਂ ਰਜਿਸਟਰ ਹੈ"}), 400
+
+        if not d.get("name") or not d.get("mobile") or not d.get("gmail") or not d.get("password"):
+            return jsonify({"ok": False, "error": "ਨਾਮ, ਮੋਬਾਈਲ, Gmail, ਪਾਸਵਰਡ ਜ਼ਰੂਰੀ ਹਨ"}), 400
+
+        uid, otp = create_user(sh, d)
+
+        try:
+            send_otp_email(d["gmail"], otp, purpose="verify")
+        except Exception as mail_err:
+            traceback.print_exc()
+            return jsonify({
+                "ok": False,
+                "error": f"ਈਮੇਲ ਭੇਜਣ ਵਿੱਚ ਸਮੱਸਿਆ: {mail_err}"
+            }), 500
+
+        return jsonify({
+            "ok": True,
+            "user_id": uid,
+            "message": "OTP ਤੁਹਾਡੀ ਈਮੇਲ 'ਤੇ ਭੇਜ ਦਿੱਤਾ ਗਿਆ ਹੈ",
+            "need_verify": True
+        })
+
     except Exception as e:
         traceback.print_exc()
         return jsonify({"ok": False, "error": str(e)}), 500
 
+# ----- VERIFY EMAIL -----
+@app.route("/api/verify-email", methods=["POST"])
+def verify_email():
+    d = request.json or {}
+    email = (d.get("email") or "").strip()
+    otp = (d.get("otp") or "").strip()
+    if not email or not otp:
+        return jsonify({"ok": False, "error": "ਈਮੇਲ ਅਤੇ OTP ਭਰੋ"}), 400
+    try:
+        sh = get_gsheet()
+        rec = find_user_by_email(sh, email)
+        if not rec:
+            return jsonify({"ok": False, "error": "ਯੂਜ਼ਰ ਨਹੀਂ ਮਿਲਿਆ"}), 404
+
+        stored_hash = rec.get("verify_code", "")
+        expiry_str = rec.get("verify_expiry", "")
+        if not stored_hash or not expiry_str:
+            return jsonify({"ok": False, "error": "OTP ਬੇਨਤੀ ਨਹੀਂ ਕੀਤੀ"}), 400
+
+        if hashlib.sha256(otp.encode()).hexdigest() != stored_hash:
+            return jsonify({"ok": False, "error": "OTP ਗਲਤ ਹੈ"}), 400
+
+        expiry = datetime.strptime(expiry_str, "%Y-%m-%d %H:%M:%S")
+        if datetime.now() > expiry:
+            return jsonify({"ok": False, "error": "OTP ਦੀ ਮਿਆਦ ਖਤਮ"}), 400
+
+        mark_verified(sh, rec["_row"])
+        session["user_id"] = rec["user_id"]
+        return jsonify({
+            "ok": True,
+            "message": "ਈਮੇਲ ਵੈਰੀਫਾਈ ਹੋ ਗਈ",
+            "user": {
+                "user_id": rec["user_id"],
+                "name": rec["name"],
+                "wallet": float(rec.get("wallet", 0) or 0)
+            }
+        })
+    except Exception as e:
+        traceback.print_exc()
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+# ----- RESEND VERIFY OTP -----
+@app.route("/api/resend-verify", methods=["POST"])
+def resend_verify():
+    email = (request.json or {}).get("email", "").strip()
+    if not email:
+        return jsonify({"ok": False, "error": "ਈਮੇਲ ਭਰੋ"}), 400
+    try:
+        sh = get_gsheet()
+        rec = find_user_by_email(sh, email)
+        if not rec:
+            return jsonify({"ok": False, "error": "ਯੂਜ਼ਰ ਨਹੀਂ ਮਿਲਿਆ"}), 404
+        if int(rec.get("is_verified", 0) or 0) == 1:
+            return jsonify({"ok": False, "error": "ਈਮੇਲ ਪਹਿਲਾਂ ਹੀ ਵੈਰੀਫਾਈ ਹੈ"}), 400
+
+        otp = str(random.randint(100000, 999999))
+        otp_hash = hashlib.sha256(otp.encode()).hexdigest()
+        expiry = (datetime.now() + timedelta(minutes=10)).strftime("%Y-%m-%d %H:%M:%S")
+
+        sh.update_cell(rec["_row"], 12, otp_hash)
+        sh.update_cell(rec["_row"], 13, expiry)
+        send_otp_email(email, otp, purpose="verify")
+        return jsonify({"ok": True, "message": "ਨਵਾਂ OTP ਭੇਜ ਦਿੱਤਾ ਗਿਆ"})
+    except Exception as e:
+        traceback.print_exc()
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+# ----- LOGIN -----
 @app.route("/api/login", methods=["POST"])
 def login():
     d = request.json or {}
@@ -295,9 +418,7 @@ def login():
     try:
         sh = get_gsheet()
 
-        # Pehlan mobile naal try karo
         rec = find_user_by_mobile(sh, identifier)
-        # Agar mobile naal nahi mila taan email naal try karo
         if not rec and "@" in identifier:
             rec = find_user_by_email(sh, identifier)
 
@@ -306,6 +427,15 @@ def login():
 
         if rec.get("password_hash") != hash_password(password):
             return jsonify({"ok": False, "error": "ਪਾਸਵਰਡ ਗਲਤ"}), 401
+
+        # Verification check
+        if int(rec.get("is_verified", 0) or 0) != 1:
+            return jsonify({
+                "ok": False,
+                "error": "ਈਮੇਲ ਵੈਰੀਫਾਈ ਨਹੀਂ ਹੈ",
+                "need_verify": True,
+                "email": rec.get("gmail", "")
+            }), 403
 
         session["user_id"] = rec["user_id"]
         return jsonify({
@@ -320,6 +450,7 @@ def login():
         traceback.print_exc()
         return jsonify({"ok": False, "error": str(e)}), 500
 
+# ----- ME / LOGOUT -----
 @app.route("/api/me")
 def me():
     uid = session.get("user_id")
@@ -347,7 +478,7 @@ def logout():
     session.pop("user_id", None)
     return jsonify({"ok": True})
 
-# ----- OTP PASSWORD RESET -----
+# ----- FORGOT PASSWORD -----
 @app.route("/api/forgot-password", methods=["POST"])
 def forgot_password():
     email = (request.json or {}).get("email", "").strip()
@@ -366,7 +497,7 @@ def forgot_password():
         sh.update_cell(rec["_row"], 10, otp_hash)
         sh.update_cell(rec["_row"], 11, expiry)
 
-        send_otp_email(email, otp)
+        send_otp_email(email, otp, purpose="reset")
         return jsonify({"ok": True, "message": "OTP ਈਮੇਲ 'ਤੇ ਭੇਜ ਦਿੱਤਾ ਗਿਆ ਹੈ"})
     except Exception as e:
         traceback.print_exc()
