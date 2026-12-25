@@ -1,0 +1,586 @@
+<!DOCTYPE html>
+<html lang="pa">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>ਈਜ਼ੀ ਸੇਵਾ / Easy Service</title>
+<style>
+  :root{
+    --navy:#0b3d91;
+    --navy-dark:#082c6b;
+    --blue:#1558b0;
+    --blue-light:#2b8cf0;
+    --bg:#eef3fa;
+    --card:#ffffff;
+    --text:#1f2937;
+    --muted:#5a6b7d;
+    --line:#d6e2f0;
+    --green:#1b8a3c;
+    --green-bg:#e8f5e9;
+    --amber:#8d6e63;
+    --amber-bg:#fff8e1;
+    --radius:12px;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{
+    font-family:"Segoe UI",Tahoma,Gurmukhi MN,system-ui,-apple-system,Arial,sans-serif;
+    background:var(--bg); color:var(--text); line-height:1.5;
+    -webkit-font-smoothing:antialiased;
+    background-image:
+      radial-gradient(circle at 20% 30%, rgba(21,88,176,.05) 0 2px, transparent 3px),
+      radial-gradient(circle at 70% 60%, rgba(21,88,176,.05) 0 2px, transparent 3px),
+      radial-gradient(circle at 40% 80%, rgba(21,88,176,.05) 0 2px, transparent 3px);
+    background-size:90px 90px,110px 110px,130px 130px;
+  }
+
+  /* HEADER */
+  .plrs-header{
+    background:linear-gradient(90deg,var(--navy-dark),var(--navy) 55%,#1558b0);
+    color:#fff;display:flex;align-items:center;justify-content:space-between;
+    padding:8px 18px;gap:10px;box-shadow:0 2px 8px rgba(0,0,0,.25);
+    position:sticky;top:0;z-index:60;min-height:62px;
+  }
+  .plrs-left{display:flex;align-items:center;gap:12px;min-width:0}
+  .plrs-logo{
+    width:46px;height:46px;border-radius:50%;background:#fff;color:var(--navy);
+    display:flex;align-items:center;justify-content:center;font-size:24px;flex-shrink:0;
+    box-shadow:0 2px 6px rgba(0,0,0,.2);
+  }
+  .plrs-logo-text{font-size:16px;font-weight:700;line-height:1.15;white-space:nowrap}
+  .plrs-logo-text span{display:block;font-size:11.5px;font-weight:500;opacity:.9}
+  .plrs-title{text-align:center;flex:1;min-width:0}
+  .plrs-title .pa{font-size:17px;font-weight:700;letter-spacing:.02em}
+  .plrs-title .en{font-size:13px;letter-spacing:.08em;opacity:.9}
+  .plrs-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+  .font-btn{
+    background:#fff;color:var(--navy);border:none;border-radius:4px;
+    padding:3px 7px;font-size:12px;font-weight:700;cursor:pointer;
+  }
+  .font-btn:hover{background:#e3f2fd}
+  .login-btn{
+    background:#1565c0;color:#fff;border:none;border-radius:5px;
+    padding:7px 12px;font-size:12.5px;font-weight:700;cursor:pointer;
+    display:inline-flex;align-items:center;gap:6px;
+  }
+  .login-btn:hover{background:#1976d2}
+  .login-btn.green{background:#2e7d32}
+  .login-btn.green:hover{background:#388e3c}
+  .menu-toggle{
+    display:none;background:#1558b0;color:#fff;border:1px solid rgba(255,255,255,.35);
+    border-radius:5px;padding:6px 10px;font-size:18px;cursor:pointer;
+  }
+
+  /* LAYOUT */
+  .layout{display:flex;min-height:calc(100vh - 62px)}
+
+  /* SIDEBAR */
+  .sidebar{
+    width:236px;flex-shrink:0;
+    background:linear-gradient(180deg,#0b3d91,#082c6b);color:#fff;
+    position:sticky;top:62px;align-self:flex-start;
+    height:calc(100vh - 62px);overflow-y:auto;padding:0 0 24px;
+  }
+  .sidebar a{
+    display:flex;align-items:flex-start;gap:10px;padding:11px 14px;
+    color:#e6efff;text-decoration:none;font-size:13.2px;line-height:1.3;
+    border-bottom:1px solid rgba(255,255,255,.08);transition:.15s;
+  }
+  .sidebar a:hover,.sidebar a.active{background:#1558b0;color:#fff}
+  .sidebar a .ico{width:22px;flex-shrink:0;text-align:center;font-size:14px;margin-top:1px}
+  .sidebar a .lbl b{display:block;font-weight:600}
+  .sidebar a .lbl span{display:block;font-size:11px;opacity:.85;font-weight:500}
+  .sidebar .sec-title{
+    font-size:11px;letter-spacing:.09em;text-transform:uppercase;
+    opacity:.65;padding:12px 14px 6px;
+  }
+
+  /* MAIN */
+  .main{flex:1;min-width:0;padding:18px 22px 40px}
+  .wrap{max-width:1080px;margin:0 auto}
+  .page-card{
+    background:rgba(255,255,255,.92);border:1px solid #e1ebf7;border-radius:14px;
+    box-shadow:0 3px 14px rgba(11,61,145,.08);padding:26px 24px 30px;
+  }
+
+  /* HEADLINE */
+  .headline{text-align:center;margin-bottom:22px}
+  .headline .pill{
+    display:inline-block;background:linear-gradient(90deg,#1558b0,#2b8cf0);
+    color:#fff;padding:8px 26px;border-radius:24px;font-size:17px;font-weight:700;
+    box-shadow:0 4px 12px rgba(21,88,176,.28);
+  }
+  .headline p{margin-top:10px;color:var(--muted);font-size:13.6px}
+
+  /* NEW CARD */
+  .new-card{
+    border:2px solid #6fa8f5;background:linear-gradient(180deg,#ffffff 0%,#e7f1ff 100%);
+    border-radius:14px;padding:24px 22px 26px;text-align:center;
+    box-shadow:0 4px 16px rgba(21,88,176,.12);margin-bottom:26px;
+  }
+  .new-card .new-tag{color:#e53935;font-weight:800;font-size:14px;letter-spacing:.08em;margin-bottom:6px}
+  .new-card h2{font-size:19px;color:#0b3d91;font-weight:700;margin-bottom:4px}
+  .new-card .sub{font-size:13.5px;color:#37474f;margin-bottom:16px}
+
+  .dropzone{
+    border:2px dashed #1a73e8;border-radius:12px;padding:26px 14px;text-align:center;
+    background:linear-gradient(180deg,#f8fbff,#eef6ff);transition:.2s;cursor:pointer;
+    max-width:760px;margin:0 auto;
+  }
+  .dropzone.drag{background:#dceeff;border-color:#0b3d91}
+  .dropzone .up-ico{font-size:44px;color:#d32f2f;display:block;margin-bottom:6px}
+  .dropzone .t1{font-size:16.5px;font-weight:700;color:#0b3d91;margin-bottom:4px}
+  .dropzone .t2{font-size:12.8px;color:var(--muted);margin-bottom:12px}
+
+  .btn{
+    display:inline-flex;align-items:center;justify-content:center;gap:8px;
+    padding:9px 20px;border-radius:6px;border:none;cursor:pointer;
+    font-size:14px;font-weight:600;text-decoration:none;transition:.18s;
+  }
+  .btn-outline{background:#fff;border:1.5px solid #1a73e8;color:#1a73e8}
+  .btn-outline:hover{background:#eaf2fb}
+  .btn-primary{background:linear-gradient(135deg,#1558b0,#2b8cf0);color:#fff;box-shadow:0 3px 10px rgba(21,88,176,.35)}
+  .btn-primary:hover{transform:translateY(-2px)}
+  .btn-primary:disabled{opacity:.6;cursor:not-allowed;transform:none}
+  .btn-success{background:linear-gradient(135deg,#1b8a3c,#2ea44f);color:#fff}
+
+  .file-pill{
+    display:none;margin:10px auto 0;padding:6px 14px;
+    background:var(--green-bg);border:1px solid #81c784;border-radius:20px;
+    color:var(--green);font-weight:600;font-size:12.5px;max-width:90%;word-break:break-all;
+  }
+  .submit-row{text-align:center;margin-top:16px}
+
+  .status{display:none;margin-top:16px;padding:11px 14px;border-radius:8px;font-size:13.2px;font-weight:500}
+  .status.processing{background:var(--amber-bg);border:1px solid #ffd54f;color:#6d4c41}
+  .status.success{background:var(--green-bg);border:1px solid #81c784;color:#14532d}
+  .status.error{background:#ffebee;border:1px solid #e57373;color:#b71c1c}
+
+  .result{
+    display:none;margin-top:18px;padding:18px;border-radius:10px;
+    background:linear-gradient(180deg,#e8f5e9,#f1f8e9);border:1px solid #81c784;text-align:center;
+  }
+  .result h3{color:#14532d;font-size:16.5px;margin-bottom:5px}
+  .result p{color:#444;font-size:13.2px;margin-bottom:12px}
+
+  /* OPTION GRID */
+  .opt-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  .opt-card{
+    background:linear-gradient(180deg,#ffffff 0%,#f2f8ff 100%);
+    border:1px solid #b9d4f5;border-radius:12px;padding:20px 16px;text-align:center;
+    box-shadow:0 3px 10px rgba(21,88,176,.08);transition:.2s;cursor:pointer;
+  }
+  .opt-card:hover{transform:translateY(-3px);box-shadow:0 7px 18px rgba(21,88,176,.16);border-color:#7fb3f0}
+  .opt-card .pa{font-size:15.5px;font-weight:700;color:#0b3d91;margin-bottom:3px}
+  .opt-card .en{font-size:13px;color:#37474f}
+
+  /* SECTION HEAD */
+  .sec-head{
+    text-align:center;font-size:19px;font-weight:700;color:#0b3d91;
+    margin:28px 0 16px;position:relative;
+  }
+  .sec-head::after{
+    content:"";display:block;width:60px;height:3px;border-radius:2px;
+    background:linear-gradient(90deg,#2b8cf0,#0b3d91);margin:8px auto 0;
+  }
+
+  /* NOTICES */
+  .notices{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  .notice{background:linear-gradient(180deg,#fffdf5,#fff8e1);border:1px solid #ffe082;border-radius:10px;padding:16px 18px}
+  .notice.info{background:linear-gradient(180deg,#f1f8e9,#e8f5e9);border-color:#a5d6a7}
+  .notice h4{font-size:14.8px;color:var(--amber);margin-bottom:7px}
+  .notice.info h4{color:#1b5e20}
+  .notice ul{padding-left:18px}
+  .notice li{font-size:12.8px;color:#5d4037;margin-bottom:5px}
+  .notice.info li{color:#1b5e20}
+
+  /* FOOTER */
+  .footer{
+    background:linear-gradient(90deg,#082c6b,#0b3d91);
+    color:#fff;margin-top:30px;padding:18px 16px 12px;font-size:12.8px;
+  }
+  .footer ul{padding-left:18px;margin-bottom:8px}
+  .footer li{opacity:.9;margin-bottom:3px}
+  .footer .center{text-align:center;opacity:.9;margin-top:4px}
+  .footer .stats-row{display:flex;justify-content:center;gap:12px;flex-wrap:wrap;margin-top:8px}
+  .footer .pill{background:rgba(255,255,255,.15);padding:4px 12px;border-radius:16px;font-size:11.8px}
+
+  /* MODAL */
+  .modal-bg{
+    display:none;position:fixed;inset:0;background:rgba(0,0,0,.55);
+    z-index:100;align-items:center;justify-content:center;padding:14px;
+  }
+  .modal-box{
+    background:#fff;border-radius:12px;padding:24px;width:100%;max-width:430px;
+    max-height:90vh;overflow-y:auto;box-shadow:0 10px 40px rgba(0,0,0,.3);
+  }
+  .modal-box h3{margin-bottom:14px;color:#0b3d91;font-size:19px}
+  .modal-box input{
+    width:100%;padding:10px;margin-bottom:8px;border:1px solid #ccc;border-radius:6px;
+    font-size:14px;font-family:inherit;
+  }
+  .modal-box .err{color:#c62828;font-size:12.5px;margin-bottom:8px;min-height:16px}
+
+  /* USER BOX */
+  #userBox{display:none;align-items:center;gap:8px;flex-wrap:wrap}
+  #walletBox{
+    background:#fff;color:#0b3d91;padding:5px 10px;border-radius:16px;
+    font-weight:700;font-size:13px;
+  }
+</style>
+</head>
+<body>
+
+<!-- HEADER -->
+<header class="plrs-header">
+  <div class="plrs-left">
+    <button class="menu-toggle" id="menuBtn">☰</button>
+    <div class="plrs-logo">⚖️</div>
+    <div class="plrs-logo-text">
+      ਆਨਲਾਈਨ ਦਸਤਾਵੇਜ਼ ਸੇਵਾ
+      <span>Online Document Service</span>
+    </div>
+  </div>
+
+  <div class="plrs-title">
+    <div class="pa">ਈਜ਼ੀ ਸੇਵਾ</div>
+    <div class="en">EASY SERVICE</div>
+  </div>
+
+  <div class="plrs-actions">
+    <button class="font-btn" onclick="changeFont(1)">A+</button>
+    <button class="font-btn" onclick="changeFont(-1)">A-</button>
+    <button class="font-btn" onclick="resetFont()">A=</button>
+
+    <span id="guestArea">
+      <button class="login-btn" onclick="openAuth('login')">🔒 Login</button>
+      <button class="login-btn green" onclick="openAuth('register')">📝 Register</button>
+    </span>
+
+    <div id="userBox">
+      <span id="userName" style="font-weight:700;"></span>
+      <span id="walletBox">₹0</span>
+      <button class="login-btn" onclick="doLogout()">Logout</button>
+    </div>
+  </div>
+</header>
+
+<div class="layout">
+  <!-- SIDEBAR -->
+  <aside class="sidebar" id="sidebar">
+    <div class="sec-title">ਸੇਵਾਵਾਂ / Services</div>
+    <a href="#top" class="active"><span class="ico">🏠</span><span class="lbl"><b>ਮੁੱਖ ਪੰਨਾ</b><span>Home</span></span></a>
+    <a href="#services"><span class="ico">📄</span><span class="lbl"><b>ਦਸਤਾਵੇਜ਼ ਸੇਵਾ</b><span>Document Service</span></span></a>
+    <a href="#upload"><span class="ico">📤</span><span class="lbl"><b>ਦਸਤਾਵੇਜ਼ ਅੱਪਲੋਡ</b><span>Upload Document</span></span></a>
+    <a href="#notices"><span class="ico">📢</span><span class="lbl"><b>ਨੋਟਿਸ ਬੋਰਡ</b><span>Notice Board</span></span></a>
+    <a href="#help"><span class="ico">❓</span><span class="lbl"><b>ਮਦਦ / FAQ</b><span>Help</span></span></a>
+    <div class="sec-title">ਹੋਰ / More</div>
+    <a href="#"><span class="ico">📘</span><span class="lbl"><b>ਉਪਯੋਗ ਪੁਸਤਕ</b><span>User Manual</span></span></a>
+    <a href="#"><span class="ico">📞</span><span class="lbl"><b>ਸੰਪਰਕ</b><span>Contact</span></span></a>
+  </aside>
+
+  <!-- MAIN -->
+  <main class="main" id="top">
+    <div class="wrap">
+      <div class="page-card">
+        <div class="headline">
+          <span class="pill">ਆਨਲਾਈਨ ਸੇਵਾਵਾਂ / Online Services</span>
+          <p>ਆਪਣਾ ਦਸਤਾਵੇਜ਼ ਆਨਲਾਈਨ ਭੇਜੋ ਅਤੇ ਤਿਆਰ ਫਾਈਲ ਡਾਊਨਲੋਡ ਕਰੋ।</p>
+        </div>
+
+        <section class="new-card" id="upload">
+          <div class="new-tag">***** NEW *****</div>
+          <h2>ਦਸਤਾਵੇਜ਼ ਅੱਪਲੋਡ ਕਰੋ / Upload Document</h2>
+          <div class="sub">ਆਪਣੀ PDF ਫਾਈਲ ਚੁਣੋ ਅਤੇ ਹੇਠਾਂ ਦਿੱਤੇ ਬਟਨ ਨਾਲ ਭੇਜੋ।</div>
+
+          <form id="uploadForm" enctype="multipart/form-data">
+            <div class="dropzone" id="dropzone">
+              <span class="up-ico">📄</span>
+              <div class="t1">ਫਾਈਲ ਇੱਥੇ ਡ੍ਰੈਗ ਕਰੋ ਜਾਂ ਚੁਣੋ</div>
+              <div class="t2">ਸਿਰਫ਼ .pdf ਫਾਈਲਾਂ ਸਵੀਕਾਰ ਕੀਤੀਆਂ ਜਾਂਦੀਆਂ ਹਨ</div>
+              <input type="file" name="pdf_file" id="pdf_file" accept=".pdf,application/pdf" required hidden />
+              <button type="button" class="btn btn-outline" onclick="document.getElementById('pdf_file').click()">📂 ਫਾਈਲ ਚੁਣੋ / Choose File</button>
+              <div class="file-pill" id="filePill"></div>
+            </div>
+            <div class="submit-row">
+              <button type="submit" id="submitBtn" class="btn btn-primary">🚀 ਅੱਪਲੋਡ ਕਰੋ / Upload</button>
+            </div>
+          </form>
+
+          <div class="status" id="status"></div>
+
+          <div class="result" id="result">
+            <h3>✅ ਤੁਹਾਡਾ ਦਸਤਾਵੇਜ਼ ਤਿਆਰ ਹੈ</h3>
+            <p>ਹੇਠਾਂ ਦਿੱਤੇ ਬਟਨ ਤੋਂ ਫਾਈਲ ਡਾਊਨਲੋਡ ਕਰੋ।</p>
+            <a id="downloadLink" class="btn btn-success" href="#" download>⬇️ ਡਾਊਨਲੋਡ ਕਰੋ</a>
+          </div>
+        </section>
+
+        <h2 class="sec-head" id="services">ਸਾਡੀਆਂ ਸੇਵਾਵਾਂ / Our Services</h2>
+        <div class="opt-grid">
+          <div class="opt-card"><div class="pa">ਦਸਤਾਵੇਜ਼ ਸੇਵਾ</div><div class="en">Document Service</div></div>
+          <div class="opt-card"><div class="pa">ਸਥਿਤੀ ਜਾਂਚ</div><div class="en">Status Check</div></div>
+          <div class="opt-card"><div class="pa">ਤੁਰੰਤ ਡਾਊਨਲੋਡ</div><div class="en">Instant Download</div></div>
+          <div class="opt-card"><div class="pa">ਸੁਰੱਖਿਅਤ ਸੇਵਾ</div><div class="en">Secure Service</div></div>
+          <div class="opt-card"><div class="pa">24×7 ਉਪਲਬਧ</div><div class="en">Available 24×7</div></div>
+          <div class="opt-card"><div class="pa">ਮੋਬਾਈਲ ਫ੍ਰੈਂਡਲੀ</div><div class="en">Mobile Friendly</div></div>
+        </div>
+
+        <h2 class="sec-head" id="notices">ਨੋਟਿਸ ਬੋਰਡ / Notice Board</h2>
+        <div class="notices">
+          <div class="notice">
+            <h4>📢 ਨੋਟਿਸ</h4>
+            <ul>
+              <li>ਸੇਵਾ 24 ਘੰਟੇ ਉਪਲਬਧ ਹੈ।</li>
+              <li>ਸਿਰਫ਼ .pdf ਫਾਈਲਾਂ ਹੀ ਅੱਪਲੋਡ ਕਰੋ।</li>
+              <li>ਫਾਈਲ ਅੱਪਲੋਡ ਕਰਨ ਤੋਂ ਬਾਅਦ ਡਾਊਨਲੋਡ ਬਟਨ ਜ਼ਰੂਰ ਦਬਾਓ।</li>
+            </ul>
+          </div>
+          <div class="notice info">
+            <h4>ℹ️ ਜ਼ਰੂਰੀ ਜਾਣਕਾਰੀ</h4>
+            <ul>
+              <li>ਫਾਈਲ ਅੱਪਲੋਡ ਕਰਨ ਤੋਂ ਪਹਿਲਾਂ ਨਾਮ ਅਤੇ ਆਕਾਰ ਚੈੱਕ ਕਰੋ।</li>
+              <li>ਬ੍ਰਾਊਜ਼ਰ ਬੰਦ ਕਰਨ ਤੋਂ ਪਹਿਲਾਂ ਡਾਊਨਲੋਡ ਪੂਰਾ ਕਰੋ।</li>
+              <li>ਵੱਡੀਆਂ ਫਾਈਲਾਂ ਲਈ ਥੋੜ੍ਹਾ ਸਮਾਂ ਲੱਗ ਸਕਦਾ ਹੈ।</li>
+            </ul>
+          </div>
+        </div>
+
+        <h2 class="sec-head" id="help">ਆਮ ਸਵਾਲ / FAQ</h2>
+        <div class="notices">
+          <div class="notice" style="background:#fff;border-color:#d6e2f0;">
+            <h4 style="color:#0b3d91;">ਕਿਹੜੀ ਫਾਈਲ ਅੱਪਲੋਡ ਕਰ ਸਕਦੇ ਹਾਂ?</h4>
+            <p style="font-size:12.8px;color:#5a6b7d;">ਸਿਰਫ਼ .pdf ਫਾਈਲਾਂ ਸਵੀਕਾਰ ਕੀਤੀਆਂ ਜਾਂਦੀਆਂ ਹਨ।</p>
+          </div>
+          <div class="notice" style="background:#fff;border-color:#d6e2f0;">
+            <h4 style="color:#0b3d91;">ਡਾਊਨਲੋਡ ਕਿੱਥੇ ਹੁੰਦਾ ਹੈ?</h4>
+            <p style="font-size:12.8px;color:#5a6b7d;">ਤਿਆਰ ਹੋਈ ਫਾਈਲ ਤੁਹਾਡੇ ਡਾਊਨਲੋਡ ਫੋਲਡਰ ਵਿੱਚ ਆ ਜਾਂਦੀ ਹੈ।</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <footer class="footer">
+      <div style="max-width:1080px;margin:0 auto;">
+        <ul>
+          <li>ਤੁਹਾਨੂੰ ਦਫ਼ਤਰ ਆਉਣ ਦੀ ਲੋੜ ਨਹੀਂ / No Physical visit is required</li>
+          <li>ਸੇਵਾ ਆਨਲਾਈਨ ਉਪਲਬਧ ਹੈ / Service available online</li>
+        </ul>
+        <div class="center">ਆਨਲਾਈਨ ਸੇਵਾ ਪੋਰਟਲ / Online Service Portal</div>
+        <div class="center">ਕਾਪੀਰਾਈਟ © 2026. ਸਾਰੇ ਹੱਕ ਰਾਖਵੇਂ ਹਨ।</div>
+      </div>
+    </footer>
+  </main>
+</div>
+
+<!-- AUTH MODAL -->
+<div id="authModal" class="modal-bg">
+  <div class="modal-box">
+    <h3 id="authTitle">Register</h3>
+
+    <div id="regFields">
+      <input id="r_name" placeholder="ਨਾਮ" />
+      <input id="r_father" placeholder="ਪਿਤਾ ਦਾ ਨਾਮ" />
+      <input id="r_mobile" placeholder="ਮੋਬਾਈਲ ਨੰਬਰ" />
+      <input id="r_gmail" placeholder="Gmail" />
+      <input id="r_address" placeholder="ਪਤਾ" />
+    </div>
+
+    <input id="r_password" type="password" placeholder="ਪਾਸਵਰਡ" />
+    <div id="authError" class="err"></div>
+
+    <button onclick="doAuth()" class="btn btn-primary" style="width:100%;padding:12px;">Submit</button>
+    <button onclick="closeAuth()" class="btn" style="width:100%;padding:8px;margin-top:8px;background:#eee;color:#333;">Cancel</button>
+  </div>
+</div>
+
+<button id="toTop" onclick="window.scrollTo({top:0,behavior:'smooth'})" style="position:fixed;right:16px;bottom:16px;width:44px;height:44px;border-radius:50%;border:none;background:#0b3d91;color:#fff;font-size:19px;cursor:pointer;display:none;z-index:70;">↑</button>
+
+<script>
+/* ---------- Font control ---------- */
+let baseFont = 100;
+function changeFont(d){ baseFont = Math.max(85, Math.min(130, baseFont + d*5)); document.documentElement.style.fontSize = baseFont + '%'; }
+function resetFont(){ baseFont = 100; document.documentElement.style.fontSize = '100%'; }
+
+/* ---------- Sidebar toggle ---------- */
+const menuBtn = document.getElementById('menuBtn');
+const sidebar = document.getElementById('sidebar');
+menuBtn.addEventListener('click', () => sidebar.classList.toggle('open'));
+sidebar.querySelectorAll('a').forEach(a => a.addEventListener('click', () => sidebar.classList.remove('open')));
+
+/* ---------- Back to top ---------- */
+const toTop = document.getElementById('toTop');
+window.addEventListener('scroll', () => { toTop.style.display = window.scrollY > 300 ? 'block' : 'none'; });
+
+/* ---------- Auth ---------- */
+let authMode = 'register';
+const authModal = document.getElementById('authModal');
+const authTitle = document.getElementById('authTitle');
+const regFields = document.getElementById('regFields');
+const authError = document.getElementById('authError');
+
+function openAuth(mode){
+  authMode = mode;
+  authTitle.textContent = mode === 'register' ? 'Register' : 'Login';
+  regFields.style.display = mode === 'register' ? 'block' : 'none';
+  authError.textContent = '';
+  authModal.style.display = 'flex';
+}
+function closeAuth(){ authModal.style.display = 'none'; }
+
+async function doAuth(){
+  authError.textContent = '';
+  const pw = document.getElementById('r_password').value.trim();
+  if (!pw) { authError.textContent = 'ਪਾਸਵਰਡ ਭਰੋ'; return; }
+
+  let payload;
+  if (authMode === 'register') {
+    payload = {
+      name: document.getElementById('r_name').value.trim(),
+      father_name: document.getElementById('r_father').value.trim(),
+      mobile: document.getElementById('r_mobile').value.trim(),
+      gmail: document.getElementById('r_gmail').value.trim(),
+      address: document.getElementById('r_address').value.trim(),
+      password: pw
+    };
+    if (!payload.name || !payload.mobile) { authError.textContent = 'ਨਾਮ ਅਤੇ ਮੋਬਾਈਲ ਭਰੋ'; return; }
+  } else {
+    payload = {
+      mobile: document.getElementById('r_mobile').value.trim(),
+      password: pw
+    };
+    if (!payload.mobile) { authError.textContent = 'ਮੋਬਾਈਲ ਭਰੋ'; return; }
+  }
+
+  const url = authMode === 'register' ? '/api/register' : '/api/login';
+  const r = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  const j = await r.json();
+  if (!j.ok) { authError.textContent = j.error || 'Error'; return; }
+
+  closeAuth();
+  await refreshMe();
+}
+
+async function refreshMe(){
+  try {
+    const r = await fetch('/api/me');
+    const j = await r.json();
+    if (j.ok) {
+      document.getElementById('guestArea').style.display = 'none';
+      document.getElementById('userBox').style.display = 'flex';
+      document.getElementById('userName').textContent = j.user.name;
+      document.getElementById('walletBox').textContent = '₹' + j.user.wallet;
+    } else {
+      document.getElementById('guestArea').style.display = 'inline';
+      document.getElementById('userBox').style.display = 'none';
+    }
+  } catch (e) {
+    document.getElementById('guestArea').style.display = 'inline';
+    document.getElementById('userBox').style.display = 'none';
+  }
+}
+
+async function doLogout(){
+  await fetch('/api/logout', { method: 'POST' });
+  await refreshMe();
+}
+
+refreshMe();
+
+/* ---------- Upload ---------- */
+(function(){
+  const fileInput = document.getElementById('pdf_file');
+  const filePill  = document.getElementById('filePill');
+  const dropzone  = document.getElementById('dropzone');
+  const form      = document.getElementById('uploadForm');
+  const submitBtn = document.getElementById('submitBtn');
+  const statusBox = document.getElementById('status');
+  const resultBox = document.getElementById('result');
+  const dlLink    = document.getElementById('downloadLink');
+
+  function showFile(file){
+    if(!file){ filePill.style.display='none'; return; }
+    if(!file.name.toLowerCase().endsWith('.pdf')){
+      alert('ਕਿਰਪਾ ਕਰਕੇ ਸਿਰਫ਼ PDF ਫਾਈਲ ਚੁਣੋ।');
+      fileInput.value=''; filePill.style.display='none'; return;
+    }
+    filePill.style.display='inline-block';
+    filePill.textContent = '📄 ' + file.name + ' (' + (file.size/1024).toFixed(1) + ' KB)';
+    resultBox.style.display='none';
+    statusBox.style.display='none';
+  }
+
+  fileInput.addEventListener('change', e => showFile(e.target.files[0]));
+
+  dropzone.addEventListener('click', e => {
+    if(e.target.tagName !== 'INPUT' && e.target.tagName !== 'BUTTON') fileInput.click();
+  });
+  dropzone.addEventListener('dragover', e => { e.preventDefault(); dropzone.classList.add('drag'); });
+  dropzone.addEventListener('dragleave', e => { e.preventDefault(); dropzone.classList.remove('drag'); });
+  dropzone.addEventListener('drop', e => {
+    e.preventDefault(); dropzone.classList.remove('drag');
+    if(e.dataTransfer.files.length){ fileInput.files = e.dataTransfer.files; showFile(e.dataTransfer.files[0]); }
+  });
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if(!fileInput.files.length){ alert('ਕਿਰਪਾ ਕਰਕੇ ਪਹਿਲਾਂ PDF ਫਾਈਲ ਚੁਣੋ।'); return; }
+
+    // check login
+    const meR = await fetch('/api/me');
+    const meJ = await meR.json();
+    if (!meJ.ok) { openAuth('login'); return; }
+
+    // count pages
+    const fd1 = new FormData();
+    fd1.append('pdf_file', fileInput.files[0]);
+    const r1 = await fetch('/api/count-pages', { method: 'POST', body: fd1 });
+    const j1 = await r1.json();
+    if (!j1.ok) { alert(j1.error || 'Error'); return; }
+
+    const msg = `ਇਸ PDF ਵਿੱਚ ${j1.pages} ਪੇਜ ਹਨ।\nਰੇਟ: ₹${j1.price_per_page} ਪ੍ਰਤੀ ਪੇਜ\nਕੁੱਲ: ₹${j1.total}\n\nਤੁਹਾਡੇ ਵਾਲਿਟ ਵਿੱਚੋਂ ₹${j1.total} ਕੱਟੇ ਜਾਣਗੇ। ਜਾਰੀ ਰੱਖਣਾ ਹੈ?`;
+    if (!confirm(msg)) return;
+
+    submitBtn.disabled = true;
+    submitBtn.textContent = '⏳ ਅੱਪਲੋਡ ਹੋ ਰਿਹਾ ਹੈ...';
+    resultBox.style.display='none';
+    statusBox.className = 'status processing';
+    statusBox.style.display='block';
+    statusBox.textContent = '⏳ ਤੁਹਾਡੀ ਫਾਈਲ ਪ੍ਰੋਸੈਸ ਹੋ ਰਹੀ ਹੈ...';
+
+    const fd2 = new FormData();
+    fd2.append('pdf_file', fileInput.files[0]);
+    const r2 = await fetch('/upload', { method: 'POST', body: fd2 });
+
+    if (!r2.ok) {
+      const t = await r2.text();
+      statusBox.className = 'status error';
+      statusBox.textContent = '❌ ' + t;
+      submitBtn.disabled = false;
+      submitBtn.textContent = '🚀 ਅੱਪਲੋਡ ਕਰੋ / Upload';
+      return;
+    }
+
+    const blob = await r2.blob();
+    const url = URL.createObjectURL(blob);
+    dlLink.href = url;
+    dlLink.setAttribute('download', fileInput.files[0].name.replace(/\.pdf$/i, '') + '_ready.pdf');
+
+    statusBox.className = 'status success';
+    statusBox.textContent = `✅ ਤਿਆਰ! ${r2.headers.get('X-Pages')} ਪੇਜ, ₹${r2.headers.get('X-Cost')} ਕੱਟੇ। ਬਾਕੀ ਵਾਲਿਟ: ₹${r2.headers.get('X-New-Balance')}`;
+    resultBox.style.display='block';
+    dlLink.click();
+
+    submitBtn.disabled = false;
+    submitBtn.textContent = '🚀 ਅੱਪਲੋਡ ਕਰੋ / Upload';
+
+    await refreshMe();
+  });
+})();
+</script>
+</body>
+</html>
