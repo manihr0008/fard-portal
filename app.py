@@ -1,10 +1,12 @@
 # -*- coding: utf-8 -*-
 """
 Fard PDF Portal - Final Backend
-- Register with validation + email OTP verification
+- Unique PLRS IDs (PLRS00001)
+- Register validation + email OTP verification
 - Login (mobile OR email)
 - OTP password reset
 - Wallet system via Google Sheets
+- Transaction logging in separate "Transactions" sheet
 - PDF: watermark removal + QR every page + Tick page 1
 """
 
@@ -73,12 +75,16 @@ def validate_password(pw):
     return True, ""
 
 # ================= GOOGLE SHEETS =================
-def get_gsheet():
+def _auth_creds():
     if CRED_JSON:
-        creds = Credentials.from_service_account_info(json.loads(CRED_JSON), scopes=SCOPES)
-    else:
-        creds = Credentials.from_service_account_file(str(BASE_DIR / "credentials.json"), scopes=SCOPES)
-    return gspread.authorize(creds).open_by_key(SHEET_ID).sheet1
+        return Credentials.from_service_account_info(json.loads(CRED_JSON), scopes=SCOPES)
+    return Credentials.from_service_account_file(str(BASE_DIR / "credentials.json"), scopes=SCOPES)
+
+def get_gsheet():
+    return gspread.authorize(_auth_creds()).open_by_key(SHEET_ID).sheet1
+
+def get_transactions_sheet():
+    return gspread.authorize(_auth_creds()).open_by_key(SHEET_ID).worksheet("Transactions")
 
 def hash_password(pw):
     return hashlib.sha256(pw.encode("utf-8")).hexdigest()
@@ -107,8 +113,23 @@ def find_user_by_email(sheet, email):
 def update_wallet(sheet, row, bal):
     sheet.update_cell(row, 8, bal)
 
+def generate_user_id(sheet):
+    try:
+        records = sheet.get_all_records()
+        max_num = 0
+        for rec in records:
+            uid = str(rec.get("user_id", ""))
+            m = re.match(r"PLRS(\d+)", uid)
+            if m:
+                num = int(m.group(1))
+                if num > max_num:
+                    max_num = num
+        return f"PLRS{max_num + 1:05d}"
+    except Exception:
+        return f"PLRS{uuid.uuid4().hex[:5].upper()}"
+
 def create_user(sheet, d):
-    uid = str(uuid.uuid4())[:8]
+    uid = generate_user_id(sheet)
     otp = str(random.randint(100000, 999999))
     otp_hash = hashlib.sha256(otp.encode()).hexdigest()
     expiry = (datetime.now() + timedelta(minutes=10)).strftime("%Y-%m-%d %H:%M:%S")
@@ -125,6 +146,30 @@ def mark_verified(sheet, row):
     sheet.update_cell(row, 14, 1)
     sheet.update_cell(row, 12, "")
     sheet.update_cell(row, 13, "")
+
+def log_transaction(user, filename, pages, price_per_page, total_cost, wallet_before, wallet_after, status="success"):
+    try:
+        tx_sheet = get_transactions_sheet()
+        tx_id = str(uuid.uuid4())[:10]
+        tx_sheet.append_row([
+            tx_id,
+            user.get("user_id", ""),
+            user.get("name", ""),
+            user.get("mobile", ""),
+            user.get("gmail", ""),
+            datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            filename,
+            pages,
+            price_per_page,
+            total_cost,
+            wallet_before,
+            wallet_after,
+            status
+        ])
+        return tx_id
+    except Exception:
+        traceback.print_exc()
+        return None
 
 # ================= WATERMARK REMOVAL =================
 def remove_watermark(doc):
@@ -553,6 +598,7 @@ def reset_password():
         traceback.print_exc()
         return jsonify({"ok": False, "error": str(e)}), 500
 
+# ================= PDF =================
 @app.route("/api/count-pages", methods=["POST"])
 def api_count_pages():
     if not session.get("user_id"):
@@ -577,40 +623,68 @@ def api_count_pages():
 def upload():
     uid = session.get("user_id")
     if not uid:
-        return "login required", 401
+        return jsonify({"ok": False, "error": "login required"}), 401
+
     f = request.files.get("pdf_file")
     if not f:
-        return "No file", 400
+        return jsonify({"ok": False, "error": "No file"}), 400
+
     data = f.read()
     if not data.startswith(b"%PDF"):
-        return "Invalid PDF", 400
+        return jsonify({"ok": False, "error": "Invalid PDF"}), 400
     if len(data) > MAX_UPLOAD:
-        return "Too large", 413
+        return jsonify({"ok": False, "error": "Too large"}), 413
+
+    filename = f.filename or "document.pdf"
+
     try:
         sh = get_gsheet()
         rec = find_user_by_id(sh, uid)
         if not rec:
-            return "User not found", 404
+            return jsonify({"ok": False, "error": "User not found"}), 404
+
         pages = count_pages(data)
         total = pages * PRICE_PER_PAGE
         wallet = float(rec.get("wallet", 0) or 0)
+
         if wallet < total:
-            return f"Insufficient balance. Need ₹{total}, have ₹{wallet}", 402
+            log_transaction(rec, filename, pages, PRICE_PER_PAGE, total, wallet, wallet, status="insufficient_balance")
+            return jsonify({
+                "ok": False,
+                "error": f"ਵਾਲਿਟ ਵਿੱਚ ਕਾਫ਼ੀ ਪੈਸੇ ਨਹੀਂ ਹਨ। ਲੋੜ: ₹{total}, ਮੌਜੂਦ: ₹{wallet}। ਕਿਰਪਾ ਕਰਕੇ ਰੀਚਾਰਜ ਕਰੋ।",
+                "need_recharge": True,
+                "wallet": wallet,
+                "required": total
+            }), 402
+
         new_bal = round(wallet - total, 2)
         update_wallet(sh, rec["_row"], new_bal)
-        result = process_pdf(data)
-        base = re.sub(r"\.pdf$", "", f.filename or "document", flags=re.I)
+
+        try:
+            result = process_pdf(data)
+        except Exception as proc_err:
+            update_wallet(sh, rec["_row"], wallet)
+            log_transaction(rec, filename, pages, PRICE_PER_PAGE, total, wallet, wallet, status="processing_failed")
+            raise proc_err
+
+        tx_id = log_transaction(rec, filename, pages, PRICE_PER_PAGE, total, wallet, new_bal, status="success")
+
+        base = re.sub(r"\.pdf$", "", filename, flags=re.I)
         resp = send_file(
-            io.BytesIO(result), mimetype="application/pdf",
-            as_attachment=True, download_name=f"{base}_ready.pdf"
+            io.BytesIO(result),
+            mimetype="application/pdf",
+            as_attachment=True,
+            download_name=f"{base}_ready.pdf"
         )
         resp.headers["X-Pages"] = str(pages)
         resp.headers["X-Cost"] = str(total)
         resp.headers["X-New-Balance"] = str(new_bal)
+        resp.headers["X-Tx-Id"] = tx_id or ""
         return resp
+
     except Exception as e:
         traceback.print_exc()
-        return f"Processing failed: {e}", 500
+        return jsonify({"ok": False, "error": f"Processing failed: {e}"}), 500
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", "5000")), debug=True)
