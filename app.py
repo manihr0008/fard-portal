@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
 """
-Fard PDF Portal - Fast Final Backend
-- Apps Script OTP (Gmail)
-- Unique PLRS IDs
-- 6-digit PIN shown on every PDF upload
-- Cached sheet reads for speed
-- Wallet + Transactions logging
+Fard PDF Portal - Final Backend
+- Fixed session (no auto-logout)
+- Payment PIN setup + verification
+- Apps Script OTP
+- Unique PLRS IDs + 6-digit transaction PIN
+- Cached sheets for speed
 """
 
 import io
@@ -51,6 +51,12 @@ SCOPES = ["https://www.googleapis.com/auth/spreadsheets"]
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "change-me-in-production")
 app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD
+
+# ---- SESSION FIX (Render HTTPS) ----
+app.config["SESSION_COOKIE_SECURE"] = True
+app.config["SESSION_COOKIE_SAMESITE"] = "None"
+app.config["SESSION_COOKIE_HTTPONLY"] = True
+app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=30)
 
 # ================= SHEET CACHE =================
 _sheet_cache = {"data": None, "ts": 0}
@@ -137,7 +143,7 @@ def create_user(d):
         uid, d["name"], d["father_name"], d["mobile"], d["gmail"],
         d["address"], hash_password(d["password"]), 0,
         datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-        "", "", otp_hash, expiry, 0
+        "", "", otp_hash, expiry, 0, ""
     ])
     invalidate_cache()
     return uid, otp
@@ -161,14 +167,8 @@ def log_transaction(user, filename, pages, price_per_page, total_cost,
             user.get("mobile", ""),
             user.get("gmail", ""),
             datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            filename,
-            pages,
-            price_per_page,
-            total_cost,
-            wallet_before,
-            wallet_after,
-            status,
-            pin or ""
+            filename, pages, price_per_page, total_cost,
+            wallet_before, wallet_after, status, pin or ""
         ])
         return tx_id
     except Exception:
@@ -205,7 +205,7 @@ def send_otp_email(to_email, otp_code, purpose="verify"):
     if r.status_code >= 400:
         raise RuntimeError(f"Apps Script error {r.status_code}: {r.text[:200]}")
 
-# ================= WATERMARK REMOVAL =================
+# ================= WATERMARK =================
 def remove_watermark(doc):
     for pno in range(doc.page_count):
         page = doc[pno]
@@ -296,7 +296,6 @@ def compute_placement(page, qr_bbox_ref, tick_bbox_ref, ref_w, ref_h):
     )
     return qr_rect, tick_rect, erase_rect
 
-# ================= PDF PROCESSING =================
 def count_pages(data):
     doc = fitz.open(stream=data, filetype="pdf")
     try:
@@ -357,7 +356,6 @@ def register():
         if not gmail: return jsonify({"ok": False, "error": "Gmail ਭਰੋ"}), 400
         if not address: return jsonify({"ok": False, "error": "ਪਤਾ ਭਰੋ"}), 400
         if not password: return jsonify({"ok": False, "error": "ਪਾਸਵਰਡ ਭਰੋ"}), 400
-
         if not validate_mobile(mobile):
             return jsonify({"ok": False, "error": "ਮੋਬਾਈਲ ਨੰਬਰ 10 ਅੰਕਾਂ ਦਾ ਹੋਵੇ (6-9 ਨਾਲ ਸ਼ੁਰੂ)"}), 400
         if not validate_gmail(gmail):
@@ -365,7 +363,6 @@ def register():
         ok, msg = validate_password(password)
         if not ok:
             return jsonify({"ok": False, "error": msg}), 400
-
         if find_user_by_mobile(mobile):
             return jsonify({"ok": False, "error": "ਇਹ ਮੋਬਾਈਲ ਪਹਿਲਾਂ ਰਜਿਸਟਰ ਹੈ"}), 400
         if find_user_by_email(gmail):
@@ -387,7 +384,6 @@ def register():
             "message": "OTP ਤੁਹਾਡੀ ਈਮੇਲ 'ਤੇ ਭੇਜ ਦਿੱਤਾ ਗਿਆ ਹੈ",
             "need_verify": True, "email": gmail
         })
-
     except Exception as e:
         traceback.print_exc()
         return jsonify({"ok": False, "error": str(e)}), 500
@@ -413,12 +409,14 @@ def verify_email():
         if datetime.now() > expiry:
             return jsonify({"ok": False, "error": "OTP ਦੀ ਮਿਆਦ ਖਤਮ"}), 400
         mark_verified(rec["_row"])
+        session.permanent = True
         session["user_id"] = rec["user_id"]
         return jsonify({
             "ok": True, "message": "ਈਮੇਲ ਵੈਰੀਫਾਈ ਹੋ ਗਈ",
             "user": {
                 "user_id": rec["user_id"], "name": rec["name"],
-                "wallet": float(rec.get("wallet", 0) or 0)
+                "wallet": float(rec.get("wallet", 0) or 0),
+                "has_pin": bool(rec.get("payment_pin", ""))
             }
         })
     except Exception as e:
@@ -467,12 +465,14 @@ def login():
                 "ok": False, "error": "ਈਮੇਲ ਵੈਰੀਫਾਈ ਨਹੀਂ ਹੈ",
                 "need_verify": True, "email": rec.get("gmail", "")
             }), 403
+        session.permanent = True
         session["user_id"] = rec["user_id"]
         return jsonify({
             "ok": True,
             "user": {
                 "user_id": rec["user_id"], "name": rec["name"],
-                "wallet": float(rec.get("wallet", 0) or 0)
+                "wallet": float(rec.get("wallet", 0) or 0),
+                "has_pin": bool(rec.get("payment_pin", ""))
             }
         })
     except Exception as e:
@@ -492,7 +492,8 @@ def me():
             "ok": True,
             "user": {
                 "user_id": rec["user_id"], "name": rec["name"],
-                "wallet": float(rec.get("wallet", 0) or 0)
+                "wallet": float(rec.get("wallet", 0) or 0),
+                "has_pin": bool(rec.get("payment_pin", ""))
             }
         })
     except Exception as e:
@@ -503,6 +504,48 @@ def me():
 def logout():
     session.pop("user_id", None)
     return jsonify({"ok": True})
+
+@app.route("/api/setup-pin", methods=["POST"])
+def setup_pin():
+    uid = session.get("user_id")
+    if not uid:
+        return jsonify({"ok": False, "error": "login required"}), 401
+    d = request.json or {}
+    pin = str(d.get("pin", "")).strip()
+    if not re.fullmatch(r"\d{6}", pin):
+        return jsonify({"ok": False, "error": "PIN 6 ਅੰਕਾਂ ਦਾ ਹੋਵੇ"}), 400
+    try:
+        rec = find_user_by_id(uid)
+        if not rec:
+            return jsonify({"ok": False, "error": "user not found"}), 404
+        sh = get_gsheet()
+        sh.update_cell(rec["_row"], 15, hash_password(pin))  # O column
+        invalidate_cache()
+        return jsonify({"ok": True, "message": "PIN ਸੈੱਟ ਹੋ ਗਿਆ"})
+    except Exception as e:
+        traceback.print_exc()
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+@app.route("/api/verify-pin", methods=["POST"])
+def verify_pin():
+    uid = session.get("user_id")
+    if not uid:
+        return jsonify({"ok": False, "error": "login required"}), 401
+    d = request.json or {}
+    pin = str(d.get("pin", "")).strip()
+    try:
+        rec = find_user_by_id(uid)
+        if not rec:
+            return jsonify({"ok": False, "error": "user not found"}), 404
+        stored = rec.get("payment_pin", "")
+        if not stored:
+            return jsonify({"ok": False, "error": "PIN ਸੈੱਟ ਨਹੀਂ ਹੈ", "need_setup": True}), 400
+        if stored != hash_password(pin):
+            return jsonify({"ok": False, "error": "PIN ਗਲਤ ਹੈ"}), 400
+        return jsonify({"ok": True, "message": "PIN ਸਹੀ ਹੈ"})
+    except Exception as e:
+        traceback.print_exc()
+        return jsonify({"ok": False, "error": str(e)}), 500
 
 @app.route("/api/forgot-password", methods=["POST"])
 def forgot_password():
@@ -620,11 +663,21 @@ def upload():
         return jsonify({"ok": False, "error": "Too large"}), 413
 
     filename = f.filename or "document.pdf"
+    entered_pin = request.form.get("pin", "").strip()
 
     try:
         rec = find_user_by_id(uid)
         if not rec:
             return jsonify({"ok": False, "error": "User not found"}), 404
+
+        # PIN check
+        stored_pin = rec.get("payment_pin", "")
+        if not stored_pin:
+            return jsonify({"ok": False, "error": "ਪਹਿਲਾਂ ਆਪਣਾ 6-ਅੰਕਾਂ ਦਾ PIN ਸੈੱਟ ਕਰੋ", "need_setup": True}), 400
+        if not entered_pin:
+            return jsonify({"ok": False, "error": "PIN ਭਰੋ", "need_pin": True}), 400
+        if stored_pin != hash_password(entered_pin):
+            return jsonify({"ok": False, "error": "PIN ਗਲਤ ਹੈ"}), 400
 
         pages = count_pages(data)
         total = pages * PRICE_PER_PAGE
@@ -636,9 +689,7 @@ def upload():
             return jsonify({
                 "ok": False,
                 "error": f"ਵਾਲਿਟ ਵਿੱਚ ਕਾਫ਼ੀ ਪੈਸੇ ਨਹੀਂ ਹਨ। ਲੋੜ: ₹{total}, ਮੌਜੂਦ: ₹{wallet}। ਕਿਰਪਾ ਕਰਕੇ ਰੀਚਾਰਜ ਕਰੋ।",
-                "need_recharge": True,
-                "wallet": wallet,
-                "required": total
+                "need_recharge": True, "wallet": wallet, "required": total
             }), 402
 
         new_bal = round(wallet - total, 2)
@@ -652,18 +703,14 @@ def upload():
                             wallet, wallet, status="processing_failed")
             raise proc_err
 
-        # 6-digit PIN generate karo
         pin = str(random.randint(100000, 999999))
-
         tx_id = log_transaction(rec, filename, pages, PRICE_PER_PAGE, total,
                                 wallet, new_bal, status="success", pin=pin)
 
         base = re.sub(r"\.pdf$", "", filename, flags=re.I)
         resp = send_file(
-            io.BytesIO(result),
-            mimetype="application/pdf",
-            as_attachment=True,
-            download_name=f"{base}_ready.pdf"
+            io.BytesIO(result), mimetype="application/pdf",
+            as_attachment=True, download_name=f"{base}_ready.pdf"
         )
         resp.headers["X-Pages"] = str(pages)
         resp.headers["X-Cost"] = str(total)
