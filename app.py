@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
 """
 Fard PDF Portal - Final Backend
-- Watermark removal (content stream Tj replace)
-- QR every page, Tick page 1 (scaled from Fard.pdf)
-- Wallet system via Google Sheets
+- Register / Login (mobile OR email)
 - OTP password reset via Gmail
+- Wallet system via Google Sheets
+- PDF: watermark removal + QR every page + Tick page 1
 """
 
 import io
@@ -204,10 +204,6 @@ def count_pages(data):
         doc.close()
 
 def process_pdf(data):
-    """
-    Step 1: Watermark hatao (content stream Tj replace)
-    Step 2: QR har page te, Tick page 1 te
-    """
     qr_bytes, tick_bytes, qr_bbox_ref, tick_bbox_ref, ref_w, ref_h = extract_reference()
 
     doc = fitz.open(stream=data, filetype="pdf")
@@ -215,10 +211,8 @@ def process_pdf(data):
         if doc.needs_pass:
             raise RuntimeError("Password protected PDF")
 
-        # Step 1: Watermark removal
         remove_watermark(doc)
 
-        # Step 2: QR + Tick
         for pno in range(doc.page_count):
             page = doc[pno]
             qr_rect, tick_rect, erase_rect = compute_placement(
@@ -296,13 +290,23 @@ def register():
 @app.route("/api/login", methods=["POST"])
 def login():
     d = request.json or {}
+    identifier = str(d.get("identifier", "")).strip()
+    password = d.get("password", "")
     try:
         sh = get_gsheet()
-        rec = find_user_by_mobile(sh, d.get("mobile", ""))
+
+        # Pehlan mobile naal try karo
+        rec = find_user_by_mobile(sh, identifier)
+        # Agar mobile naal nahi mila taan email naal try karo
+        if not rec and "@" in identifier:
+            rec = find_user_by_email(sh, identifier)
+
         if not rec:
             return jsonify({"ok": False, "error": "ਯੂਜ਼ਰ ਨਹੀਂ ਮਿਲਿਆ"}), 401
-        if rec.get("password_hash") != hash_password(d.get("password", "")):
+
+        if rec.get("password_hash") != hash_password(password):
             return jsonify({"ok": False, "error": "ਪਾਸਵਰਡ ਗਲਤ"}), 401
+
         session["user_id"] = rec["user_id"]
         return jsonify({
             "ok": True,
