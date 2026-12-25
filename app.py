@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 """
 Fard PDF Portal - Final Backend
-- Register with email OTP verification
-- Login (mobile OR email), only verified users
-- OTP password reset via Gmail
+- Register with validation + email OTP verification
+- Login (mobile OR email)
+- OTP password reset
 - Wallet system via Google Sheets
 - PDF: watermark removal + QR every page + Tick page 1
 """
@@ -54,6 +54,24 @@ app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "change-me-in-production")
 app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD
 
+# ================= VALIDATION =================
+def validate_mobile(m):
+    return bool(re.fullmatch(r"[6-9]\d{9}", str(m).strip()))
+
+def validate_gmail(e):
+    e = str(e).strip().lower()
+    return bool(re.fullmatch(r"[a-z0-9._%+-]+@gmail\.com", e))
+
+def validate_password(pw):
+    pw = str(pw)
+    if len(pw) < 8:
+        return False, "ਪਾਸਵਰਡ ਘੱਟੋ-ਘੱਟ 8 ਅੱਖਰਾਂ ਦਾ ਹੋਵੇ"
+    if not re.search(r"[A-Za-z]", pw):
+        return False, "ਪਾਸਵਰਡ ਵਿੱਚ ਅੱਖਰ ਹੋਣੇ ਚਾਹੀਦੇ ਹਨ"
+    if not re.search(r"\d", pw):
+        return False, "ਪਾਸਵਰਡ ਵਿੱਚ ਨੰਬਰ ਹੋਣਾ ਚਾਹੀਦਾ ਹੈ"
+    return True, ""
+
 # ================= GOOGLE SHEETS =================
 def get_gsheet():
     if CRED_JSON:
@@ -90,34 +108,23 @@ def update_wallet(sheet, row, bal):
     sheet.update_cell(row, 8, bal)
 
 def create_user(sheet, d):
-    """User banayo, is_verified = 0 (verify karna baaki)"""
     uid = str(uuid.uuid4())[:8]
     otp = str(random.randint(100000, 999999))
     otp_hash = hashlib.sha256(otp.encode()).hexdigest()
     expiry = (datetime.now() + timedelta(minutes=10)).strftime("%Y-%m-%d %H:%M:%S")
 
     sheet.append_row([
-        uid,                      # A user_id
-        d["name"],                # B name
-        d["father_name"],         # C father_name
-        d["mobile"],              # D mobile
-        d["gmail"],               # E gmail
-        d["address"],             # F address
-        hash_password(d["password"]),  # G password_hash
-        0,                        # H wallet
-        datetime.now().strftime("%Y-%m-%d %H:%M:%S"),  # I created_at
-        "",                       # J reset_code
-        "",                       # K reset_expiry
-        otp_hash,                 # L verify_code
-        expiry,                   # M verify_expiry
-        0                         # N is_verified
+        uid, d["name"], d["father_name"], d["mobile"], d["gmail"],
+        d["address"], hash_password(d["password"]), 0,
+        datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "", "", otp_hash, expiry, 0
     ])
     return uid, otp
 
 def mark_verified(sheet, row):
-    sheet.update_cell(row, 14, 1)   # N column = is_verified
-    sheet.update_cell(row, 12, "")  # L clear
-    sheet.update_cell(row, 13, "")  # M clear
+    sheet.update_cell(row, 14, 1)
+    sheet.update_cell(row, 12, "")
+    sheet.update_cell(row, 13, "")
 
 # ================= WATERMARK REMOVAL =================
 def remove_watermark(doc):
@@ -130,7 +137,6 @@ def remove_watermark(doc):
                 continue
             if not data:
                 continue
-
             if WM_RAW in data:
                 doc.update_stream(xref, data.replace(WM_RAW, WM_EMPTY))
             else:
@@ -138,7 +144,6 @@ def remove_watermark(doc):
                 new_data, n = pattern.subn(b"()Tj", data)
                 if n:
                     doc.update_stream(xref, new_data)
-
         try:
             doc.reload_page(page)
         except Exception:
@@ -154,7 +159,6 @@ def extract_reference():
         ref_w, ref_h = page.rect.width, page.rect.height
         qr_bytes = tick_bytes = None
         qr_bbox = tick_bbox = None
-
         for info in page.get_image_info(xrefs=True):
             xr = info.get("xref", 0)
             if xr == QR_XREF and qr_bytes is None:
@@ -191,7 +195,6 @@ def find_existing_qr(page):
 def compute_placement(page, qr_bbox_ref, tick_bbox_ref, ref_w, ref_h):
     pw, ph = page.rect.width, page.rect.height
     sx, sy = pw / ref_w, ph / ref_h
-
     existing = find_existing_qr(page)
     if existing:
         qr_rect = existing
@@ -226,14 +229,11 @@ def count_pages(data):
 
 def process_pdf(data):
     qr_bytes, tick_bytes, qr_bbox_ref, tick_bbox_ref, ref_w, ref_h = extract_reference()
-
     doc = fitz.open(stream=data, filetype="pdf")
     try:
         if doc.needs_pass:
             raise RuntimeError("Password protected PDF")
-
         remove_watermark(doc)
-
         for pno in range(doc.page_count):
             page = doc[pno]
             qr_rect, tick_rect, erase_rect = compute_placement(
@@ -244,7 +244,6 @@ def process_pdf(data):
             page.insert_image(qr_rect, stream=qr_bytes, overlay=True, keep_proportion=True)
             if pno == 0:
                 page.insert_image(tick_rect, stream=tick_bytes, overlay=True, keep_proportion=True)
-
         out = io.BytesIO()
         doc.save(out, garbage=3, deflate=True)
         return out.getvalue()
@@ -302,51 +301,70 @@ def home():
 def healthz():
     return {"ok": True, "fard_ready": FARD_PATH.is_file()}
 
-# ----- REGISTER -----
 @app.route("/api/register", methods=["POST"])
 def register():
     d = request.json or {}
     try:
+        name = str(d.get("name", "")).strip()
+        father = str(d.get("father_name", "")).strip()
+        mobile = str(d.get("mobile", "")).strip()
+        gmail = str(d.get("gmail", "")).strip().lower()
+        address = str(d.get("address", "")).strip()
+        password = str(d.get("password", ""))
+
+        if not name:
+            return jsonify({"ok": False, "error": "ਨਾਮ ਭਰੋ"}), 400
+        if not father:
+            return jsonify({"ok": False, "error": "ਪਿਤਾ ਦਾ ਨਾਮ ਭਰੋ"}), 400
+        if not mobile:
+            return jsonify({"ok": False, "error": "ਮੋਬਾਈਲ ਨੰਬਰ ਭਰੋ"}), 400
+        if not gmail:
+            return jsonify({"ok": False, "error": "Gmail ਭਰੋ"}), 400
+        if not address:
+            return jsonify({"ok": False, "error": "ਪਤਾ ਭਰੋ"}), 400
+        if not password:
+            return jsonify({"ok": False, "error": "ਪਾਸਵਰਡ ਭਰੋ"}), 400
+
+        if not validate_mobile(mobile):
+            return jsonify({"ok": False, "error": "ਮੋਬਾਈਲ ਨੰਬਰ 10 ਅੰਕਾਂ ਦਾ ਹੋਵੇ (6-9 ਨਾਲ ਸ਼ੁਰੂ)"}), 400
+        if not validate_gmail(gmail):
+            return jsonify({"ok": False, "error": "ਸਹੀ Gmail ਪਤਾ ਭਰੋ (ਜਿਵੇਂ name@gmail.com)"}), 400
+
+        ok, msg = validate_password(password)
+        if not ok:
+            return jsonify({"ok": False, "error": msg}), 400
+
         sh = get_gsheet()
-
-        # Mobile duplicate check
-        if find_user_by_mobile(sh, d.get("mobile", "")):
+        if find_user_by_mobile(sh, mobile):
             return jsonify({"ok": False, "error": "ਇਹ ਮੋਬਾਈਲ ਪਹਿਲਾਂ ਰਜਿਸਟਰ ਹੈ"}), 400
-
-        # Email duplicate check
-        if d.get("gmail") and find_user_by_email(sh, d.get("gmail", "")):
+        if find_user_by_email(sh, gmail):
             return jsonify({"ok": False, "error": "ਇਹ ਈਮੇਲ ਪਹਿਲਾਂ ਰਜਿਸਟਰ ਹੈ"}), 400
 
-        if not d.get("name") or not d.get("mobile") or not d.get("gmail") or not d.get("password"):
-            return jsonify({"ok": False, "error": "ਨਾਮ, ਮੋਬਾਈਲ, Gmail, ਪਾਸਵਰਡ ਜ਼ਰੂਰੀ ਹਨ"}), 400
-
-        uid, otp = create_user(sh, d)
+        uid, otp = create_user(sh, {
+            "name": name, "father_name": father, "mobile": mobile,
+            "gmail": gmail, "address": address, "password": password
+        })
 
         try:
-            send_otp_email(d["gmail"], otp, purpose="verify")
+            send_otp_email(gmail, otp, purpose="verify")
         except Exception as mail_err:
             traceback.print_exc()
-            return jsonify({
-                "ok": False,
-                "error": f"ਈਮੇਲ ਭੇਜਣ ਵਿੱਚ ਸਮੱਸਿਆ: {mail_err}"
-            }), 500
+            return jsonify({"ok": False, "error": f"ਈਮੇਲ ਭੇਜਣ ਵਿੱਚ ਸਮੱਸਿਆ: {mail_err}"}), 500
 
         return jsonify({
-            "ok": True,
-            "user_id": uid,
+            "ok": True, "user_id": uid,
             "message": "OTP ਤੁਹਾਡੀ ਈਮੇਲ 'ਤੇ ਭੇਜ ਦਿੱਤਾ ਗਿਆ ਹੈ",
-            "need_verify": True
+            "need_verify": True, "email": gmail
         })
 
     except Exception as e:
         traceback.print_exc()
         return jsonify({"ok": False, "error": str(e)}), 500
 
-# ----- VERIFY EMAIL -----
 @app.route("/api/verify-email", methods=["POST"])
 def verify_email():
     d = request.json or {}
-    email = (d.get("email") or "").strip()
+    email = (d.get("email") or "").strip().lower()
     otp = (d.get("otp") or "").strip()
     if not email or not otp:
         return jsonify({"ok": False, "error": "ਈਮੇਲ ਅਤੇ OTP ਭਰੋ"}), 400
@@ -355,27 +373,21 @@ def verify_email():
         rec = find_user_by_email(sh, email)
         if not rec:
             return jsonify({"ok": False, "error": "ਯੂਜ਼ਰ ਨਹੀਂ ਮਿਲਿਆ"}), 404
-
         stored_hash = rec.get("verify_code", "")
         expiry_str = rec.get("verify_expiry", "")
         if not stored_hash or not expiry_str:
             return jsonify({"ok": False, "error": "OTP ਬੇਨਤੀ ਨਹੀਂ ਕੀਤੀ"}), 400
-
         if hashlib.sha256(otp.encode()).hexdigest() != stored_hash:
             return jsonify({"ok": False, "error": "OTP ਗਲਤ ਹੈ"}), 400
-
         expiry = datetime.strptime(expiry_str, "%Y-%m-%d %H:%M:%S")
         if datetime.now() > expiry:
             return jsonify({"ok": False, "error": "OTP ਦੀ ਮਿਆਦ ਖਤਮ"}), 400
-
         mark_verified(sh, rec["_row"])
         session["user_id"] = rec["user_id"]
         return jsonify({
-            "ok": True,
-            "message": "ਈਮੇਲ ਵੈਰੀਫਾਈ ਹੋ ਗਈ",
+            "ok": True, "message": "ਈਮੇਲ ਵੈਰੀਫਾਈ ਹੋ ਗਈ",
             "user": {
-                "user_id": rec["user_id"],
-                "name": rec["name"],
+                "user_id": rec["user_id"], "name": rec["name"],
                 "wallet": float(rec.get("wallet", 0) or 0)
             }
         })
@@ -383,10 +395,9 @@ def verify_email():
         traceback.print_exc()
         return jsonify({"ok": False, "error": str(e)}), 500
 
-# ----- RESEND VERIFY OTP -----
 @app.route("/api/resend-verify", methods=["POST"])
 def resend_verify():
-    email = (request.json or {}).get("email", "").strip()
+    email = (request.json or {}).get("email", "").strip().lower()
     if not email:
         return jsonify({"ok": False, "error": "ਈਮੇਲ ਭਰੋ"}), 400
     try:
@@ -396,11 +407,9 @@ def resend_verify():
             return jsonify({"ok": False, "error": "ਯੂਜ਼ਰ ਨਹੀਂ ਮਿਲਿਆ"}), 404
         if int(rec.get("is_verified", 0) or 0) == 1:
             return jsonify({"ok": False, "error": "ਈਮੇਲ ਪਹਿਲਾਂ ਹੀ ਵੈਰੀਫਾਈ ਹੈ"}), 400
-
         otp = str(random.randint(100000, 999999))
         otp_hash = hashlib.sha256(otp.encode()).hexdigest()
         expiry = (datetime.now() + timedelta(minutes=10)).strftime("%Y-%m-%d %H:%M:%S")
-
         sh.update_cell(rec["_row"], 12, otp_hash)
         sh.update_cell(rec["_row"], 13, expiry)
         send_otp_email(email, otp, purpose="verify")
@@ -409,7 +418,6 @@ def resend_verify():
         traceback.print_exc()
         return jsonify({"ok": False, "error": str(e)}), 500
 
-# ----- LOGIN -----
 @app.route("/api/login", methods=["POST"])
 def login():
     d = request.json or {}
@@ -417,32 +425,23 @@ def login():
     password = d.get("password", "")
     try:
         sh = get_gsheet()
-
         rec = find_user_by_mobile(sh, identifier)
         if not rec and "@" in identifier:
             rec = find_user_by_email(sh, identifier)
-
         if not rec:
             return jsonify({"ok": False, "error": "ਯੂਜ਼ਰ ਨਹੀਂ ਮਿਲਿਆ"}), 401
-
         if rec.get("password_hash") != hash_password(password):
             return jsonify({"ok": False, "error": "ਪਾਸਵਰਡ ਗਲਤ"}), 401
-
-        # Verification check
         if int(rec.get("is_verified", 0) or 0) != 1:
             return jsonify({
-                "ok": False,
-                "error": "ਈਮੇਲ ਵੈਰੀਫਾਈ ਨਹੀਂ ਹੈ",
-                "need_verify": True,
-                "email": rec.get("gmail", "")
+                "ok": False, "error": "ਈਮੇਲ ਵੈਰੀਫਾਈ ਨਹੀਂ ਹੈ",
+                "need_verify": True, "email": rec.get("gmail", "")
             }), 403
-
         session["user_id"] = rec["user_id"]
         return jsonify({
             "ok": True,
             "user": {
-                "user_id": rec["user_id"],
-                "name": rec["name"],
+                "user_id": rec["user_id"], "name": rec["name"],
                 "wallet": float(rec.get("wallet", 0) or 0)
             }
         })
@@ -450,7 +449,6 @@ def login():
         traceback.print_exc()
         return jsonify({"ok": False, "error": str(e)}), 500
 
-# ----- ME / LOGOUT -----
 @app.route("/api/me")
 def me():
     uid = session.get("user_id")
@@ -464,8 +462,7 @@ def me():
         return jsonify({
             "ok": True,
             "user": {
-                "user_id": rec["user_id"],
-                "name": rec["name"],
+                "user_id": rec["user_id"], "name": rec["name"],
                 "wallet": float(rec.get("wallet", 0) or 0)
             }
         })
@@ -478,10 +475,9 @@ def logout():
     session.pop("user_id", None)
     return jsonify({"ok": True})
 
-# ----- FORGOT PASSWORD -----
 @app.route("/api/forgot-password", methods=["POST"])
 def forgot_password():
-    email = (request.json or {}).get("email", "").strip()
+    email = (request.json or {}).get("email", "").strip().lower()
     if not email:
         return jsonify({"ok": False, "error": "ਈਮੇਲ ਭਰੋ"}), 400
     try:
@@ -489,14 +485,11 @@ def forgot_password():
         rec = find_user_by_email(sh, email)
         if not rec:
             return jsonify({"ok": False, "error": "ਇਹ ਈਮੇਲ ਰਜਿਸਟਰ ਨਹੀਂ ਹੈ"}), 404
-
         otp = str(random.randint(100000, 999999))
         otp_hash = hashlib.sha256(otp.encode()).hexdigest()
         expiry = (datetime.now() + timedelta(minutes=10)).strftime("%Y-%m-%d %H:%M:%S")
-
         sh.update_cell(rec["_row"], 10, otp_hash)
         sh.update_cell(rec["_row"], 11, expiry)
-
         send_otp_email(email, otp, purpose="reset")
         return jsonify({"ok": True, "message": "OTP ਈਮੇਲ 'ਤੇ ਭੇਜ ਦਿੱਤਾ ਗਿਆ ਹੈ"})
     except Exception as e:
@@ -506,7 +499,7 @@ def forgot_password():
 @app.route("/api/verify-otp", methods=["POST"])
 def verify_otp():
     d = request.json or {}
-    email = (d.get("email") or "").strip()
+    email = (d.get("email") or "").strip().lower()
     otp = (d.get("otp") or "").strip()
     if not email or not otp:
         return jsonify({"ok": False, "error": "ਈਮੇਲ ਅਤੇ OTP ਭਰੋ"}), 400
@@ -515,19 +508,15 @@ def verify_otp():
         rec = find_user_by_email(sh, email)
         if not rec:
             return jsonify({"ok": False, "error": "ਯੂਜ਼ਰ ਨਹੀਂ ਮਿਲਿਆ"}), 404
-
         stored_hash = rec.get("reset_code", "")
         expiry_str = rec.get("reset_expiry", "")
         if not stored_hash or not expiry_str:
             return jsonify({"ok": False, "error": "OTP ਬੇਨਤੀ ਨਹੀਂ ਕੀਤੀ"}), 400
-
         if hashlib.sha256(otp.encode()).hexdigest() != stored_hash:
             return jsonify({"ok": False, "error": "OTP ਗਲਤ ਹੈ"}), 400
-
         expiry = datetime.strptime(expiry_str, "%Y-%m-%d %H:%M:%S")
         if datetime.now() > expiry:
             return jsonify({"ok": False, "error": "OTP ਦੀ ਮਿਆਦ ਖਤਮ"}), 400
-
         return jsonify({"ok": True, "message": "OTP ਸਹੀ ਹੈ"})
     except Exception as e:
         traceback.print_exc()
@@ -536,28 +525,26 @@ def verify_otp():
 @app.route("/api/reset-password", methods=["POST"])
 def reset_password():
     d = request.json or {}
-    email = (d.get("email") or "").strip()
+    email = (d.get("email") or "").strip().lower()
     otp = (d.get("otp") or "").strip()
     new_pw = (d.get("password") or "").strip()
     if not email or not otp or not new_pw:
         return jsonify({"ok": False, "error": "ਸਭ ਖਾਨੇ ਭਰੋ"}), 400
-    if len(new_pw) < 6:
-        return jsonify({"ok": False, "error": "ਪਾਸਵਰਡ ਘੱਟੋ-ਘੱਟ 6 ਅੱਖਰਾਂ ਦਾ ਹੋਵੇ"}), 400
+    ok, msg = validate_password(new_pw)
+    if not ok:
+        return jsonify({"ok": False, "error": msg}), 400
     try:
         sh = get_gsheet()
         rec = find_user_by_email(sh, email)
         if not rec:
             return jsonify({"ok": False, "error": "ਯੂਜ਼ਰ ਨਹੀਂ ਮਿਲਿਆ"}), 404
-
         stored_hash = rec.get("reset_code", "")
         expiry_str = rec.get("reset_expiry", "")
         if hashlib.sha256(otp.encode()).hexdigest() != stored_hash:
             return jsonify({"ok": False, "error": "OTP ਗਲਤ ਹੈ"}), 400
-
         expiry = datetime.strptime(expiry_str, "%Y-%m-%d %H:%M:%S")
         if datetime.now() > expiry:
             return jsonify({"ok": False, "error": "OTP ਦੀ ਮਿਆਦ ਖਤਮ"}), 400
-
         sh.update_cell(rec["_row"], 7, hash_password(new_pw))
         sh.update_cell(rec["_row"], 10, "")
         sh.update_cell(rec["_row"], 11, "")
@@ -566,7 +553,6 @@ def reset_password():
         traceback.print_exc()
         return jsonify({"ok": False, "error": str(e)}), 500
 
-# ----- PDF -----
 @app.route("/api/count-pages", methods=["POST"])
 def api_count_pages():
     if not session.get("user_id"):
@@ -580,8 +566,7 @@ def api_count_pages():
     try:
         pages = count_pages(data)
         return jsonify({
-            "ok": True,
-            "pages": pages,
+            "ok": True, "pages": pages,
             "price_per_page": PRICE_PER_PAGE,
             "total": pages * PRICE_PER_PAGE
         })
@@ -593,47 +578,36 @@ def upload():
     uid = session.get("user_id")
     if not uid:
         return "login required", 401
-
     f = request.files.get("pdf_file")
     if not f:
         return "No file", 400
-
     data = f.read()
     if not data.startswith(b"%PDF"):
         return "Invalid PDF", 400
     if len(data) > MAX_UPLOAD:
         return "Too large", 413
-
     try:
         sh = get_gsheet()
         rec = find_user_by_id(sh, uid)
         if not rec:
             return "User not found", 404
-
         pages = count_pages(data)
         total = pages * PRICE_PER_PAGE
         wallet = float(rec.get("wallet", 0) or 0)
-
         if wallet < total:
             return f"Insufficient balance. Need ₹{total}, have ₹{wallet}", 402
-
         new_bal = round(wallet - total, 2)
         update_wallet(sh, rec["_row"], new_bal)
-
         result = process_pdf(data)
-
         base = re.sub(r"\.pdf$", "", f.filename or "document", flags=re.I)
         resp = send_file(
-            io.BytesIO(result),
-            mimetype="application/pdf",
-            as_attachment=True,
-            download_name=f"{base}_ready.pdf"
+            io.BytesIO(result), mimetype="application/pdf",
+            as_attachment=True, download_name=f"{base}_ready.pdf"
         )
         resp.headers["X-Pages"] = str(pages)
         resp.headers["X-Cost"] = str(total)
         resp.headers["X-New-Balance"] = str(new_bal)
         return resp
-
     except Exception as e:
         traceback.print_exc()
         return f"Processing failed: {e}", 500
