@@ -1,11 +1,12 @@
 # -*- coding: utf-8 -*-
 """
 Fard PDF Portal - Final Backend
-- Fixed session (no auto-logout)
+- Telegram bot wallet recharge (admin)
+- Session fix (no auto-logout)
 - Payment PIN setup + verification
 - Apps Script OTP
-- Unique PLRS IDs + 6-digit transaction PIN
-- Cached sheets for speed
+- Unique PLRS IDs
+- Cached sheets
 """
 
 import io
@@ -46,13 +47,14 @@ MAX_UPLOAD = 60 * 1024 * 1024
 SHEET_ID = os.environ.get("SHEET_ID", "")
 CRED_JSON = os.environ.get("GOOGLE_CREDENTIALS", "")
 APPS_SCRIPT_URL = os.environ.get("APPS_SCRIPT_URL", "")
+TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
+TELEGRAM_ADMIN_CHAT_ID = os.environ.get("TELEGRAM_ADMIN_CHAT_ID", "")
+ADMIN_PIN = os.environ.get("ADMIN_PIN", "")
 SCOPES = ["https://www.googleapis.com/auth/spreadsheets"]
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "change-me-in-production")
 app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD
-
-# ---- SESSION FIX (Render HTTPS) ----
 app.config["SESSION_COOKIE_SECURE"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "None"
 app.config["SESSION_COOKIE_HTTPONLY"] = True
@@ -326,6 +328,135 @@ def process_pdf(data):
     finally:
         doc.close()
 
+# ================= TELEGRAM =================
+tg_pending = {}
+
+def tg_send(chat_id, text):
+    if not TELEGRAM_BOT_TOKEN:
+        return
+    try:
+        requests.post(
+            f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage",
+            json={"chat_id": chat_id, "text": text, "parse_mode": "HTML"},
+            timeout=10
+        )
+    except Exception:
+        traceback.print_exc()
+
+@app.route("/telegram/webhook", methods=["POST"])
+def telegram_webhook():
+    data = request.json or {}
+    msg = data.get("message") or data.get("edited_message") or {}
+    chat_id = (msg.get("chat") or {}).get("id")
+    text = (msg.get("text") or "").strip()
+    if not chat_id or not text:
+        return "ok", 200
+
+    if TELEGRAM_ADMIN_CHAT_ID and str(chat_id) != str(TELEGRAM_ADMIN_CHAT_ID):
+        return "ok", 200
+
+    if text == "/id":
+        tg_send(chat_id, f"Chat ID: <code>{chat_id}</code>")
+        return "ok", 200
+
+    if text == "/start":
+        tg_send(chat_id,
+            "Fard Portal Admin Bot\n\n"
+            "Tareeqa:\n"
+            "1) Mobile number bhejo (10 digits)\n"
+            "2) Bot user details dikhayega\n"
+            "3) Amount bhejo (jaise 1000)\n"
+            "4) Admin PIN bhejo\n\n"
+            "Commands: /id, /cancel"
+        )
+        return "ok", 200
+
+    if text == "/cancel":
+        tg_pending.pop(chat_id, None)
+        tg_send(chat_id, "❌ Cancel ho gaya")
+        return "ok", 200
+
+    state = tg_pending.get(chat_id)
+
+    if not state:
+        if re.fullmatch(r"[6-9]\d{9}", text):
+            rec = find_user_by_mobile(text)
+            if not rec:
+                tg_send(chat_id, f"❌ Mobile {text} koi user nahi mila")
+                return "ok", 200
+
+            wallet = float(rec.get("wallet", 0) or 0)
+            tg_send(chat_id,
+                f"👤 <b>User Details</b>\n"
+                f"━━━━━━━━━━━━━━━\n"
+                f"ID: <b>{rec.get('user_id','')}</b>\n"
+                f"Name: {rec.get('name','')}\n"
+                f"Father: {rec.get('father_name','')}\n"
+                f"Mobile: {rec.get('mobile','')}\n"
+                f"Gmail: {rec.get('gmail','')}\n"
+                f"Address: {rec.get('address','')}\n"
+                f"Wallet: <b>₹{wallet}</b>\n"
+                f"Verified: {'✅' if int(rec.get('is_verified',0) or 0)==1 else '❌'}\n"
+                f"━━━━━━━━━━━━━━━\n"
+                f"Ab amount bhejo (jaise 1000)"
+            )
+            tg_pending[chat_id] = {"step": "awaiting_amount", "mobile": text}
+            return "ok", 200
+        else:
+            tg_send(chat_id, "10-digit mobile number bhejo (6-9 se shuru)\n\nYa /cancel likho")
+            return "ok", 200
+
+    if state.get("step") == "awaiting_amount":
+        try:
+            amount = float(text)
+            if amount <= 0:
+                raise ValueError()
+        except Exception:
+            tg_send(chat_id, "❌ Amount sahi nahi hai. Number bhejo (jaise 1000)")
+            return "ok", 200
+
+        rec = find_user_by_mobile(state["mobile"])
+        tg_send(chat_id,
+            f"Amount: <b>₹{amount}</b>\n"
+            f"User: {rec.get('name','')} ({rec.get('user_id','')})\n\n"
+            f"Ab apna <b>Admin PIN</b> bhejo:"
+        )
+        state["step"] = "awaiting_pin"
+        state["amount"] = amount
+        tg_pending[chat_id] = state
+        return "ok", 200
+
+    if state.get("step") == "awaiting_pin":
+        if text != ADMIN_PIN:
+            tg_send(chat_id, "❌ PIN galat hai. Dobara bhejo ya /cancel likho")
+            return "ok", 200
+
+        info = tg_pending.pop(chat_id)
+        rec = find_user_by_mobile(info["mobile"])
+        if not rec:
+            tg_send(chat_id, "❌ User ab nahi mila")
+            return "ok", 200
+
+        try:
+            old = float(rec.get("wallet", 0) or 0)
+            new = round(old + info["amount"], 2)
+            update_wallet(rec["_row"], new)
+
+            tg_send(chat_id,
+                f"✅ <b>Wallet Recharge Successful</b>\n"
+                f"━━━━━━━━━━━━━━━\n"
+                f"User: {rec.get('name','')} ({rec.get('user_id','')})\n"
+                f"Added: <b>₹{info['amount']}</b>\n"
+                f"Old Balance: ₹{old}\n"
+                f"New Balance: <b>₹{new}</b>\n"
+                f"━━━━━━━━━━━━━━━"
+            )
+        except Exception as e:
+            tg_send(chat_id, f"❌ Error: {e}")
+        return "ok", 200
+
+    return "ok", 200
+
 # ================= ROUTES =================
 @app.route("/")
 def home():
@@ -336,7 +467,8 @@ def healthz():
     return {
         "ok": True,
         "fard_ready": FARD_PATH.is_file(),
-        "apps_script": bool(APPS_SCRIPT_URL)
+        "apps_script": bool(APPS_SCRIPT_URL),
+        "telegram": bool(TELEGRAM_BOT_TOKEN)
     }
 
 @app.route("/api/register", methods=["POST"])
@@ -519,30 +651,9 @@ def setup_pin():
         if not rec:
             return jsonify({"ok": False, "error": "user not found"}), 404
         sh = get_gsheet()
-        sh.update_cell(rec["_row"], 15, hash_password(pin))  # O column
+        sh.update_cell(rec["_row"], 15, hash_password(pin))
         invalidate_cache()
         return jsonify({"ok": True, "message": "PIN ਸੈੱਟ ਹੋ ਗਿਆ"})
-    except Exception as e:
-        traceback.print_exc()
-        return jsonify({"ok": False, "error": str(e)}), 500
-
-@app.route("/api/verify-pin", methods=["POST"])
-def verify_pin():
-    uid = session.get("user_id")
-    if not uid:
-        return jsonify({"ok": False, "error": "login required"}), 401
-    d = request.json or {}
-    pin = str(d.get("pin", "")).strip()
-    try:
-        rec = find_user_by_id(uid)
-        if not rec:
-            return jsonify({"ok": False, "error": "user not found"}), 404
-        stored = rec.get("payment_pin", "")
-        if not stored:
-            return jsonify({"ok": False, "error": "PIN ਸੈੱਟ ਨਹੀਂ ਹੈ", "need_setup": True}), 400
-        if stored != hash_password(pin):
-            return jsonify({"ok": False, "error": "PIN ਗਲਤ ਹੈ"}), 400
-        return jsonify({"ok": True, "message": "PIN ਸਹੀ ਹੈ"})
     except Exception as e:
         traceback.print_exc()
         return jsonify({"ok": False, "error": str(e)}), 500
@@ -670,7 +781,6 @@ def upload():
         if not rec:
             return jsonify({"ok": False, "error": "User not found"}), 404
 
-        # PIN check
         stored_pin = rec.get("payment_pin", "")
         if not stored_pin:
             return jsonify({"ok": False, "error": "ਪਹਿਲਾਂ ਆਪਣਾ 6-ਅੰਕਾਂ ਦਾ PIN ਸੈੱਟ ਕਰੋ", "need_setup": True}), 400
