@@ -133,6 +133,16 @@
     font-weight:700;font-size:12px;white-space:nowrap}
   #userName{font-size:11.5px;font-weight:700;max-width:80px;overflow:hidden;
     text-overflow:ellipsis;white-space:nowrap}
+  /* OTP / PIN 6-boxes */
+  .otp-wrap{display:flex;justify-content:center;gap:8px;margin:14px 0}
+  .otp-box{
+    width:46px;height:54px;border:2px solid #b9d4f5;border-radius:10px;
+    text-align:center;font-size:22px;font-weight:800;color:#0b3d91;
+    background:#f8fbff;outline:none;font-family:inherit;
+    transition:.15s;
+  }
+  .otp-box:focus{border-color:#1a73e8;box-shadow:0 0 0 3px rgba(26,115,232,.15);background:#fff}
+  .otp-box.filled{border-color:#1b8a3c;background:#e8f5e9;color:#14532d}
   @media (max-width: 860px){
     .sidebar{position:fixed;left:0;top:58px;bottom:0;width:250px;z-index:65;
       transform:translateX(-105%);transition:.25s;height:auto;
@@ -150,6 +160,7 @@
     .login-btn{padding:5px 8px;font-size:10.5px}
     #userName{max-width:60px;font-size:10.5px}
     #walletBox{font-size:11px;padding:3px 7px}
+    .otp-box{width:40px;height:48px;font-size:19px}
   }
   @media (max-width: 420px){
     .opt-grid{grid-template-columns:1fr}
@@ -159,6 +170,8 @@
     .plrs-header{padding:6px 10px;gap:6px}
     .login-btn{padding:5px 7px;font-size:10px}
     .menu-toggle{padding:5px 8px;font-size:15px}
+    .otp-box{width:36px;height:44px;font-size:17px}
+    .otp-wrap{gap:6px}
   }
 </style>
 </head>
@@ -316,7 +329,14 @@
     <h3>ਈਮੇਲ ਵੈਰੀਫਿਕੇਸ਼ਨ</h3>
     <p style="font-size:13px;color:#555;margin-bottom:10px;">ਤੁਹਾਡੀ Gmail 'ਤੇ 6 ਅੰਕਾਂ ਦਾ OTP ਭੇਜ ਦਿੱਤਾ ਗਿਆ ਹੈ।</p>
     <input id="v_email" placeholder="Gmail" />
-    <input id="v_otp" placeholder="6 ਅੰਕਾਂ ਦਾ OTP" maxlength="6" inputmode="numeric" />
+    <div class="otp-wrap" id="otpWrap1">
+      <input class="otp-box" id="otp1_1" maxlength="1" inputmode="numeric" autocomplete="one-time-code" />
+      <input class="otp-box" id="otp1_2" maxlength="1" inputmode="numeric" />
+      <input class="otp-box" id="otp1_3" maxlength="1" inputmode="numeric" />
+      <input class="otp-box" id="otp1_4" maxlength="1" inputmode="numeric" />
+      <input class="otp-box" id="otp1_5" maxlength="1" inputmode="numeric" />
+      <input class="otp-box" id="otp1_6" maxlength="1" inputmode="numeric" />
+    </div>
     <div id="verifyMsg" class="err"></div>
     <button onclick="doVerifyEmail()" class="btn btn-primary" style="width:100%;padding:12px;">OTP ਜਾਂਚੋ</button>
     <button onclick="resendVerify()" class="btn" style="width:100%;padding:9px;margin-top:8px;background:#eaf2fb;color:#0b3d91;border:1px solid #b9d4f5;">OTP ਦੁਬਾਰਾ ਭੇਜੋ</button>
@@ -333,7 +353,14 @@
       <button onclick="fpSendOtp()" class="btn btn-primary" style="width:100%;padding:12px;">OTP ਭੇਜੋ</button>
     </div>
     <div id="fpStep2" style="display:none;">
-      <input id="fp_otp" placeholder="6 ਅੰਕਾਂ ਦਾ OTP" maxlength="6" inputmode="numeric" />
+      <div class="otp-wrap" id="otpWrap2">
+        <input class="otp-box" id="otp2_1" maxlength="1" inputmode="numeric" />
+        <input class="otp-box" id="otp2_2" maxlength="1" inputmode="numeric" />
+        <input class="otp-box" id="otp2_3" maxlength="1" inputmode="numeric" />
+        <input class="otp-box" id="otp2_4" maxlength="1" inputmode="numeric" />
+        <input class="otp-box" id="otp2_5" maxlength="1" inputmode="numeric" />
+        <input class="otp-box" id="otp2_6" maxlength="1" inputmode="numeric" />
+      </div>
       <button onclick="fpVerifyOtp()" class="btn btn-primary" style="width:100%;padding:12px;">OTP ਜਾਂਚੋ</button>
     </div>
     <div id="fpStep3" style="display:none;">
@@ -350,8 +377,22 @@
   <div class="modal-box">
     <h3>6-ਅੰਕਾਂ ਦਾ PIN ਸੈੱਟ ਕਰੋ</h3>
     <p style="font-size:13px;color:#555;margin-bottom:10px;">ਇਹ PIN ਹਰ PDF ਅੱਪਲੋਡ 'ਤੇ ਮੰਗਿਆ ਜਾਵੇਗਾ।</p>
-    <input id="pin1" type="password" placeholder="ਨਵਾਂ PIN (6 ਅੰਕ)" maxlength="6" inputmode="numeric" />
-    <input id="pin2" type="password" placeholder="PIN ਦੁਬਾਰਾ ਭਰੋ" maxlength="6" inputmode="numeric" />
+    <div class="otp-wrap" id="pinWrap1">
+      <input class="otp-box" id="pin1_1" maxlength="1" inputmode="numeric" />
+      <input class="otp-box" id="pin1_2" maxlength="1" inputmode="numeric" />
+      <input class="otp-box" id="pin1_3" maxlength="1" inputmode="numeric" />
+      <input class="otp-box" id="pin1_4" maxlength="1" inputmode="numeric" />
+      <input class="otp-box" id="pin1_5" maxlength="1" inputmode="numeric" />
+      <input class="otp-box" id="pin1_6" maxlength="1" inputmode="numeric" />
+    </div>
+    <div class="otp-wrap" id="pinWrap2">
+      <input class="otp-box" id="pin2_1" maxlength="1" inputmode="numeric" />
+      <input class="otp-box" id="pin2_2" maxlength="1" inputmode="numeric" />
+      <input class="otp-box" id="pin2_3" maxlength="1" inputmode="numeric" />
+      <input class="otp-box" id="pin2_4" maxlength="1" inputmode="numeric" />
+      <input class="otp-box" id="pin2_5" maxlength="1" inputmode="numeric" />
+      <input class="otp-box" id="pin2_6" maxlength="1" inputmode="numeric" />
+    </div>
     <div id="pinMsg" class="err"></div>
     <button onclick="savePin()" class="btn btn-primary" style="width:100%;padding:12px;">PIN ਸੈੱਟ ਕਰੋ</button>
     <button onclick="closePinSetup()" class="btn" style="width:100%;padding:8px;margin-top:8px;background:#eee;color:#333;">Cancel</button>
@@ -363,7 +404,14 @@
   <div class="modal-box">
     <h3>PIN ਭਰੋ</h3>
     <p style="font-size:13px;color:#555;margin-bottom:10px;">PDF ਅੱਪਲੋਡ ਕਰਨ ਲਈ ਆਪਣਾ 6-ਅੰਕਾਂ ਦਾ PIN ਭਰੋ।</p>
-    <input id="vpin" type="password" placeholder="6 ਅੰਕਾਂ ਦਾ PIN" maxlength="6" inputmode="numeric" />
+    <div class="otp-wrap" id="pinWrap3">
+      <input class="otp-box" id="pin3_1" maxlength="1" inputmode="numeric" />
+      <input class="otp-box" id="pin3_2" maxlength="1" inputmode="numeric" />
+      <input class="otp-box" id="pin3_3" maxlength="1" inputmode="numeric" />
+      <input class="otp-box" id="pin3_4" maxlength="1" inputmode="numeric" />
+      <input class="otp-box" id="pin3_5" maxlength="1" inputmode="numeric" />
+      <input class="otp-box" id="pin3_6" maxlength="1" inputmode="numeric" />
+    </div>
     <div id="vpinMsg" class="err"></div>
     <button onclick="submitWithPin()" class="btn btn-primary" style="width:100%;padding:12px;">PIN ਭੇਜੋ</button>
     <button onclick="closePinVerify()" class="btn" style="width:100%;padding:8px;margin-top:8px;background:#eee;color:#333;">Cancel</button>
@@ -375,6 +423,56 @@ const menuBtn = document.getElementById('menuBtn');
 const sidebar = document.getElementById('sidebar');
 menuBtn.addEventListener('click', () => sidebar.classList.toggle('open'));
 sidebar.querySelectorAll('a').forEach(a => a.addEventListener('click', () => sidebar.classList.remove('open')));
+
+/* OTP/PIN 6-box helper */
+function setupOtpGroup(ids, onChange){
+  const boxes = ids.map(id => document.getElementById(id));
+  boxes.forEach((box, idx) => {
+    box.addEventListener('input', (e) => {
+      let v = e.target.value.replace(/\D/g, '');
+      e.target.value = v.slice(0, 1);
+      e.target.classList.toggle('filled', !!e.target.value);
+      if (v && idx < boxes.length - 1) boxes[idx+1].focus();
+      if (onChange) onChange();
+    });
+    box.addEventListener('keydown', (e) => {
+      if (e.key === 'Backspace' && !e.target.value && idx > 0) {
+        boxes[idx-1].focus();
+      }
+    });
+    box.addEventListener('paste', (e) => {
+      e.preventDefault();
+      const txt = (e.clipboardData.getData('text') || '').replace(/\D/g, '').slice(0, boxes.length);
+      if (!txt) return;
+      txt.split('').forEach((ch, i) => {
+        if (boxes[i]) { boxes[i].value = ch; boxes[i].classList.add('filled'); }
+      });
+      const nextEmpty = boxes.findIndex(b => !b.value);
+      if (nextEmpty >= 0) boxes[nextEmpty].focus();
+      else boxes[boxes.length-1].focus();
+      if (onChange) onChange();
+    });
+  });
+  return boxes;
+}
+function getOtpValue(ids){
+  return ids.map(id => document.getElementById(id).value).join('');
+}
+function clearOtp(ids){
+  ids.forEach(id => { const el = document.getElementById(id); el.value=''; el.classList.remove('filled'); });
+}
+
+const OTP1_IDS = ['otp1_1','otp1_2','otp1_3','otp1_4','otp1_5','otp1_6'];
+const OTP2_IDS = ['otp2_1','otp2_2','otp2_3','otp2_4','otp2_5','otp2_6'];
+const PIN1_IDS = ['pin1_1','pin1_2','pin1_3','pin1_4','pin1_5','pin1_6'];
+const PIN2_IDS = ['pin2_1','pin2_2','pin2_3','pin2_4','pin2_5','pin2_6'];
+const PIN3_IDS = ['pin3_1','pin3_2','pin3_3','pin3_4','pin3_5','pin3_6'];
+
+setupOtpGroup(OTP1_IDS);
+setupOtpGroup(OTP2_IDS);
+setupOtpGroup(PIN1_IDS);
+setupOtpGroup(PIN2_IDS);
+setupOtpGroup(PIN3_IDS);
 
 let authMode = 'register';
 const authModal = document.getElementById('authModal');
@@ -487,20 +585,23 @@ async function doLogout(){
 }
 refreshMe();
 
+/* Verify Email */
 const verifyModal = document.getElementById('verifyModal');
 function openVerify(email){
   verifyModal.style.display = 'flex';
   document.getElementById('v_email').value = email || '';
   document.getElementById('verifyMsg').textContent = '';
   document.getElementById('verifyMsg').className = 'err';
+  clearOtp(OTP1_IDS);
+  setTimeout(() => document.getElementById('otp1_1').focus(), 100);
 }
 function closeVerify(){ verifyModal.style.display = 'none'; }
 
 async function doVerifyEmail(){
   const email = document.getElementById('v_email').value.trim();
-  const otp = document.getElementById('v_otp').value.trim();
+  const otp = getOtpValue(OTP1_IDS);
   const msg = document.getElementById('verifyMsg');
-  if (!email || !otp) { msg.textContent = 'ਈਮੇਲ ਅਤੇ OTP ਭਰੋ'; return; }
+  if (!email || otp.length !== 6) { msg.textContent = 'ਈਮੇਲ ਅਤੇ 6 ਅੰਕਾਂ ਦਾ OTP ਭਰੋ'; return; }
   const r = await fetch('/api/verify-email', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     credentials: 'include',
@@ -526,6 +627,7 @@ async function resendVerify(){
   msg.textContent = j.message || j.error;
 }
 
+/* Forgot password */
 const forgotModal = document.getElementById('forgotModal');
 function openForgot(){
   authModal.style.display = 'none';
@@ -549,11 +651,14 @@ async function fpSendOtp(){
   document.getElementById('fpStep1').style.display = 'none';
   document.getElementById('fpStep2').style.display = 'block';
   document.getElementById('fpMsg').textContent = 'OTP ਭੇਜ ਦਿੱਤਾ ਗਿਆ';
+  clearOtp(OTP2_IDS);
+  setTimeout(() => document.getElementById('otp2_1').focus(), 100);
 }
 
 async function fpVerifyOtp(){
   const email = document.getElementById('fp_email').value.trim();
-  const otp = document.getElementById('fp_otp').value.trim();
+  const otp = getOtpValue(OTP2_IDS);
+  if (otp.length !== 6) { document.getElementById('fpMsg').textContent = '6 ਅੰਕਾਂ ਦਾ OTP ਭਰੋ'; return; }
   const r = await fetch('/api/verify-otp', {
     method:'POST', headers:{'Content-Type':'application/json'},
     body: JSON.stringify({email, otp})
@@ -567,7 +672,7 @@ async function fpVerifyOtp(){
 
 async function fpResetPw(){
   const email = document.getElementById('fp_email').value.trim();
-  const otp = document.getElementById('fp_otp').value.trim();
+  const otp = getOtpValue(OTP2_IDS);
   const password = document.getElementById('fp_newpw').value.trim();
   if(password.length < 8){ document.getElementById('fpMsg').textContent = 'ਘੱਟੋ-ਘੱਟ 8 ਅੱਖਰ'; return; }
   const r = await fetch('/api/reset-password', {
@@ -586,12 +691,15 @@ function openPinSetup(){
   pinModal.style.display = 'flex';
   document.getElementById('pinMsg').textContent = '';
   document.getElementById('pinMsg').className = 'err';
+  clearOtp(PIN1_IDS);
+  clearOtp(PIN2_IDS);
+  setTimeout(() => document.getElementById('pin1_1').focus(), 100);
 }
 function closePinSetup(){ pinModal.style.display = 'none'; }
 
 async function savePin(){
-  const p1 = document.getElementById('pin1').value.trim();
-  const p2 = document.getElementById('pin2').value.trim();
+  const p1 = getOtpValue(PIN1_IDS);
+  const p2 = getOtpValue(PIN2_IDS);
   const msg = document.getElementById('pinMsg');
   if (!/^\d{6}$/.test(p1)) { msg.textContent = 'PIN 6 ਅੰਕਾਂ ਦਾ ਹੋਵੇ'; return; }
   if (p1 !== p2) { msg.textContent = 'ਦੋਵੇਂ PIN ਮੇਲ ਨਹੀਂ ਖਾਂਦੇ'; return; }
@@ -614,12 +722,13 @@ function openPinVerify(file){
   pendingFile = file;
   pinVerifyModal.style.display = 'flex';
   document.getElementById('vpinMsg').textContent = '';
-  document.getElementById('vpin').value = '';
+  clearOtp(PIN3_IDS);
+  setTimeout(() => document.getElementById('pin3_1').focus(), 100);
 }
 function closePinVerify(){ pinVerifyModal.style.display = 'none'; pendingFile = null; }
 
 async function submitWithPin(){
-  const pin = document.getElementById('vpin').value.trim();
+  const pin = getOtpValue(PIN3_IDS);
   const msg = document.getElementById('vpinMsg');
   if (!/^\d{6}$/.test(pin)) { msg.textContent = 'PIN 6 ਅੰਕਾਂ ਦਾ ਹੋਵੇ'; return; }
   const file = pendingFile;
