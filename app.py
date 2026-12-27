@@ -377,11 +377,13 @@ def count_pages(data):
     finally:
         doc.close()
 
-# ================= DATE WRITE =================
+# ================= DATE WRITE (FIXED) =================
 def write_date_on_tick(page, tick_rect, upper_date):
     """
-    PDF vich 'Date:' wala asli text labho, usde right side
-    sirf DD.MM.YYYY likho. insert_text() varton, textbox nahi.
+    - 'Date:' wala span labho
+    - '15:47:41' wala time span labho
+    - Dono de vich di khali thali vich sirf DD.MM.YYYY likho
+    - insert_text() varton, textbox nahi (hamesha likhda hai)
     """
     if not upper_date:
         return
@@ -389,15 +391,18 @@ def write_date_on_tick(page, tick_rect, upper_date):
     date_str = f"{int(dd):02d}.{int(mm):02d}.{int(yyyy):04d}"
 
     date_span = None
+    time_span = None
     for b in page.get_text("dict")["blocks"]:
         for l in b.get("lines", []):
             for s in l.get("spans", []):
-                if "Date:" in s.get("text", ""):
+                txt = s.get("text", "").strip()
+                if "Date:" in txt:
                     date_span = s
-                    break
-            if date_span:
+                elif re.match(r"^\d{1,2}:\d{2}:\d{2}", txt):
+                    time_span = s
+            if date_span and time_span:
                 break
-        if date_span:
+        if date_span and time_span:
             break
 
     if not date_span:
@@ -408,14 +413,21 @@ def write_date_on_tick(page, tick_rect, upper_date):
     if fs < 5:
         fs = 5
 
-    x = dr.x1 + 2
+    if time_span:
+        tr = fitz.Rect(time_span["bbox"])
+        gap_x0 = dr.x1 + 1
+        gap_x1 = tr.x0 - 1
+    else:
+        gap_x0 = dr.x1 + 1
+        gap_x1 = dr.x1 + 45
+
     y = dr.y1 - fs * 0.18
 
-    erase = fitz.Rect(x - 1, dr.y0, x + 52, dr.y1)
+    erase = fitz.Rect(gap_x0, dr.y0, gap_x1, dr.y1)
     page.draw_rect(erase, color=None, fill=(1, 1, 1), overlay=True)
 
     page.insert_text(
-        fitz.Point(x, y),
+        fitz.Point(gap_x0, y),
         date_str,
         fontsize=fs,
         fontname="helv",
