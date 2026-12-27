@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
 """
 Fard PDF Portal - Final Backend
+- Copy full signature block (Tick image + text box) from Fard.pdf via show_pdf_page
+- Replace date inside signature text box in memory using date from uploaded PDF
 - Watermark removal
-- QR on every page (size-based)
-- Tick + Date text box on page 1: copied from Fard.pdf via show_pdf_page
-- Date change in copied text (upper date -> lower date)
+- QR on every page
 - Reject unverified fard (no QR)
 - Telegram bot: wallet recharge + history
 - Session fix, Payment PIN, OTP, PLRS IDs
@@ -250,7 +250,16 @@ def remove_watermark(doc):
         except Exception:
             pass
 
-# ================= QR/TICK (SIZE-BASED) =================
+# ================= DATE EXTRACTION =================
+def extract_upper_date_from_text(txt):
+    m = re.search(r"upto date\s*(\d{1,2})[/-](\d{1,2})[/-](\d{4})", txt, re.IGNORECASE)
+    if not m:
+        m = re.search(r"ਮਿਤੀ\s*(\d{1,2})[/-](\d{1,2})[/-](\d{4})", txt)
+    if m:
+        return (int(m.group(1)), int(m.group(2)), int(m.group(3)))
+    return None
+
+# ================= QR/TICK/SIGNATURE EXTRACTION =================
 def extract_reference():
     if not FARD_PATH.is_file():
         raise RuntimeError("Fard.pdf missing on server")
@@ -258,9 +267,11 @@ def extract_reference():
     try:
         page = ref_doc[0]
         ref_w, ref_h = page.rect.width, page.rect.height
-        qr_bytes = tick_bytes = None
-        qr_bbox = tick_bbox = None
+        qr_bytes = None
+        qr_bbox = None
+        tick_bbox = None
 
+        # QR xref ya size-based
         for info in page.get_image_info(xrefs=True):
             xr = info.get("xref", 0)
             if xr == QR_XREF and qr_bytes is None:
@@ -269,84 +280,74 @@ def extract_reference():
                     qr_bbox = fitz.Rect(info["bbox"])
                 except Exception:
                     pass
-            elif xr == TICK_XREF and tick_bytes is None:
-                try:
-                    tick_bytes = ref_doc.extract_image(xr)["image"]
-                    tick_bbox = fitz.Rect(info["bbox"])
-                except Exception:
-                    pass
 
-        if qr_bytes is None or tick_bytes is None:
+        if qr_bytes is None:
             for info in page.get_image_info(xrefs=True):
                 xr = info.get("xref", 0)
                 w_px = info.get("width", 0)
                 h_px = info.get("height", 0)
-                try:
-                    img = ref_doc.extract_image(xr)
-                except Exception:
-                    continue
-                if qr_bytes is None and abs(w_px - 784) < 120 and abs(h_px - 784) < 120:
-                    qr_bytes = img["image"]
-                    qr_bbox = fitz.Rect(info["bbox"])
-                elif tick_bytes is None and w_px > h_px * 1.5:
-                    tick_bytes = img["image"]
-                    tick_bbox = fitz.Rect(info["bbox"])
+                if abs(w_px - 784) < 150 and abs(h_px - 784) < 150:
+                    try:
+                        qr_bytes = ref_doc.extract_image(xr)["image"]
+                        qr_bbox = fitz.Rect(info["bbox"])
+                        break
+                    except Exception:
+                        pass
 
-        upper_date = None
-        ref_text = page.get_text()
-        m = re.search(r"upto date\s+(\d{1,2})/(\d{1,2})/(\d{4})", ref_text, re.IGNORECASE)
-        if m:
-            dd, mm, yyyy = m.group(1), m.group(2), m.group(3)
-            upper_date = (dd, mm, yyyy)
+        # Tick bbox (sirf position lai)
+        for info in page.get_image_info(xrefs=True):
+            xr = info.get("xref", 0)
+            if xr == TICK_XREF:
+                tick_bbox = fitz.Rect(info["bbox"])
+                break
+        if tick_bbox is None:
+            for info in page.get_image_info(xrefs=True):
+                r = fitz.Rect(info["bbox"])
+                if r.width > 80 and r.width > r.height * 1.3:
+                    tick_bbox = r
+                    break
 
-        # Tick+date area (Fard.pdf vich) = tick bbox + aas-paas de text da hissa
-        tick_area = None
-        if tick_bbox is not None:
-            tick_area = fitz.Rect(
-                max(0, tick_bbox.x0 - 70),
-                max(0, tick_bbox.y0 - 35),
-                min(ref_w, tick_bbox.x1 + 20),
-                min(ref_h, tick_bbox.y1 + 15)
-            )
+        # Signature text block da rect labho
+        sig_rect = fitz.Rect(tick_bbox) if tick_bbox is not None else None
+        kw = ("Signature valid", "Digitally signed", "Date:", "Reason:", "Location:", "Directorate of Land Records")
+        for b in page.get_text("dict")["blocks"]:
+            for l in b.get("lines", []):
+                for s in l.get("spans", []):
+                    t = s.get("text", "")
+                    if any(k.lower() in t.lower() for k in kw):
+                        r = fitz.Rect(s["bbox"])
+                        sig_rect = r if sig_rect is None else (sig_rect | r)
+
+        # Annotations (jodi user ne text box annotation naal lagaya howe)
+        try:
+            for annot in page.annots():
+                t = (annot.info.get("content") or "") + " " + (annot.info.get("title") or "")
+                r = annot.rect
+                if r and r.width > 5 and r.height > 5:
+                    if any(k.lower() in t.lower() for k in kw) or (tick_bbox and r.intersects(tick_bbox + (-100, -50, 100, 50))):
+                        sig_rect = r if sig_rect is None else (sig_rect | r)
+        except Exception:
+            pass
+
+        upper_date = extract_upper_date_from_text(page.get_text())
     finally:
         ref_doc.close()
 
     if not qr_bytes:
         raise RuntimeError("QR image not found")
-    if not tick_bytes:
-        raise RuntimeError("Tick image not found")
-
     if qr_bbox is None:
         qr_bbox = fitz.Rect(610, 776, 680, 846)
-    if tick_bbox is None:
-        tick_bbox = fitz.Rect(809.79, 821.34, 958.80, 856.80)
+    if sig_rect is None:
+        sig_rect = fitz.Rect(600, 760, 960, 860)
 
-    try:
-        from PIL import Image
-        import io as _io
-        tick_img = Image.open(_io.BytesIO(tick_bytes))
-        w, h = tick_img.size
-        if h > w * 0.35:
-            crop_h = int(h * 0.40)
-            tick_cropped = tick_img.crop((0, 0, w, crop_h))
-            buf = _io.BytesIO()
-            tick_cropped.save(buf, format="PNG")
-            tick_bytes = buf.getvalue()
-            tick_bbox = fitz.Rect(
-                tick_bbox.x0, tick_bbox.y0,
-                tick_bbox.x1, tick_bbox.y0 + tick_bbox.height * 0.40
-            )
-            if tick_area is not None:
-                tick_area = fitz.Rect(
-                    max(0, tick_bbox.x0 - 70),
-                    max(0, tick_bbox.y0 - 35),
-                    min(ref_w, tick_bbox.x1 + 20),
-                    min(ref_h, tick_bbox.y1 + 15)
-                )
-    except Exception:
-        traceback.print_exc()
+    sig_rect = fitz.Rect(
+        max(0, sig_rect.x0 - 3),
+        max(0, sig_rect.y0 - 3),
+        min(ref_w, sig_rect.x1 + 3),
+        min(ref_h, sig_rect.y1 + 3)
+    )
 
-    return qr_bytes, tick_bytes, qr_bbox, tick_bbox, ref_w, ref_h, upper_date, tick_area
+    return qr_bytes, qr_bbox, ref_w, ref_h, upper_date, sig_rect
 
 def find_existing_qr(page):
     ph = page.rect.height
@@ -362,7 +363,7 @@ def find_existing_qr(page):
                     best = r
     return best
 
-def compute_placement(page, qr_bbox_ref, tick_bbox_ref, ref_w, ref_h):
+def compute_qr_placement(page, qr_bbox_ref, ref_w, ref_h):
     pw, ph = page.rect.width, page.rect.height
     sx, sy = pw / ref_w, ph / ref_h
     existing = find_existing_qr(page)
@@ -378,15 +379,7 @@ def compute_placement(page, qr_bbox_ref, tick_bbox_ref, ref_w, ref_h):
             qr_bbox_ref.x1 * sx, qr_bbox_ref.y1 * sy
         )
         erase_rect = None
-    tick_rect = fitz.Rect(
-        tick_bbox_ref.x0 * sx, tick_bbox_ref.y0 * sy,
-        tick_bbox_ref.x1 * sx, tick_bbox_ref.y1 * sy
-    )
-    tick_rect = fitz.Rect(
-        max(3.0, tick_rect.x0), max(3.0, tick_rect.y0),
-        min(pw - 3.0, tick_rect.x1), min(ph - 3.0, tick_rect.y1)
-    )
-    return qr_rect, tick_rect, erase_rect
+    return qr_rect, erase_rect
 
 def count_pages(data):
     doc = fitz.open(stream=data, filetype="pdf")
@@ -395,9 +388,58 @@ def count_pages(data):
     finally:
         doc.close()
 
+# ================= DATE REPLACE INSIDE FARD REF PAGE =================
+def replace_date_in_ref_page(page, date_tuple):
+    if not date_tuple:
+        return
+    dd, mm, yyyy = date_tuple
+    new_date_str = f"{int(yyyy):04d}.{int(mm):02d}.{int(dd):02d}"
+
+    date_span = None
+    time_span = None
+    for b in page.get_text("dict")["blocks"]:
+        for l in b.get("lines", []):
+            for s in l.get("spans", []):
+                txt = s.get("text", "")
+                if "Date:" in txt:
+                    date_span = s
+                if re.search(r"\d{1,2}:\d{2}:\d{2}", txt):
+                    time_span = s
+            if date_span and time_span:
+                break
+        if date_span and time_span:
+            break
+
+    if not date_span:
+        return
+
+    dr = fitz.Rect(date_span["bbox"])
+    fs = date_span.get("size", 7)
+    if fs < 5:
+        fs = 5
+
+    x0 = dr.x0 + fs * 2.3
+    if time_span:
+        tr = fitz.Rect(time_span["bbox"])
+        x1 = max(x0 + 10, tr.x0 - 1)
+    else:
+        x1 = dr.x0 + fs * 12
+
+    erase = fitz.Rect(x0, dr.y0, x1, dr.y1)
+    page.draw_rect(erase, color=None, fill=(1, 1, 1), overlay=True)
+
+    y = dr.y1 - fs * 0.18
+    page.insert_text(
+        fitz.Point(x0 + 1, y),
+        new_date_str,
+        fontsize=fs,
+        fontname="helv",
+        color=(0, 0, 0),
+        overlay=True
+    )
+
 def process_pdf(data):
-    (qr_bytes, tick_bytes, qr_bbox_ref, tick_bbox_ref,
-     ref_w, ref_h, upper_date, tick_area) = extract_reference()
+    qr_bytes, qr_bbox_ref, ref_w, ref_h, upper_date_ref, sig_rect = extract_reference()
     doc = fitz.open(stream=data, filetype="pdf")
     try:
         if doc.needs_pass:
@@ -406,68 +448,52 @@ def process_pdf(data):
         if is_unverified_fard(doc):
             raise RuntimeError("ਇਹ ਗੈਰ ਪ੍ਰਮਾਣਿਤ ਫਰਦ ਹੈ (QR ਕੋਡ ਨਹੀਂ ਮਿਲਿਆ)। ਕਿਰਪਾ ਕਰਕੇ ਪ੍ਰਮਾਣਿਤ ਫਰਦ ਅੱਪਲੋਡ ਕਰੋ।")
 
+        # Date from uploaded PDF
+        all_text = "\n".join(doc[p].get_text() for p in range(doc.page_count))
+        date_tuple = extract_upper_date_from_text(all_text) or upper_date_ref
+
         remove_watermark(doc)
 
-        # Upper date sync (content stream vich jo Date: YYYY.MM.DD hai)
-        if upper_date:
-            dd, mm, yyyy = upper_date
-            new_date_str = f"{int(yyyy):04d}.{int(mm):02d}.{int(dd):02d}"
-            for pno in range(doc.page_count):
-                page = doc[pno]
-                for xref in page.get_contents():
-                    try:
-                        data_s = doc.xref_stream(xref)
-                    except Exception:
-                        continue
-                    if not data_s:
-                        continue
-                    pattern = re.compile(rb"\(\s*Date:\s*\d{4}\.\d{2}\.\d{2}")
-                    if pattern.search(data_s):
-                        new_data = pattern.sub(
-                            b"(Date: " + new_date_str.encode(),
-                            data_s
-                        )
-                        if new_data != data_s:
-                            doc.update_stream(xref, new_data)
+        # Prepare Fard.pdf in memory: bake annotations + replace date
+        ref_doc = fitz.open(str(FARD_PATH))
+        try:
+            if hasattr(ref_doc, "bake"):
                 try:
-                    doc.reload_page(page)
+                    ref_doc.bake()
                 except Exception:
                     pass
+            replace_date_in_ref_page(ref_doc[0], date_tuple)
+            buf = io.BytesIO()
+            ref_doc.save(buf, garbage=3, deflate=True)
+        finally:
+            ref_doc.close()
 
-        ref_doc = fitz.open(str(FARD_PATH))
+        ref_doc2 = fitz.open(stream=buf.getvalue(), filetype="pdf")
         try:
             for pno in range(doc.page_count):
                 page = doc[pno]
-                qr_rect, tick_rect, erase_rect = compute_placement(
-                    page, qr_bbox_ref, tick_bbox_ref, ref_w, ref_h
-                )
+                pw, ph = page.rect.width, page.rect.height
+                sx, sy = pw / ref_w, ph / ref_h
+
+                qr_rect, erase_rect = compute_qr_placement(page, qr_bbox_ref, ref_w, ref_h)
                 if erase_rect:
                     page.draw_rect(erase_rect, color=None, fill=(1, 1, 1), overlay=True)
                 page.insert_image(qr_rect, stream=qr_bytes, overlay=True, keep_proportion=True)
 
                 if pno == 0:
-                    # Fard.pdf da tick+date area show_pdf_page naal copy karo
-                    if tick_area is not None:
-                        ref_page = ref_doc[0]
-                        # target area = tick_rect de aas-paas, Fard.pdf de hisaab naal scale
-                        pw, ph = page.rect.width, page.rect.height
-                        sx = pw / ref_w
-                        sy = ph / ref_h
-                        target = fitz.Rect(
-                            tick_area.x0 * sx,
-                            tick_area.y0 * sy,
-                            tick_area.x1 * sx,
-                            tick_area.y1 * sy
+                    target_sig = fitz.Rect(
+                        sig_rect.x0 * sx, sig_rect.y0 * sy,
+                        sig_rect.x1 * sx, sig_rect.y1 * sy
+                    ) & page.rect
+                    if target_sig.width > 1 and target_sig.height > 1:
+                        page.draw_rect(target_sig, color=None, fill=(1, 1, 1), overlay=True)
+                        page.show_pdf_page(
+                            target_sig, ref_doc2, 0,
+                            clip=sig_rect,
+                            overlay=True
                         )
-                        target = target & page.rect
-                        if target.width > 1 and target.height > 1:
-                            page.show_pdf_page(
-                                target, ref_doc, 0,
-                                clip=tick_area,
-                                overlay=True
-                            )
         finally:
-            ref_doc.close()
+            ref_doc2.close()
 
         out = io.BytesIO()
         doc.save(out, garbage=3, deflate=True)
