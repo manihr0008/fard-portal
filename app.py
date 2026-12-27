@@ -1,10 +1,12 @@
 # -*- coding: utf-8 -*-
 """
 Fard PDF Portal - Final Backend
-- Reject unverified fards (no QR code)
-- Process verified fards: watermark removal + QR/Tick
+- Size-based QR/Tick detection
+- Reject unverified fard (no QR)
+- Watermark removal
+- Signature date sync (upper date → lower date)
 - Telegram bot: wallet recharge + history
-- Session fix, Payment PIN, Apps Script OTP, Unique PLRS IDs
+- Session fix, Payment PIN, OTP, PLRS IDs
 """
 
 import io
@@ -204,32 +206,22 @@ def send_otp_email(to_email, otp_code, purpose="verify"):
 
 # ================= UNVERIFIED FARD CHECK =================
 def is_unverified_fard(doc):
-    """
-    Gair-pramanit fard detect karo:
-    - Agar kisi bhi page te QR code (square image ~40-110pt) nahi hai
-    - Ya text vich 'gair pramanit' likhiya hai
-    """
-    # 1) QR code search - har page te
     for pno in range(doc.page_count):
         page = doc[pno]
         for info in page.get_image_info(xrefs=True):
             r = fitz.Rect(info["bbox"])
             if r.width <= 10 or r.height <= 10:
                 continue
-            # Square image check (QR code)
             if 30 <= r.width <= 150 and 30 <= r.height <= 150:
                 aspect = r.width / max(r.height, 1e-6)
                 if 0.8 <= aspect <= 1.25:
-                    return False  # QR mila, to verified hai
-
-    # 2) QR nahi mila - text vich check karo
+                    return False
     full_text = ""
     for pno in range(doc.page_count):
         full_text += doc[pno].get_text()
     low = full_text.lower()
     if "ਗੈਰ ਪ੍ਰਮਾਣਿਤ" in low or "ਗੈਰ-ਪ੍ਰਮਾਣਿਤ" in low or "ਪ੍ਰਮਾਣਿਤ ਨਹੀਂ" in low:
         return True
-    # Agar QR nahi mila aur koi QR text bhi nahi mila, to unverified
     if "qr" not in low and "scan" not in low:
         return True
     return False
@@ -257,7 +249,7 @@ def remove_watermark(doc):
         except Exception:
             pass
 
-# ================= QR/TICK =================
+# ================= QR/TICK (SIZE-BASED) =================
 def extract_reference():
     if not FARD_PATH.is_file():
         raise RuntimeError("Fard.pdf missing on server")
@@ -267,23 +259,76 @@ def extract_reference():
         ref_w, ref_h = page.rect.width, page.rect.height
         qr_bytes = tick_bytes = None
         qr_bbox = tick_bbox = None
+
         for info in page.get_image_info(xrefs=True):
             xr = info.get("xref", 0)
             if xr == QR_XREF and qr_bytes is None:
-                qr_bytes = ref_doc.extract_image(xr)["image"]
-                qr_bbox = fitz.Rect(info["bbox"])
+                try:
+                    qr_bytes = ref_doc.extract_image(xr)["image"]
+                    qr_bbox = fitz.Rect(info["bbox"])
+                except Exception:
+                    pass
             elif xr == TICK_XREF and tick_bytes is None:
-                tick_bytes = ref_doc.extract_image(xr)["image"]
-                tick_bbox = fitz.Rect(info["bbox"])
+                try:
+                    tick_bytes = ref_doc.extract_image(xr)["image"]
+                    tick_bbox = fitz.Rect(info["bbox"])
+                except Exception:
+                    pass
+
+        if qr_bytes is None or tick_bytes is None:
+            for info in page.get_image_info(xrefs=True):
+                xr = info.get("xref", 0)
+                w_px = info.get("width", 0)
+                h_px = info.get("height", 0)
+                try:
+                    img = ref_doc.extract_image(xr)
+                except Exception:
+                    continue
+                if qr_bytes is None and abs(w_px - 784) < 120 and abs(h_px - 784) < 120:
+                    qr_bytes = img["image"]
+                    qr_bbox = fitz.Rect(info["bbox"])
+                elif tick_bytes is None and w_px > h_px * 1.5:
+                    tick_bytes = img["image"]
+                    tick_bbox = fitz.Rect(info["bbox"])
+
+        upper_date = None
+        ref_text = page.get_text()
+        m = re.search(r"upto date\s+(\d{1,2})/(\d{1,2})/(\d{4})", ref_text, re.IGNORECASE)
+        if m:
+            dd, mm, yyyy = m.group(1), m.group(2), m.group(3)
+            upper_date = (dd, mm, yyyy)
     finally:
         ref_doc.close()
-    if not qr_bytes or not tick_bytes:
-        raise RuntimeError("Reference QR/Tick images not found")
+
+    if not qr_bytes:
+        raise RuntimeError("QR image not found")
+    if not tick_bytes:
+        raise RuntimeError("Tick image not found")
+
     if qr_bbox is None:
         qr_bbox = fitz.Rect(610, 776, 680, 846)
     if tick_bbox is None:
         tick_bbox = fitz.Rect(809.79, 821.34, 958.80, 856.80)
-    return qr_bytes, tick_bytes, qr_bbox, tick_bbox, ref_w, ref_h
+
+    try:
+        from PIL import Image
+        import io as _io
+        tick_img = Image.open(_io.BytesIO(tick_bytes))
+        w, h = tick_img.size
+        if h > w * 0.35:
+            crop_h = int(h * 0.40)
+            tick_cropped = tick_img.crop((0, 0, w, crop_h))
+            buf = _io.BytesIO()
+            tick_cropped.save(buf, format="PNG")
+            tick_bytes = buf.getvalue()
+            tick_bbox = fitz.Rect(
+                tick_bbox.x0, tick_bbox.y0,
+                tick_bbox.x1, tick_bbox.y0 + tick_bbox.height * 0.40
+            )
+    except Exception:
+        traceback.print_exc()
+
+    return qr_bytes, tick_bytes, qr_bbox, tick_bbox, ref_w, ref_h, upper_date
 
 def find_existing_qr(page):
     ph = page.rect.height
@@ -332,18 +377,88 @@ def count_pages(data):
     finally:
         doc.close()
 
+# ================= DATE WRITE ON TICK =================
+def write_date_on_tick(page, tick_rect, upper_date):
+    """
+    Tick wali image de upar khali jagah te sirf DD.MM.YYYY likhda hai.
+    - 'Date:' de right side, '15:47:41 +05:00' de left side.
+    - Font size image de hisaab naal auto adjust.
+    """
+    if not upper_date:
+        return
+    dd, mm, yyyy = upper_date
+    date_str = f"{int(dd):02d}.{int(mm):02d}.{int(yyyy):04d}"
+
+    # Tick image de andar 'Date:' line di jagah.
+    # Tick da bbox: x0..x1, y0..y1. 'Date:' line image de ~55% height te hundi hai.
+    # Khali gap: image de left ~14% ton ~45% tak.
+    line_y = tick_rect.y0 + tick_rect.height * 0.55
+    # Text di height ~ tick di height da 14% (image vich 4 lines han)
+    fontsize = max(5.5, min(9.0, tick_rect.height * 0.14))
+
+    # Gap x range: 'Date:' ton baad, time ton pehlan
+    gap_x0 = tick_rect.x0 + tick_rect.width * 0.16
+    gap_x1 = tick_rect.x0 + tick_rect.width * 0.48
+    gap_w = max(10.0, gap_x1 - gap_x0)
+
+    # Text box (thoda upar-neeche margin)
+    tb = fitz.Rect(
+        gap_x0,
+        line_y - fontsize * 1.1,
+        gap_x0 + gap_w,
+        line_y + fontsize * 0.5
+    )
+    try:
+        # Pehle white box naal purani date (jodi koi howe) dhako
+        page.draw_rect(tb, color=None, fill=(1, 1, 1), overlay=True)
+        page.insert_textbox(
+            tb, date_str,
+            fontsize=fontsize,
+            fontname="helv",
+            color=(0, 0, 0),
+            align=1  # center
+        )
+    except Exception:
+        traceback.print_exc()
+
 def process_pdf(data):
-    qr_bytes, tick_bytes, qr_bbox_ref, tick_bbox_ref, ref_w, ref_h = extract_reference()
+    qr_bytes, tick_bytes, qr_bbox_ref, tick_bbox_ref, ref_w, ref_h, upper_date = extract_reference()
     doc = fitz.open(stream=data, filetype="pdf")
     try:
         if doc.needs_pass:
             raise RuntimeError("Password protected PDF")
 
-        # Gair-pramanit fard check
         if is_unverified_fard(doc):
             raise RuntimeError("ਇਹ ਗੈਰ ਪ੍ਰਮਾਣਿਤ ਫਰਦ ਹੈ (QR ਕੋਡ ਨਹੀਂ ਮਿਲਿਆ)। ਕਿਰਪਾ ਕਰਕੇ ਪ੍ਰਮਾਣਿਤ ਫਰਦ ਅੱਪਲੋਡ ਕਰੋ।")
 
         remove_watermark(doc)
+
+        # Upper date sync (content stream vich jo Date: YYYY.MM.DD hai)
+        if upper_date:
+            dd, mm, yyyy = upper_date
+            new_date_str = f"{int(yyyy):04d}.{int(mm):02d}.{int(dd):02d}"
+            for pno in range(doc.page_count):
+                page = doc[pno]
+                for xref in page.get_contents():
+                    try:
+                        data_s = doc.xref_stream(xref)
+                    except Exception:
+                        continue
+                    if not data_s:
+                        continue
+                    pattern = re.compile(rb"\(\s*Date:\s*\d{4}\.\d{2}\.\d{2}")
+                    if pattern.search(data_s):
+                        new_data = pattern.sub(
+                            b"(Date: " + new_date_str.encode(),
+                            data_s
+                        )
+                        if new_data != data_s:
+                            doc.update_stream(xref, new_data)
+                try:
+                    doc.reload_page(page)
+                except Exception:
+                    pass
+
         for pno in range(doc.page_count):
             page = doc[pno]
             qr_rect, tick_rect, erase_rect = compute_placement(
@@ -354,6 +469,8 @@ def process_pdf(data):
             page.insert_image(qr_rect, stream=qr_bytes, overlay=True, keep_proportion=True)
             if pno == 0:
                 page.insert_image(tick_rect, stream=tick_bytes, overlay=True, keep_proportion=True)
+                write_date_on_tick(page, tick_rect, upper_date)
+
         out = io.BytesIO()
         doc.save(out, garbage=3, deflate=True)
         return out.getvalue()
