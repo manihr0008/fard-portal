@@ -377,24 +377,22 @@ def count_pages(data):
     finally:
         doc.close()
 
-# ================= DATE WRITE (ON REAL 'Date:' TEXT) =================
+# ================= DATE WRITE =================
 def write_date_on_tick(page, tick_rect, upper_date):
     """
-    PDF vich 'Date:' wala asli text labho, usde right side khali thali vich
-    sirf DD.MM.YYYY likho. Font size fix 5.
+    PDF vich 'Date:' wala asli text labho, usde right side
+    sirf DD.MM.YYYY likho. insert_text() varton, textbox nahi.
     """
     if not upper_date:
         return
     dd, mm, yyyy = upper_date
     date_str = f"{int(dd):02d}.{int(mm):02d}.{int(yyyy):04d}"
 
-    # 'Date:' wala span labho
     date_span = None
     for b in page.get_text("dict")["blocks"]:
         for l in b.get("lines", []):
             for s in l.get("spans", []):
-                txt = s.get("text", "")
-                if "Date:" in txt:
+                if "Date:" in s.get("text", ""):
                     date_span = s
                     break
             if date_span:
@@ -406,27 +404,24 @@ def write_date_on_tick(page, tick_rect, upper_date):
         return
 
     dr = fitz.Rect(date_span["bbox"])
+    fs = date_span.get("size", 7)
+    if fs < 5:
+        fs = 5
 
-    # 'Date:' de right side ton shuru, 55pt chaurai tak
-    gap_x0 = dr.x1 + 1
-    gap_x1 = dr.x1 + 55
-    gap_y0 = dr.y0
-    gap_y1 = dr.y1
+    x = dr.x1 + 2
+    y = dr.y1 - fs * 0.18
 
-    tb = fitz.Rect(gap_x0, gap_y0, gap_x1, gap_y1)
+    erase = fitz.Rect(x - 1, dr.y0, x + 52, dr.y1)
+    page.draw_rect(erase, color=None, fill=(1, 1, 1), overlay=True)
 
-    try:
-        # Purani date (jodi koi howe) nu white naal dhako
-        page.draw_rect(tb, color=None, fill=(1, 1, 1), overlay=True)
-        page.insert_textbox(
-            tb, date_str,
-            fontsize=5,
-            fontname="helv",
-            color=(0, 0, 0),
-            align=0
-        )
-    except Exception:
-        traceback.print_exc()
+    page.insert_text(
+        fitz.Point(x, y),
+        date_str,
+        fontsize=fs,
+        fontname="helv",
+        color=(0, 0, 0),
+        overlay=True
+    )
 
 def process_pdf(data):
     qr_bytes, tick_bytes, qr_bbox_ref, tick_bbox_ref, ref_w, ref_h, upper_date = extract_reference()
@@ -440,7 +435,6 @@ def process_pdf(data):
 
         remove_watermark(doc)
 
-        # Upper date sync (content stream vich jo Date: YYYY.MM.DD hai)
         if upper_date:
             dd, mm, yyyy = upper_date
             new_date_str = f"{int(yyyy):04d}.{int(mm):02d}.{int(dd):02d}"
@@ -475,7 +469,6 @@ def process_pdf(data):
                 page.draw_rect(erase_rect, color=None, fill=(1, 1, 1), overlay=True)
             page.insert_image(qr_rect, stream=qr_bytes, overlay=True, keep_proportion=True)
             if pno == 0:
-                # Pehle date likho, phir tick image (taki tick date nu na dhake)
                 write_date_on_tick(page, tick_rect, upper_date)
                 page.insert_image(tick_rect, stream=tick_bytes, overlay=True, keep_proportion=True)
 
