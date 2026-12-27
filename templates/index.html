@@ -373,7 +373,7 @@
   </div>
 </div>
 
-<!-- PIN SETUP / CHANGE MODAL (Old PIN + New + Confirm) -->
+<!-- PIN SETUP / CHANGE MODAL -->
 <div id="pinModal" class="modal-bg">
   <div class="modal-box">
     <h3 id="pinModalTitle">6-ਅੰਕਾਂ ਦਾ PIN ਸੈੱਟ ਕਰੋ</h3>
@@ -381,7 +381,7 @@
       ਇਹ PIN ਹਰ PDF ਅੱਪਲੋਡ 'ਤੇ ਮੰਗਿਆ ਜਾਵੇਗਾ।
     </p>
 
-    <!-- Old PIN (sirf tab dikhega jadon has_pin true hove) -->
+    <!-- Old PIN (only when changing) -->
     <div id="oldPinSection" style="display:none;">
       <div class="pin-sub-label">ਪੁਰਾਣਾ PIN ਭਰੋ</div>
       <div class="otp-wrap" id="pinOldWrap">
@@ -739,7 +739,7 @@ function openPinSetup(){
   } else {
     oldPinSection.style.display = 'none';
     pinModalTitle.textContent = '6-ਅੰਕਾਂ ਦਾ PIN ਸੈੱਟ ਕਰੋ';
-    pinModalDesc.textContent = 'ਇਹ PIN ਹਰ PDF ਅੱਪਲੋਡ \'ਤੇ ਮੰਗਿਆ ਜਾਵੇਗਾ।';
+    pinModalDesc.textContent = "ਇਹ PIN ਹਰ PDF ਅੱਪਲੋਡ 'ਤੇ ਮੰਗਿਆ ਜਾਵੇਗਾ।";
     newPinLabel.textContent = 'PIN ਭਰੋ';
   }
 
@@ -901,7 +901,9 @@ async function uploadWithPin(file, pin){
   const blob = await r2.blob();
   const url = URL.createObjectURL(blob);
   dlLink.href = url;
-  dlLink.setAttribute('download', file.name.replace(/\.pdf$/i, '') + '_ready.pdf');
+
+  const outName = r2.headers.get('X-Filename') || (file.name.replace(/\.pdf$/i, '') + '_ready.pdf');
+  dlLink.setAttribute('download', outName);
 
   const pages = r2.headers.get('X-Pages') || '?';
   const cost = r2.headers.get('X-Cost') || '?';
