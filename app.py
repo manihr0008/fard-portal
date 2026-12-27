@@ -9,6 +9,7 @@ Fard PDF Portal - Final Backend
 - Reject unverified fard (no QR)
 - Render keep-alive background thread (ping /healthz every 10 min)
 - Telegram bot: wallet recharge + history
+- PIN setup & change (old PIN verification required if already set)
 - Session fix, Payment PIN, OTP, PLRS IDs
 """
 
@@ -89,7 +90,6 @@ def start_keep_alive():
         t = threading.Thread(target=_keep_alive_loop, daemon=True)
         t.start()
 
-# Gunicorn / Render te vi shuru hove
 start_keep_alive()
 
 # ================= SHEET CACHE =================
@@ -1086,6 +1086,7 @@ def logout():
     session.pop("user_id", None)
     return jsonify({"ok": True})
 
+# ================= UPDATED PIN SETUP / CHANGE =================
 @app.route("/api/setup-pin", methods=["POST"])
 def setup_pin():
     uid = session.get("user_id")
@@ -1093,16 +1094,32 @@ def setup_pin():
         return jsonify({"ok": False, "error": "login required"}), 401
     d = request.json or {}
     pin = str(d.get("pin", "")).strip()
+    old_pin = str(d.get("old_pin", "")).strip()
+
     if not re.fullmatch(r"\d{6}", pin):
         return jsonify({"ok": False, "error": "PIN 6 ਅੰਕਾਂ ਦਾ ਹੋਵੇ"}), 400
+
     try:
         rec = find_user_by_id(uid)
         if not rec:
             return jsonify({"ok": False, "error": "user not found"}), 404
+
+        stored_pin = rec.get("payment_pin", "")
+        if stored_pin:
+            if not re.fullmatch(r"\d{6}", old_pin):
+                return jsonify({"ok": False, "error": "ਪੁਰਾਣਾ PIN 6 ਅੰਕਾਂ ਦਾ ਭਰੋ"}), 400
+            if stored_pin != hash_password(old_pin):
+                return jsonify({"ok": False, "error": "ਪੁਰਾਣਾ PIN ਗਲਤ ਹੈ"}), 400
+            if stored_pin == hash_password(pin):
+                return jsonify({"ok": False, "error": "ਨਵਾਂ PIN ਪੁਰਾਣੇ PIN ਤੋਂ ਵੱਖਰਾ ਹੋਵੇ"}), 400
+
         sh = get_gsheet()
         sh.update_cell(rec["_row"], 15, hash_password(pin))
         invalidate_cache()
-        return jsonify({"ok": True, "message": "PIN ਸੈੱਟ ਹੋ ਗਿਆ"})
+        return jsonify({
+            "ok": True,
+            "message": "PIN ਸੈੱਟ ਹੋ ਗਿਆ" if not stored_pin else "PIN ਬਦਲ ਗਿਆ"
+        })
     except Exception as e:
         traceback.print_exc()
         return jsonify({"ok": False, "error": str(e)}), 500
