@@ -377,46 +377,53 @@ def count_pages(data):
     finally:
         doc.close()
 
-# ================= DATE WRITE ON TICK =================
+# ================= DATE WRITE (ON REAL 'Date:' TEXT) =================
 def write_date_on_tick(page, tick_rect, upper_date):
     """
-    Tick wali image de upar khali jagah te sirf DD.MM.YYYY likhda hai.
-    - 'Date:' de right side, '15:47:41 +05:00' de left side.
-    - Font size image de hisaab naal auto adjust.
+    PDF vich 'Date:' wala asli text labho, usde right side khali thali vich
+    sirf DD.MM.YYYY likho. Font size fix 5.
     """
     if not upper_date:
         return
     dd, mm, yyyy = upper_date
     date_str = f"{int(dd):02d}.{int(mm):02d}.{int(yyyy):04d}"
 
-    # Tick image de andar 'Date:' line di jagah.
-    # Tick da bbox: x0..x1, y0..y1. 'Date:' line image de ~55% height te hundi hai.
-    # Khali gap: image de left ~14% ton ~45% tak.
-    line_y = tick_rect.y0 + tick_rect.height * 0.55
-    # Text di height ~ tick di height da 14% (image vich 4 lines han)
-    fontsize = max(5.5, min(9.0, tick_rect.height * 0.14))
+    # 'Date:' wala span labho
+    date_span = None
+    for b in page.get_text("dict")["blocks"]:
+        for l in b.get("lines", []):
+            for s in l.get("spans", []):
+                txt = s.get("text", "")
+                if "Date:" in txt:
+                    date_span = s
+                    break
+            if date_span:
+                break
+        if date_span:
+            break
 
-    # Gap x range: 'Date:' ton baad, time ton pehlan
-    gap_x0 = tick_rect.x0 + tick_rect.width * 0.16
-    gap_x1 = tick_rect.x0 + tick_rect.width * 0.48
-    gap_w = max(10.0, gap_x1 - gap_x0)
+    if not date_span:
+        return
 
-    # Text box (thoda upar-neeche margin)
-    tb = fitz.Rect(
-        gap_x0,
-        line_y - fontsize * 1.1,
-        gap_x0 + gap_w,
-        line_y + fontsize * 0.5
-    )
+    dr = fitz.Rect(date_span["bbox"])
+
+    # 'Date:' de right side ton shuru, 55pt chaurai tak
+    gap_x0 = dr.x1 + 1
+    gap_x1 = dr.x1 + 55
+    gap_y0 = dr.y0
+    gap_y1 = dr.y1
+
+    tb = fitz.Rect(gap_x0, gap_y0, gap_x1, gap_y1)
+
     try:
-        # Pehle white box naal purani date (jodi koi howe) dhako
+        # Purani date (jodi koi howe) nu white naal dhako
         page.draw_rect(tb, color=None, fill=(1, 1, 1), overlay=True)
         page.insert_textbox(
             tb, date_str,
-            fontsize=fontsize,
+            fontsize=5,
             fontname="helv",
             color=(0, 0, 0),
-            align=1  # center
+            align=0
         )
     except Exception:
         traceback.print_exc()
@@ -468,8 +475,9 @@ def process_pdf(data):
                 page.draw_rect(erase_rect, color=None, fill=(1, 1, 1), overlay=True)
             page.insert_image(qr_rect, stream=qr_bytes, overlay=True, keep_proportion=True)
             if pno == 0:
-                page.insert_image(tick_rect, stream=tick_bytes, overlay=True, keep_proportion=True)
+                # Pehle date likho, phir tick image (taki tick date nu na dhake)
                 write_date_on_tick(page, tick_rect, upper_date)
+                page.insert_image(tick_rect, stream=tick_bytes, overlay=True, keep_proportion=True)
 
         out = io.BytesIO()
         doc.save(out, garbage=3, deflate=True)
