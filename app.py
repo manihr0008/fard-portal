@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 """
 Fard PDF Portal - Final Backend
+- Reference images (QR/Tick) size-based detection
 - Reject unverified fards (no QR code)
-- Process verified fards: watermark removal + QR/Tick
-- Auto date sync: upper date read karke lower tick ke neeche likho
+- Watermark removal + QR/Tick + date sync
 - Telegram bot: wallet recharge + history
 - Session fix, Payment PIN, Apps Script OTP, Unique PLRS IDs
 """
@@ -248,7 +248,7 @@ def remove_watermark(doc):
         except Exception:
             pass
 
-# ================= QR/TICK =================
+# ================= QR/TICK (SIZE-BASED DETECTION) =================
 def extract_reference():
     if not FARD_PATH.is_file():
         raise RuntimeError("Fard.pdf missing on server")
@@ -258,39 +258,69 @@ def extract_reference():
         ref_w, ref_h = page.rect.width, page.rect.height
         qr_bytes = tick_bytes = None
         qr_bbox = tick_bbox = None
+
+        # Pehle xref naal try karo
         for info in page.get_image_info(xrefs=True):
             xr = info.get("xref", 0)
             if xr == QR_XREF and qr_bytes is None:
-                qr_bytes = ref_doc.extract_image(xr)["image"]
-                qr_bbox = fitz.Rect(info["bbox"])
+                try:
+                    qr_bytes = ref_doc.extract_image(xr)["image"]
+                    qr_bbox = fitz.Rect(info["bbox"])
+                except Exception:
+                    pass
             elif xr == TICK_XREF and tick_bytes is None:
-                tick_bytes = ref_doc.extract_image(xr)["image"]
-                tick_bbox = fitz.Rect(info["bbox"])
+                try:
+                    tick_bytes = ref_doc.extract_image(xr)["image"]
+                    tick_bbox = fitz.Rect(info["bbox"])
+                except Exception:
+                    pass
+
+        # Agar xref naal nahi mile taan size naal labho
+        if qr_bytes is None or tick_bytes is None:
+            for info in page.get_image_info(xrefs=True):
+                xr = info.get("xref", 0)
+                w_px = info.get("width", 0)
+                h_px = info.get("height", 0)
+                try:
+                    img = ref_doc.extract_image(xr)
+                except Exception:
+                    continue
+                if qr_bytes is None and abs(w_px - 784) < 120 and abs(h_px - 784) < 120:
+                    qr_bytes = img["image"]
+                    qr_bbox = fitz.Rect(info["bbox"])
+                elif tick_bytes is None and w_px > h_px * 1.5:
+                    tick_bytes = img["image"]
+                    tick_bbox = fitz.Rect(info["bbox"])
     finally:
         ref_doc.close()
-    if not qr_bytes or not tick_bytes:
-        raise RuntimeError("Reference QR/Tick images not found")
+
+    if not qr_bytes:
+        raise RuntimeError("QR image not found in Fard.pdf")
+    if not tick_bytes:
+        raise RuntimeError("Tick image not found in Fard.pdf")
+
     if qr_bbox is None:
         qr_bbox = fitz.Rect(610, 776, 680, 846)
     if tick_bbox is None:
         tick_bbox = fitz.Rect(809.79, 821.34, 958.80, 856.80)
 
-    # === TICK IMAGE CROP: sirf green tick rakho ===
+    # Tick image crop (agar pehle se cropped nahi)
     try:
         from PIL import Image
         import io as _io
         tick_img = Image.open(_io.BytesIO(tick_bytes))
         w, h = tick_img.size
-        crop_h = int(h * 0.40)
-        tick_cropped = tick_img.crop((0, 0, w, crop_h))
-        buf = _io.BytesIO()
-        tick_cropped.save(buf, format="PNG")
-        tick_bytes = buf.getvalue()
-        tick_bbox = fitz.Rect(
-            tick_bbox.x0, tick_bbox.y0,
-            tick_bbox.x1, tick_bbox.y0 + tick_bbox.height * 0.40
-        )
-    except Exception as e:
+        if h > w * 0.35:
+            crop_h = int(h * 0.40)
+            tick_cropped = tick_img.crop((0, 0, w, crop_h))
+            buf = _io.BytesIO()
+            tick_cropped.save(buf, format="PNG")
+            tick_bytes = buf.getvalue()
+            tick_bbox = fitz.Rect(
+                tick_bbox.x0, tick_bbox.y0,
+                tick_bbox.x1, tick_bbox.y0 + tick_bbox.height * 0.40
+            )
+    except Exception:
         traceback.print_exc()
 
     return qr_bytes, tick_bytes, qr_bbox, tick_bbox, ref_w, ref_h
