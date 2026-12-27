@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
 """
 Fard PDF Portal - Final Backend
-- Bake Fard.pdf annotations, replace old date (YYYY.MM.DD) in memory
+- Bake Fard.pdf annotations
 - Copy signature block + Tick image from Fard.pdf via show_pdf_page
+- Cover old/blank date gap and write new date (YYYY.MM.DD) directly on output page
 - Watermark removal
 - QR on every page
 - Reject unverified fard (no QR)
@@ -252,9 +253,9 @@ def remove_watermark(doc):
 
 # ================= DATE EXTRACTION =================
 def extract_upper_date_from_text(txt):
-    m = re.search(r"upto date\s*(\d{1,2})[/-](\d{1,2})[/-](\d{4})", txt, re.IGNORECASE)
+    m = re.search(r"upto date\s*(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})", txt, re.IGNORECASE)
     if not m:
-        m = re.search(r"ਮਿਤੀ\s*(\d{1,2})[/-](\d{1,2})[/-](\d{4})", txt)
+        m = re.search(r"ਮਿਤੀ\s*(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})", txt)
     if m:
         return (int(m.group(1)), int(m.group(2)), int(m.group(3)))
     return None
@@ -265,7 +266,6 @@ def extract_reference():
         raise RuntimeError("Fard.pdf missing on server")
     ref_doc = fitz.open(str(FARD_PATH))
     try:
-        # Bake annotations so text box becomes real page text
         try:
             ref_doc.bake()
         except Exception:
@@ -326,6 +326,50 @@ def extract_reference():
                         sig_rect = r if sig_rect is None else (sig_rect | r)
 
         upper_date = extract_upper_date_from_text(page.get_text())
+
+        # Date label ('Date:') and time ('15:...') position labho
+        date_label_rect = None
+        time_rect = None
+        date_rects = [r for r in page.search_for("Date:") if r.y0 > ref_h * 0.5]
+        if date_rects:
+            date_label_rect = max(date_rects, key=lambda r: r.x0 + r.y0)
+
+        if date_label_rect is None:
+            for b in page.get_text("dict")["blocks"]:
+                for l in b.get("lines", []):
+                    for s in l.get("spans", []):
+                        if "Date:" in s.get("text", "") and s["bbox"][1] > ref_h * 0.5:
+                            date_label_rect = fitz.Rect(s["bbox"])
+                            break
+                    if date_label_rect:
+                        break
+                if date_label_rect:
+                    break
+
+        if date_label_rect is not None:
+            # time token search in same vertical band
+            band = fitz.Rect(0, date_label_rect.y0 - 12, ref_w, date_label_rect.y1 + 12)
+            for hour in ("15:", "16:", "14:", "13:", "12:", "11:", "10:", "09:", "08:", "07:", "06:", "05:", "04:", "03:", "02:", "01:", "00:"):
+                trs = [r for r in page.search_for(hour) if r.intersects(band)]
+                if trs:
+                    time_rect = min(trs, key=lambda r: abs(r.x0 - date_label_rect.x1))
+                    break
+
+        if time_rect is None and date_label_rect is not None:
+            band = fitz.Rect(0, date_label_rect.y0 - 12, ref_w, date_label_rect.y1 + 12)
+            for b in page.get_text("dict")["blocks"]:
+                for l in b.get("lines", []):
+                    for s in l.get("spans", []):
+                        t = s.get("text", "")
+                        if re.search(r"\d{1,2}:\d{2}", t):
+                            r = fitz.Rect(s["bbox"])
+                            if r.intersects(band) and r.x0 > date_label_rect.x1 - 5:
+                                time_rect = r
+                                break
+                    if time_rect:
+                        break
+                if time_rect:
+                    break
     finally:
         ref_doc.close()
 
@@ -343,7 +387,7 @@ def extract_reference():
         min(ref_h, sig_rect.y1 + 2)
     )
 
-    return qr_bytes, qr_bbox, ref_w, ref_h, upper_date, sig_rect
+    return qr_bytes, qr_bbox, ref_w, ref_h, upper_date, sig_rect, date_label_rect, time_rect
 
 def find_existing_qr(page):
     ph = page.rect.height
@@ -384,106 +428,76 @@ def count_pages(data):
     finally:
         doc.close()
 
-# ================= DATE REPLACE IN FARD REF PAGE =================
-def replace_date_in_ref_page(page, date_tuple):
+# ================= DATE WRITE ON OUTPUT PAGE =================
+def write_date_on_output(page, target_sig, sig_rect, d_rect, t_rect, date_tuple):
     """
-    rawdict naal exact chars labho:
-    - jekar 2026.09.22 (YYYY.MM.DD) hai -> text-only redaction naal kaddho,
-      fer usi jagah YYYY.MM.DD navi date likho (tick image safe rahegi).
-    - jekar old date nahi hai -> Date: ate time de vich likho.
+    target_sig: output page te sig block da rect
+    sig_rect: Fard.pdf vich sig block da rect
+    d_rect: Fard.pdf vich 'Date:' da bbox
+    t_rect: Fard.pdf vich time ('15:..') da bbox
+    date_tuple: (dd, mm, yyyy) -> YYYY.MM.DD likhda hai
     """
-    if not date_tuple:
+    if not date_tuple or d_rect is None:
         return
     dd, mm, yyyy = date_tuple
-    new_date_str = f"{int(yyyy):04d}.{int(mm):02d}.{int(dd):02d}"
+    date_str = f"{int(yyyy):04d}.{int(mm):02d}.{int(dd):02d}"
 
-    raw = page.get_text("rawdict")
-    for b in raw.get("blocks", []):
-        for l in b.get("lines", []):
-            line_chars = []
-            for s in l.get("spans", []):
-                fs = s.get("size", 7)
-                for ch in s.get("chars", []):
-                    line_chars.append((ch["c"], fitz.Rect(ch["bbox"]), ch["origin"], fs))
-            if not line_chars:
-                continue
+    kx = target_sig.width / max(sig_rect.width, 1e-6)
+    ky = target_sig.height / max(sig_rect.height, 1e-6)
 
-            line_str = "".join(c[0] for c in line_chars)
+    def map_rect(r):
+        return fitz.Rect(
+            target_sig.x0 + (r.x0 - sig_rect.x0) * kx,
+            target_sig.y0 + (r.y0 - sig_rect.y0) * ky,
+            target_sig.x0 + (r.x1 - sig_rect.x0) * kx,
+            target_sig.y0 + (r.y1 - sig_rect.y0) * ky
+        )
 
-            # 1) Existing YYYY.MM.DD labho
-            m = re.search(r"\d{4}\.\d{1,2}\.\d{1,2}", line_str)
-            if m:
-                matched = line_chars[m.start():m.end()]
-                old_rect = fitz.Rect(matched[0][1])
-                for c in matched[1:]:
-                    old_rect |= c[1]
-                baseline_y = matched[0][2][1]
-                fs = matched[0][3]
-                if fs < 4:
-                    fs = 4
+    d_out = map_rect(d_rect)
+    x_start = d_out.x1 + 1.0
 
-                try:
-                    page.add_redact_annot(old_rect + (-0.5, -0.5, 0.5, 0.5), fill=False)
-                    try:
-                        page.apply_redactions(
-                            images=fitz.PDF_REDACT_IMAGE_NONE,
-                            graphics=fitz.PDF_REDACT_LINE_ART_NONE
-                        )
-                    except TypeError:
-                        try:
-                            page.apply_redactions(images=fitz.PDF_REDACT_IMAGE_NONE)
-                        except TypeError:
-                            page.apply_redactions()
-                except Exception:
-                    page.draw_rect(old_rect + (-0.5, -0.5, 0.5, 0.5), color=None, fill=(1, 1, 1), overlay=True)
+    if t_rect is not None:
+        t_out = map_rect(t_rect)
+        x_end = t_out.x0 - 1.0
+        if x_end <= x_start + 6.0:
+            x_end = d_out.x1 + max(45.0, d_out.height * 7.0)
+        y0 = min(d_out.y0, t_out.y0) - 0.8
+        y1 = max(d_out.y1, t_out.y1) + 0.8
+    else:
+        x_end = d_out.x1 + max(45.0, d_out.height * 7.0)
+        y0 = d_out.y0 - 0.8
+        y1 = d_out.y1 + 0.8
 
-                page.insert_text(
-                    fitz.Point(old_rect.x0, baseline_y),
-                    new_date_str,
-                    fontsize=fs,
-                    fontname="helv",
-                    color=(0, 0, 0),
-                    overlay=True
-                )
-                return
+    erase_rect = fitz.Rect(x_start, y0, x_end, y1)
 
-            # 2) Jekar old date nahi, taan Date: ate time de vich likho
-            low = line_str.lower()
-            if "date" in low:
-                d_idx = low.find("date")
-                colon_idx = line_str.find(":", d_idx)
-                after_idx = (colon_idx + 1) if colon_idx != -1 else (d_idx + 4)
-                fs = line_chars[d_idx][3]
-                if fs < 4:
-                    fs = 4
-                baseline_y = line_chars[d_idx][2][1]
+    # Purani/khali date wali jagah white naal dhako
+    page.draw_rect(erase_rect, color=None, fill=(1, 1, 1), overlay=True)
 
-                if after_idx - 1 < len(line_chars):
-                    x_start = line_chars[after_idx - 1][1].x1 + 1.5
-                else:
-                    x_start = line_chars[-1][1].x1 + 1.5
+    fs = max(5.0, min(7.5, d_out.height * 0.78))
+    baseline_y = d_out.y1 - fs * 0.18
 
-                mt = re.search(r"\d{1,2}:\d{2}:\d{2}", line_str)
-                if mt and mt.start() >= after_idx:
-                    x_end = line_chars[mt.start()][1].x0 - 1.0
-                    if x_end > x_start + 5:
-                        page.draw_rect(
-                            fitz.Rect(x_start, line_chars[d_idx][1].y0, x_end, line_chars[d_idx][1].y1),
-                            color=None, fill=(1, 1, 1), overlay=True
-                        )
+    # Text fit karan layi agar lambi date hai te center karo
+    avail_w = max(10.0, erase_rect.width - 2.0)
+    try:
+        text_w = fitz.get_text_length(date_str, fontname="helv", fontsize=fs)
+        if text_w > avail_w:
+            fs = max(4.0, fs * (avail_w / text_w))
+            baseline_y = d_out.y1 - fs * 0.18
+    except Exception:
+        pass
 
-                page.insert_text(
-                    fitz.Point(x_start, baseline_y),
-                    new_date_str,
-                    fontsize=fs,
-                    fontname="helv",
-                    color=(0, 0, 0),
-                    overlay=True
-                )
-                return
+    page.insert_text(
+        fitz.Point(x_start + 1.0, baseline_y),
+        date_str,
+        fontsize=fs,
+        fontname="helv",
+        color=(0, 0, 0),
+        overlay=True
+    )
 
 def process_pdf(data):
-    qr_bytes, qr_bbox_ref, ref_w, ref_h, upper_date_ref, sig_rect = extract_reference()
+    (qr_bytes, qr_bbox_ref, ref_w, ref_h,
+     upper_date_ref, sig_rect, date_label_rect, time_rect) = extract_reference()
     doc = fitz.open(stream=data, filetype="pdf")
     try:
         if doc.needs_pass:
@@ -497,7 +511,7 @@ def process_pdf(data):
 
         remove_watermark(doc)
 
-        # Fard.pdf nu memory vich bake + date replace karo
+        # Fard.pdf nu memory vich bake karo (annotations -> page content)
         ref_doc = fitz.open(str(FARD_PATH))
         try:
             try:
@@ -508,7 +522,6 @@ def process_pdf(data):
                 ref_doc.reload_page(ref_doc[0])
             except Exception:
                 pass
-            replace_date_in_ref_page(ref_doc[0], date_tuple)
             ref_buf = io.BytesIO()
             ref_doc.save(ref_buf, garbage=3, deflate=True)
         finally:
@@ -532,11 +545,15 @@ def process_pdf(data):
                         sig_rect.x1 * sx, sig_rect.y1 * sy
                     ) & page.rect
                     if target_sig.width > 1 and target_sig.height > 1:
-                        # Koi white box nahi (upar wali line safe rahegi)
                         page.show_pdf_page(
                             target_sig, ref_doc2, 0,
                             clip=sig_rect,
                             overlay=True
+                        )
+                        # Date change sirf output page te
+                        write_date_on_output(
+                            page, target_sig, sig_rect,
+                            date_label_rect, time_rect, date_tuple
                         )
         finally:
             ref_doc2.close()
