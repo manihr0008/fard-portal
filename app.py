@@ -1,12 +1,10 @@
 # -*- coding: utf-8 -*-
 """
 Fard PDF Portal - Final Backend
-- Telegram bot wallet recharge (admin)
-- Session fix (no auto-logout)
-- Payment PIN setup + verification
-- Apps Script OTP
-- Unique PLRS IDs
-- Cached sheets
+- Reject unverified fards (no QR code)
+- Process verified fards: watermark removal + QR/Tick
+- Telegram bot: wallet recharge + history
+- Session fix, Payment PIN, Apps Script OTP, Unique PLRS IDs
 """
 
 import io
@@ -163,11 +161,8 @@ def log_transaction(user, filename, pages, price_per_page, total_cost,
         tx_sheet = get_transactions_sheet()
         tx_id = str(uuid.uuid4())[:10]
         tx_sheet.append_row([
-            tx_id,
-            user.get("user_id", ""),
-            user.get("name", ""),
-            user.get("mobile", ""),
-            user.get("gmail", ""),
+            tx_id, user.get("user_id", ""), user.get("name", ""),
+            user.get("mobile", ""), user.get("gmail", ""),
             datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             filename, pages, price_per_page, total_cost,
             wallet_before, wallet_after, status, pin or ""
@@ -206,6 +201,38 @@ def send_otp_email(to_email, otp_code, purpose="verify"):
     )
     if r.status_code >= 400:
         raise RuntimeError(f"Apps Script error {r.status_code}: {r.text[:200]}")
+
+# ================= UNVERIFIED FARD CHECK =================
+def is_unverified_fard(doc):
+    """
+    Gair-pramanit fard detect karo:
+    - Agar kisi bhi page te QR code (square image ~40-110pt) nahi hai
+    - Ya text vich 'gair pramanit' likhiya hai
+    """
+    # 1) QR code search - har page te
+    for pno in range(doc.page_count):
+        page = doc[pno]
+        for info in page.get_image_info(xrefs=True):
+            r = fitz.Rect(info["bbox"])
+            if r.width <= 10 or r.height <= 10:
+                continue
+            # Square image check (QR code)
+            if 30 <= r.width <= 150 and 30 <= r.height <= 150:
+                aspect = r.width / max(r.height, 1e-6)
+                if 0.8 <= aspect <= 1.25:
+                    return False  # QR mila, to verified hai
+
+    # 2) QR nahi mila - text vich check karo
+    full_text = ""
+    for pno in range(doc.page_count):
+        full_text += doc[pno].get_text()
+    low = full_text.lower()
+    if "ਗੈਰ ਪ੍ਰਮਾਣਿਤ" in low or "ਗੈਰ-ਪ੍ਰਮਾਣਿਤ" in low or "ਪ੍ਰਮਾਣਿਤ ਨਹੀਂ" in low:
+        return True
+    # Agar QR nahi mila aur koi QR text bhi nahi mila, to unverified
+    if "qr" not in low and "scan" not in low:
+        return True
+    return False
 
 # ================= WATERMARK =================
 def remove_watermark(doc):
@@ -311,6 +338,11 @@ def process_pdf(data):
     try:
         if doc.needs_pass:
             raise RuntimeError("Password protected PDF")
+
+        # Gair-pramanit fard check
+        if is_unverified_fard(doc):
+            raise RuntimeError("ਇਹ ਗੈਰ ਪ੍ਰਮਾਣਿਤ ਫਰਦ ਹੈ (QR ਕੋਡ ਨਹੀਂ ਮਿਲਿਆ)। ਕਿਰਪਾ ਕਰਕੇ ਪ੍ਰਮਾਣਿਤ ਫਰਦ ਅੱਪਲੋਡ ਕਰੋ।")
+
         remove_watermark(doc)
         for pno in range(doc.page_count):
             page = doc[pno]
@@ -367,6 +399,9 @@ def telegram_webhook():
             "2) Bot user details dikhayega\n"
             "3) Amount bhejo (jaise 1000)\n"
             "4) Admin PIN bhejo\n\n"
+            "History:\n"
+            "/history &lt;mobile&gt; — aaj di history\n"
+            "/history &lt;mobile&gt; &lt;dd-mm-yyyy&gt; — kisi din di history\n\n"
             "Commands: /id, /cancel"
         )
         return "ok", 200
@@ -374,6 +409,106 @@ def telegram_webhook():
     if text == "/cancel":
         tg_pending.pop(chat_id, None)
         tg_send(chat_id, "❌ Cancel ho gaya")
+        return "ok", 200
+
+    if text.startswith("/history"):
+        parts = text.split()
+        if len(parts) < 2 or not re.fullmatch(r"[6-9]\d{9}", parts[1]):
+            tg_send(chat_id,
+                "Format: /history &lt;mobile&gt; [dd-mm-yyyy]\n"
+                "Example: /history 9876543210\n"
+                "Example: /history 9876543210 25-12-2026"
+            )
+            return "ok", 200
+
+        mobile = parts[1]
+        target_date = datetime.now().date()
+        if len(parts) >= 3:
+            try:
+                target_date = datetime.strptime(parts[2], "%d-%m-%Y").date()
+            except Exception:
+                tg_send(chat_id, "❌ Date format galat hai. dd-mm-yyyy use karo")
+                return "ok", 200
+
+        rec = find_user_by_mobile(mobile)
+        if not rec:
+            tg_send(chat_id, f"❌ Mobile {mobile} koi user nahi mila")
+            return "ok", 200
+
+        try:
+            tx_sheet = get_transactions_sheet()
+            all_tx = tx_sheet.get_all_records()
+        except Exception as e:
+            tg_send(chat_id, f"❌ History load nahi hui: {e}")
+            return "ok", 200
+
+        user_txs = []
+        for tx in all_tx:
+            if str(tx.get("mobile", "")).strip() != mobile:
+                continue
+            dt_str = str(tx.get("datetime", "")).strip()
+            try:
+                dt = datetime.strptime(dt_str, "%Y-%m-%d %H:%M:%S")
+            except Exception:
+                continue
+            if dt.date() == target_date:
+                user_txs.append((dt, tx))
+
+        user_txs.sort(key=lambda x: x[0], reverse=True)
+        wallet = float(rec.get("wallet", 0) or 0)
+        date_str = target_date.strftime("%d-%m-%Y")
+
+        header = (
+            f"📋 <b>{date_str} ਦੀ ਹਿਸਟਰੀ</b>\n"
+            f"👤 {rec.get('name','')} ({rec.get('user_id','')})\n"
+            f"📱 {mobile}\n"
+            f"━━━━━━━━━━━━━━━\n"
+        )
+
+        if not user_txs:
+            tg_send(chat_id, header + "\nਇਸ ਦਿਨ ਕੋਈ ਟ੍ਰਾਂਜੈਕਸ਼ਨ ਨਹੀਂ")
+            return "ok", 200
+
+        lines = []
+        total_spent = 0.0
+        for dt, tx in user_txs:
+            fname = tx.get("filename", "")
+            pages = tx.get("pages", "")
+            cost = tx.get("total_cost", 0)
+            try:
+                cost = float(cost)
+            except Exception:
+                cost = 0
+            wb = tx.get("wallet_before", "")
+            wa = tx.get("wallet_after", "")
+            pin = tx.get("pin", "")
+            status = tx.get("status", "")
+            status_icon = "✅" if status == "success" else "❌"
+            status_pa = "ਸਫਲ" if status == "success" else status
+            total_spent += cost if status == "success" else 0
+
+            lines.append(
+                f"\n📄 <b>{fname}</b>\n"
+                f"   🕐 {dt.strftime('%H:%M')}\n"
+                f"   📑 {pages} ਪੇਜ | ₹{cost} ਕੱਟੇ\n"
+                f"   💰 ਬਾਲੰਸ: ₹{wb} → ₹{wa}\n"
+                f"   🔐 PIN: {pin}\n"
+                f"   {status_icon} {status_pa}"
+            )
+
+        footer = (
+            f"\n━━━━━━━━━━━━━━━\n"
+            f"ਕੁੱਲ ਟ੍ਰਾਂਜੈਕਸ਼ਨ: {len(user_txs)}\n"
+            f"ਕੁੱਲ ਖਰਚ: ₹{total_spent}\n"
+            f"ਮੌਜੂਦਾ ਬਾਲੰਸ: ₹{wallet}"
+        )
+
+        full_text = header + "".join(lines) + footer
+        if len(full_text) > 3800:
+            tg_send(chat_id, header + "".join(lines))
+            tg_send(chat_id, footer)
+        else:
+            tg_send(chat_id, full_text)
         return "ok", 200
 
     state = tg_pending.get(chat_id)
@@ -831,6 +966,9 @@ def upload():
 
     except Exception as e:
         traceback.print_exc()
+        err_msg = str(e)
+        if "ਗੈਰ ਪ੍ਰਮਾਣਿਤ" in err_msg:
+            return jsonify({"ok": False, "error": err_msg}), 400
         return jsonify({"ok": False, "error": f"Processing failed: {e}"}), 500
 
 if __name__ == "__main__":
