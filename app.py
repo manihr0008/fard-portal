@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 Fard PDF Portal - Final Backend
+- Extract transaction number (LRF26-xxxx) from uploaded PDF and name output Fard_<TX>.pdf
 - Replace date inside Fard.pdf signature text box (annotation AP stream / content stream)
 - Bake Fard.pdf annotations + show_pdf_page copy (Tick + text box with new date)
 - Fallback visual date patch on output page
@@ -79,7 +80,7 @@ def _keep_alive_loop():
             requests.get(ping_url, timeout=30)
         except Exception:
             pass
-        time.sleep(600)  # 10 min (15 min sleep threshold ton ghat)
+        time.sleep(600)  # 10 min
 
 def start_keep_alive():
     global _keep_alive_started
@@ -281,13 +282,36 @@ def remove_watermark(doc):
         except Exception:
             pass
 
-# ================= DATE EXTRACTION =================
+# ================= DATE & TX EXTRACTION =================
 def extract_upper_date_from_text(txt):
     m = re.search(r"upto date\s*(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})", txt, re.IGNORECASE)
     if not m:
         m = re.search(r"ਮਿਤੀ\s*(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})", txt)
     if m:
         return (int(m.group(1)), int(m.group(2)), int(m.group(3)))
+    return None
+
+def extract_tx_no_from_text(txt):
+    # 1) Direct LRF26-xxxxxxxx pattern
+    m = re.search(r"\b(LRF\d{2}-\d+)\b", txt, re.IGNORECASE)
+    if m:
+        return m.group(1).upper()
+
+    # 2) After 'ਟ੍ਰਾਂਜੈਕਸ਼ਨ ਨੰ:' or 'Transaction No'
+    m = re.search(
+        r"(?:ਟ੍ਰਾਂਜੈਕਸ਼ਨ\s*ਨੰ\.?\s*[:\-]?|Transaction\s*(?:No|Number|ID)?\.?\s*[:\-]?)\s*([A-Za-z0-9][A-Za-z0-9\-/]{4,})",
+        txt, re.IGNORECASE
+    )
+    if m:
+        val = m.group(1).strip("-/ ")
+        if val:
+            return val.upper()
+
+    # 3) Generic pattern like ABC12-12345678
+    m = re.search(r"\b([A-Z]{2,4}\d{0,2}-\d{5,})\b", txt)
+    if m:
+        return m.group(1).upper()
+
     return None
 
 # ================= QR/TICK/SIGNATURE EXTRACTION =================
@@ -610,6 +634,7 @@ def process_pdf(data):
 
         all_text = "\n".join(doc[p].get_text() for p in range(doc.page_count))
         date_tuple = extract_upper_date_from_text(all_text) or upper_date_ref
+        tx_no = extract_tx_no_from_text(all_text)
 
         remove_watermark(doc)
 
@@ -670,7 +695,7 @@ def process_pdf(data):
 
         out = io.BytesIO()
         doc.save(out, garbage=3, deflate=True)
-        return out.getvalue()
+        return out.getvalue(), tx_no
     finally:
         doc.close()
 
@@ -1272,7 +1297,7 @@ def upload():
         update_wallet(rec["_row"], new_bal)
 
         try:
-            result = process_pdf(data)
+            result, tx_no = process_pdf(data)
         except Exception as proc_err:
             update_wallet(rec["_row"], wallet)
             log_transaction(rec, filename, pages, PRICE_PER_PAGE, total,
@@ -1283,16 +1308,23 @@ def upload():
         tx_id = log_transaction(rec, filename, pages, PRICE_PER_PAGE, total,
                                 wallet, new_bal, status="success", pin=pin)
 
-        base = re.sub(r"\.pdf$", "", filename, flags=re.I)
+        # Output filename: Fard_<TX>.pdf agar tx_no mile, warna purana format
+        if tx_no:
+            download_name = f"Fard_{tx_no}.pdf"
+        else:
+            base = re.sub(r"\.pdf$", "", filename, flags=re.I)
+            download_name = f"{base}_ready.pdf"
+
         resp = send_file(
             io.BytesIO(result), mimetype="application/pdf",
-            as_attachment=True, download_name=f"{base}_ready.pdf"
+            as_attachment=True, download_name=download_name
         )
         resp.headers["X-Pages"] = str(pages)
         resp.headers["X-Cost"] = str(total)
         resp.headers["X-New-Balance"] = str(new_bal)
         resp.headers["X-Tx-Id"] = tx_id or ""
         resp.headers["X-Pin"] = pin
+        resp.headers["X-Filename"] = download_name
         return resp
 
     except Exception as e:
