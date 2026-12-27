@@ -134,7 +134,8 @@
   #userName{font-size:11.5px;font-weight:700;max-width:80px;overflow:hidden;
     text-overflow:ellipsis;white-space:nowrap}
   /* OTP / PIN 6-boxes */
-  .otp-wrap{display:flex;justify-content:center;gap:8px;margin:14px 0}
+  .otp-wrap{display:flex;justify-content:center;gap:8px;margin:10px 0 14px}
+  .pin-sub-label{font-size:12.5px;font-weight:700;color:#0b3d91;margin-top:10px;text-align:center}
   .otp-box{
     width:46px;height:54px;border:2px solid #b9d4f5;border-radius:10px;
     text-align:center;font-size:22px;font-weight:800;color:#0b3d91;
@@ -372,11 +373,28 @@
   </div>
 </div>
 
-<!-- PIN SETUP MODAL -->
+<!-- PIN SETUP / CHANGE MODAL (Old PIN + New + Confirm) -->
 <div id="pinModal" class="modal-bg">
   <div class="modal-box">
-    <h3>6-ਅੰਕਾਂ ਦਾ PIN ਸੈੱਟ ਕਰੋ</h3>
-    <p style="font-size:13px;color:#555;margin-bottom:10px;">ਇਹ PIN ਹਰ PDF ਅੱਪਲੋਡ 'ਤੇ ਮੰਗਿਆ ਜਾਵੇਗਾ।</p>
+    <h3 id="pinModalTitle">6-ਅੰਕਾਂ ਦਾ PIN ਸੈੱਟ ਕਰੋ</h3>
+    <p id="pinModalDesc" style="font-size:13px;color:#555;margin-bottom:6px;">
+      ਇਹ PIN ਹਰ PDF ਅੱਪਲੋਡ 'ਤੇ ਮੰਗਿਆ ਜਾਵੇਗਾ।
+    </p>
+
+    <!-- Old PIN (sirf tab dikhega jadon has_pin true hove) -->
+    <div id="oldPinSection" style="display:none;">
+      <div class="pin-sub-label">ਪੁਰਾਣਾ PIN ਭਰੋ</div>
+      <div class="otp-wrap" id="pinOldWrap">
+        <input class="otp-box" id="pinOld_1" maxlength="1" inputmode="numeric" />
+        <input class="otp-box" id="pinOld_2" maxlength="1" inputmode="numeric" />
+        <input class="otp-box" id="pinOld_3" maxlength="1" inputmode="numeric" />
+        <input class="otp-box" id="pinOld_4" maxlength="1" inputmode="numeric" />
+        <input class="otp-box" id="pinOld_5" maxlength="1" inputmode="numeric" />
+        <input class="otp-box" id="pinOld_6" maxlength="1" inputmode="numeric" />
+      </div>
+    </div>
+
+    <div class="pin-sub-label" id="newPinLabel">ਨਵਾਂ PIN ਭਰੋ</div>
     <div class="otp-wrap" id="pinWrap1">
       <input class="otp-box" id="pin1_1" maxlength="1" inputmode="numeric" />
       <input class="otp-box" id="pin1_2" maxlength="1" inputmode="numeric" />
@@ -385,6 +403,8 @@
       <input class="otp-box" id="pin1_5" maxlength="1" inputmode="numeric" />
       <input class="otp-box" id="pin1_6" maxlength="1" inputmode="numeric" />
     </div>
+
+    <div class="pin-sub-label">ਨਵਾਂ PIN ਦੁਬਾਰਾ ਭਰੋ (Confirm)</div>
     <div class="otp-wrap" id="pinWrap2">
       <input class="otp-box" id="pin2_1" maxlength="1" inputmode="numeric" />
       <input class="otp-box" id="pin2_2" maxlength="1" inputmode="numeric" />
@@ -393,13 +413,14 @@
       <input class="otp-box" id="pin2_5" maxlength="1" inputmode="numeric" />
       <input class="otp-box" id="pin2_6" maxlength="1" inputmode="numeric" />
     </div>
+
     <div id="pinMsg" class="err"></div>
-    <button onclick="savePin()" class="btn btn-primary" style="width:100%;padding:12px;">PIN ਸੈੱਟ ਕਰੋ</button>
+    <button onclick="savePin()" class="btn btn-primary" style="width:100%;padding:12px;">PIN ਸੇਵ ਕਰੋ</button>
     <button onclick="closePinSetup()" class="btn" style="width:100%;padding:8px;margin-top:8px;background:#eee;color:#333;">Cancel</button>
   </div>
 </div>
 
-<!-- PIN VERIFY MODAL -->
+<!-- PIN VERIFY MODAL (for upload) -->
 <div id="pinVerifyModal" class="modal-bg">
   <div class="modal-box">
     <h3>PIN ਭਰੋ</h3>
@@ -464,12 +485,14 @@ function clearOtp(ids){
 
 const OTP1_IDS = ['otp1_1','otp1_2','otp1_3','otp1_4','otp1_5','otp1_6'];
 const OTP2_IDS = ['otp2_1','otp2_2','otp2_3','otp2_4','otp2_5','otp2_6'];
+const PIN_OLD_IDS = ['pinOld_1','pinOld_2','pinOld_3','pinOld_4','pinOld_5','pinOld_6'];
 const PIN1_IDS = ['pin1_1','pin1_2','pin1_3','pin1_4','pin1_5','pin1_6'];
 const PIN2_IDS = ['pin2_1','pin2_2','pin2_3','pin2_4','pin2_5','pin2_6'];
 const PIN3_IDS = ['pin3_1','pin3_2','pin3_3','pin3_4','pin3_5','pin3_6'];
 
 setupOtpGroup(OTP1_IDS);
 setupOtpGroup(OTP2_IDS);
+setupOtpGroup(PIN_OLD_IDS);
 setupOtpGroup(PIN1_IDS);
 setupOtpGroup(PIN2_IDS);
 setupOtpGroup(PIN3_IDS);
@@ -501,6 +524,8 @@ function validatePassword(pw){
   if(!/\d/.test(pw)) return 'ਪਾਸਵਰਡ ਵਿੱਚ ਨੰਬਰ ਹੋਣਾ ਚਾਹੀਦਾ ਹੈ';
   return '';
 }
+
+let currentUserHasPin = false;
 
 async function doAuth(){
   authError.textContent = '';
@@ -561,19 +586,22 @@ async function refreshMe(){
     const r = await fetch('/api/me', { credentials: 'include' });
     const j = await r.json();
     if (j.ok) {
+      currentUserHasPin = !!j.user.has_pin;
       document.getElementById('guestArea').style.display = 'none';
       document.getElementById('userBox').style.display = 'flex';
       document.getElementById('userName').innerHTML =
         j.user.name + '<br><span style="font-size:9px;opacity:.75;">' + j.user.user_id + '</span>';
       document.getElementById('walletBox').textContent = '₹' + j.user.wallet;
       if (!j.user.has_pin) {
-        setTimeout(openPinSetup, 800);
+        setTimeout(() => openPinSetup(), 800);
       }
     } else {
+      currentUserHasPin = false;
       document.getElementById('guestArea').style.display = 'inline';
       document.getElementById('userBox').style.display = 'none';
     }
   } catch (e) {
+    currentUserHasPin = false;
     document.getElementById('guestArea').style.display = 'inline';
     document.getElementById('userBox').style.display = 'none';
   }
@@ -581,6 +609,7 @@ async function refreshMe(){
 
 async function doLogout(){
   await fetch('/api/logout', { method: 'POST', credentials: 'include' });
+  currentUserHasPin = false;
   await refreshMe();
 }
 refreshMe();
@@ -685,34 +714,78 @@ async function fpResetPw(){
   setTimeout(closeForgot, 1500);
 }
 
-/* PIN setup */
+/* PIN setup / change */
 const pinModal = document.getElementById('pinModal');
+const pinModalTitle = document.getElementById('pinModalTitle');
+const pinModalDesc = document.getElementById('pinModalDesc');
+const oldPinSection = document.getElementById('oldPinSection');
+const newPinLabel = document.getElementById('newPinLabel');
+
 function openPinSetup(){
   pinModal.style.display = 'flex';
-  document.getElementById('pinMsg').textContent = '';
-  document.getElementById('pinMsg').className = 'err';
+  const msg = document.getElementById('pinMsg');
+  msg.textContent = '';
+  msg.className = 'err';
+
+  clearOtp(PIN_OLD_IDS);
   clearOtp(PIN1_IDS);
   clearOtp(PIN2_IDS);
-  setTimeout(() => document.getElementById('pin1_1').focus(), 100);
+
+  if (currentUserHasPin) {
+    oldPinSection.style.display = 'block';
+    pinModalTitle.textContent = 'PIN ਬਦਲੋ';
+    pinModalDesc.textContent = 'ਪਹਿਲਾਂ ਪੁਰਾਣਾ PIN ਭਰੋ, ਫਿਰ ਨਵਾਂ PIN ਦੋ ਵਾਰ ਭਰੋ।';
+    newPinLabel.textContent = 'ਨਵਾਂ PIN ਭਰੋ';
+  } else {
+    oldPinSection.style.display = 'none';
+    pinModalTitle.textContent = '6-ਅੰਕਾਂ ਦਾ PIN ਸੈੱਟ ਕਰੋ';
+    pinModalDesc.textContent = 'ਇਹ PIN ਹਰ PDF ਅੱਪਲੋਡ \'ਤੇ ਮੰਗਿਆ ਜਾਵੇਗਾ।';
+    newPinLabel.textContent = 'PIN ਭਰੋ';
+  }
+
+  setTimeout(() => {
+    const first = currentUserHasPin ? document.getElementById('pinOld_1') : document.getElementById('pin1_1');
+    if (first) first.focus();
+  }, 100);
 }
 function closePinSetup(){ pinModal.style.display = 'none'; }
 
 async function savePin(){
+  const msg = document.getElementById('pinMsg');
+  let oldPin = '';
+  if (currentUserHasPin) {
+    oldPin = getOtpValue(PIN_OLD_IDS);
+    if (!/^\d{6}$/.test(oldPin)) {
+      msg.textContent = 'ਪੁਰਾਣਾ PIN 6 ਅੰਕਾਂ ਦਾ ਭਰੋ';
+      return;
+    }
+  }
+
   const p1 = getOtpValue(PIN1_IDS);
   const p2 = getOtpValue(PIN2_IDS);
-  const msg = document.getElementById('pinMsg');
-  if (!/^\d{6}$/.test(p1)) { msg.textContent = 'PIN 6 ਅੰਕਾਂ ਦਾ ਹੋਵੇ'; return; }
-  if (p1 !== p2) { msg.textContent = 'ਦੋਵੇਂ PIN ਮੇਲ ਨਹੀਂ ਖਾਂਦੇ'; return; }
+
+  if (!/^\d{6}$/.test(p1)) { msg.textContent = 'ਨਵਾਂ PIN 6 ਅੰਕਾਂ ਦਾ ਹੋਵੇ'; return; }
+  if (p1 !== p2) { msg.textContent = 'ਦੋਵੇਂ ਨਵੇਂ PIN ਮੇਲ ਨਹੀਂ ਖਾਂਦੇ'; return; }
+  if (currentUserHasPin && p1 === oldPin) {
+    msg.textContent = 'ਨਵਾਂ PIN ਪੁਰਾਣੇ PIN ਤੋਂ ਵੱਖਰਾ ਹੋਵੇ';
+    return;
+  }
+
+  const body = { pin: p1 };
+  if (currentUserHasPin) body.old_pin = oldPin;
+
   const r = await fetch('/api/setup-pin', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     credentials: 'include',
-    body: JSON.stringify({ pin: p1 })
+    body: JSON.stringify(body)
   });
   const j = await r.json();
   if (!j.ok) { msg.textContent = j.error; return; }
+
   msg.className = 'ok';
-  msg.textContent = '✅ PIN ਸੈੱਟ ਹੋ ਗਿਆ!';
-  setTimeout(closePinSetup, 900);
+  msg.textContent = currentUserHasPin ? '✅ PIN ਬਦਲ ਗਿਆ!' : '✅ PIN ਸੈੱਟ ਹੋ ਗਿਆ!';
+  currentUserHasPin = true;
+  setTimeout(() => { closePinSetup(); refreshMe(); }, 900);
 }
 
 /* PIN verify for upload */
@@ -787,7 +860,8 @@ form.addEventListener('submit', async (e) => {
   const meJ = await meR.json();
   if (!meJ.ok) { openAuth('login'); return; }
 
-  if (!meJ.user.has_pin) {
+  currentUserHasPin = !!meJ.user.has_pin;
+  if (!currentUserHasPin) {
     openPinSetup();
     return;
   }
