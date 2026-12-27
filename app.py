@@ -292,23 +292,26 @@ def extract_upper_date_from_text(txt):
     return None
 
 def extract_tx_no_from_text(txt):
-    # 1) Direct LRF26-xxxxxxxx pattern
-    m = re.search(r"\b(LRF\d{2}-\d+)\b", txt, re.IGNORECASE)
+    if not txt:
+        return None
+    # Normalize spaces around dashes
+    norm = re.sub(r"\s*[-–—]\s*", "-", txt)
+
+    # 1) Direct LRF26-06351149 pattern
+    m = re.search(r"\b(LRF\d{2}-\d{4,})\b", norm, re.IGNORECASE)
     if m:
         return m.group(1).upper()
 
-    # 2) After 'ਟ੍ਰਾਂਜੈਕਸ਼ਨ ਨੰ:' or 'Transaction No'
+    # 2) After 'ਟ੍ਰਾਂਜੈਕਸ਼ਨ ਨੰ:' / 'ਟ੍ਰਾਂਸੈਕਸ਼ਨ ਨੰ:' / 'Transaction No'
     m = re.search(
-        r"(?:ਟ੍ਰਾਂਜੈਕਸ਼ਨ\s*ਨੰ\.?\s*[:\-]?|Transaction\s*(?:No|Number|ID)?\.?\s*[:\-]?)\s*([A-Za-z0-9][A-Za-z0-9\-/]{4,})",
-        txt, re.IGNORECASE
+        r"(?:ਟ੍ਰਾਂਜੈਕਸ਼ਨ\s*ਨੰ\.?|ਟ੍ਰਾਂਸੈਕਸ਼ਨ\s*ਨੰ\.?|Transaction\s*(?:No|Number|ID)?\.?)\s*[:：\-]?\s*([A-Za-z0-9]+-[A-Za-z0-9]+)",
+        norm, re.IGNORECASE
     )
     if m:
-        val = m.group(1).strip("-/ ")
-        if val:
-            return val.upper()
+        return m.group(1).upper()
 
-    # 3) Generic pattern like ABC12-12345678
-    m = re.search(r"\b([A-Z]{2,4}\d{0,2}-\d{5,})\b", txt)
+    # 3) Generic ABC26-123456 pattern
+    m = re.search(r"\b([A-Z]{2,5}\d{0,2}-\d{5,})\b", norm)
     if m:
         return m.group(1).upper()
 
@@ -1308,9 +1311,10 @@ def upload():
         tx_id = log_transaction(rec, filename, pages, PRICE_PER_PAGE, total,
                                 wallet, new_bal, status="success", pin=pin)
 
-        # Output filename: Fard_<TX>.pdf agar tx_no mile, warna purana format
+        # Output filename: Fard_<TX>.pdf agar tx_no mile
         if tx_no:
-            download_name = f"Fard_{tx_no}.pdf"
+            safe_tx = re.sub(r"[^A-Za-z0-9\-_]", "", tx_no)
+            download_name = f"Fard_{safe_tx}.pdf"
         else:
             base = re.sub(r"\.pdf$", "", filename, flags=re.I)
             download_name = f"{base}_ready.pdf"
