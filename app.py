@@ -1,12 +1,13 @@
 # -*- coding: utf-8 -*-
 """
 Fard PDF Portal - Final Backend
-- Replace date inside Fard.pdf signature text box (annotations AP stream / content stream)
+- Replace date inside Fard.pdf signature text box (annotation AP stream / content stream)
 - Bake Fard.pdf annotations + show_pdf_page copy (Tick + text box with new date)
 - Fallback visual date patch on output page
 - Watermark removal
 - QR on every page
 - Reject unverified fard (no QR)
+- Render keep-alive background thread (ping /healthz every 10 min)
 - Telegram bot: wallet recharge + history
 - Session fix, Payment PIN, OTP, PLRS IDs
 """
@@ -20,6 +21,7 @@ import time
 import random
 import hashlib
 import traceback
+import threading
 import requests
 from pathlib import Path
 from datetime import datetime, timedelta
@@ -61,6 +63,34 @@ app.config["SESSION_COOKIE_SECURE"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "None"
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=30)
+
+# ================= RENDER KEEP-ALIVE =================
+_keep_alive_started = False
+
+def _keep_alive_loop():
+    url = os.environ.get("RENDER_EXTERNAL_URL", "").strip()
+    if not url:
+        return
+    ping_url = url.rstrip("/") + "/healthz"
+    time.sleep(20)
+    while True:
+        try:
+            requests.get(ping_url, timeout=30)
+        except Exception:
+            pass
+        time.sleep(600)  # 10 min (15 min sleep threshold ton ghat)
+
+def start_keep_alive():
+    global _keep_alive_started
+    if _keep_alive_started:
+        return
+    if os.environ.get("RENDER_EXTERNAL_URL"):
+        _keep_alive_started = True
+        t = threading.Thread(target=_keep_alive_loop, daemon=True)
+        t.start()
+
+# Gunicorn / Render te vi shuru hove
+start_keep_alive()
 
 # ================= SHEET CACHE =================
 _sheet_cache = {"data": None, "ts": 0}
@@ -357,7 +387,6 @@ def extract_reference():
         except Exception:
             pass
 
-        # If text is regular content, find exact date chars via rawdict
         if fallback_date_rect is None:
             raw = page.get_text("rawdict")
             for b in raw.get("blocks", []):
@@ -446,12 +475,6 @@ def count_pages(data):
 
 # ================= REPLACE DATE IN FARD PDF OBJECTS =================
 def replace_dates_in_pdf_objects(ref_doc, new_date_str):
-    """
-    Replace YYYY.MM.DD date in:
-    - Annotation /Contents, /RC, /AP/N stream (ASCII + hex)
-    - Page content streams (ASCII + hex)
-    Returns True if any replacement happened.
-    """
     replaced = False
     old_pat_ascii = re.compile(rb"(?<!\d)\d{4}\.\d{1,2}\.\d{1,2}(?!\d)")
     new_b = new_date_str.encode("ascii")
@@ -461,7 +484,7 @@ def replace_dates_in_pdf_objects(ref_doc, new_date_str):
         try:
             raw = bytes.fromhex(m.group(1).decode("ascii"))
             if re.fullmatch(rb"\d{4}\.\d{1,2}\.\d{1,2}", raw):
-                return new_hex_b
+                return b"<" + new_hex_b + b">"
         except Exception:
             pass
         return m.group(0)
@@ -499,7 +522,7 @@ def replace_dates_in_pdf_objects(ref_doc, new_date_str):
                     stream = ref_doc.xref_stream(ap_xref)
                     if stream:
                         nstream = old_pat_ascii.sub(new_b, stream)
-                        nstream = re.sub(rb"<([0-9a-fA-F]{20})>", hex_repl, nstream)
+                        nstream = re.sub(rb"<([0-9a-fA-F]+)>", hex_repl, nstream)
                         if nstream != stream:
                             ref_doc.update_stream(ap_xref, nstream)
                             replaced = True
@@ -515,7 +538,7 @@ def replace_dates_in_pdf_objects(ref_doc, new_date_str):
             if not stream:
                 continue
             nstream = old_pat_ascii.sub(new_b, stream)
-            nstream = re.sub(rb"<([0-9a-fA-F]{20})>", hex_repl, nstream)
+            nstream = re.sub(rb"<([0-9a-fA-F]+)>", hex_repl, nstream)
             if nstream != stream:
                 ref_doc.update_stream(xref, nstream)
                 replaced = True
@@ -554,7 +577,6 @@ def write_date_fallback_on_output(page, target_sig, sig_rect,
         else:
             out_base_y = d_out.y1 - out_fs * 0.18
     else:
-        # Geometric fallback: Date line inside sig_rect
         d_out = fitz.Rect(
             target_sig.x0 + target_sig.width * 0.20,
             target_sig.y0 + target_sig.height * 0.45,
@@ -591,7 +613,6 @@ def process_pdf(data):
 
         remove_watermark(doc)
 
-        # Prepare Fard.pdf in memory with replaced date
         new_date_str = None
         if date_tuple:
             dd, mm, yyyy = date_tuple
@@ -638,7 +659,6 @@ def process_pdf(data):
                             clip=sig_rect,
                             overlay=True
                         )
-                        # Fallback visual patch only if stream replacement didn't happen
                         if (not replaced_in_ref) and date_tuple:
                             write_date_fallback_on_output(
                                 page, target_sig, sig_rect,
