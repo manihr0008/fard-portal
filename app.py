@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
 """
-Fard PDF Portal - Final Backend (Updated)
+Fard PDF Portal - Final Backend (Exact Sheet Columns Fixed)
+- Sheet columns: A:user_id, B:name, C:father_name, D:mobile, E:gmail, F:address,
+  G:password_hash, H:wallet, I:created_at, J:reset_code, K:reset_expiry,
+  L:verify_code, M:verify_expiry, N:is_verified, O:payment_pin
 - Receipt.pdf template based receipt generation
-- Register/Login/OTP fixes
-- Column mapping flexible
 """
 
 import io
@@ -56,7 +57,6 @@ SCOPES = ["https://www.googleapis.com/auth/spreadsheets"]
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "change-me-in-production")
 app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD
-# Localhost pe testing ke liye Secure cookie hata diya; production me env se set karo
 app.config["SESSION_COOKIE_SECURE"] = os.environ.get("COOKIE_SECURE", "0") == "1"
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 app.config["SESSION_COOKIE_HTTPONLY"] = True
@@ -124,55 +124,56 @@ def invalidate_cache():
     _sheet_cache["data"] = None
     _sheet_cache["ts"] = 0
 
-def _norm(s):
-    return str(s or "").strip().lower().replace(" ", "_")
-
-def _get(rec, *keys, default=""):
-    """Flexible column getter - handles different header spellings."""
-    for k in keys:
-        if k in rec:
-            return rec[k]
-    # try normalized
-    norm_rec = {_norm(k): v for k, v in rec.items()}
-    for k in keys:
-        nk = _norm(k)
-        if nk in norm_rec:
-            return norm_rec[nk]
-    return default
-
 def hash_password(pw):
     return hashlib.sha256(str(pw).encode("utf-8")).hexdigest()
 
+# EXACT COLUMN INDEXES (1-based) as per user's sheet screenshot
+COL_USER_ID = 1
+COL_NAME = 2
+COL_FATHER = 3
+COL_MOBILE = 4
+COL_GMAIL = 5
+COL_ADDRESS = 6
+COL_PASSWORD_HASH = 7
+COL_WALLET = 8
+COL_CREATED_AT = 9
+COL_RESET_CODE = 10
+COL_RESET_EXPIRY = 11
+COL_VERIFY_CODE = 12
+COL_VERIFY_EXPIRY = 13
+COL_IS_VERIFIED = 14
+COL_PAYMENT_PIN = 15
+
 def find_user_by_mobile(mobile):
     for i, rec in enumerate(get_all_users(), start=2):
-        if str(_get(rec, "mobile", "phone")).strip() == str(mobile).strip():
+        if str(rec.get("mobile", "")).strip() == str(mobile).strip():
             rec["_row"] = i
             return rec
     return None
 
 def find_user_by_id(uid):
     for i, rec in enumerate(get_all_users(), start=2):
-        if str(_get(rec, "user_id", "id")).strip() == str(uid).strip():
+        if str(rec.get("user_id", "")).strip() == str(uid).strip():
             rec["_row"] = i
             return rec
     return None
 
 def find_user_by_email(email):
     for i, rec in enumerate(get_all_users(), start=2):
-        if str(_get(rec, "gmail", "email")).strip().lower() == str(email).strip().lower():
+        if str(rec.get("gmail", "")).strip().lower() == str(email).strip().lower():
             rec["_row"] = i
             return rec
     return None
 
 def update_wallet(row, bal):
-    get_gsheet().update_cell(row, 8, bal)
+    get_gsheet().update_cell(row, COL_WALLET, bal)
     invalidate_cache()
 
 def generate_user_id():
     users = get_all_users(force=True)
     max_num = 0
     for rec in users:
-        uid = str(_get(rec, "user_id", "id"))
+        uid = str(rec.get("user_id", ""))
         m = re.match(r"PLRS(\d+)", uid)
         if m:
             num = int(m.group(1))
@@ -186,70 +187,32 @@ def create_user(d):
     otp_hash = hashlib.sha256(otp.encode()).hexdigest()
     expiry = (datetime.now() + timedelta(minutes=10)).strftime("%Y-%m-%d %H:%M:%S")
 
-    sh = get_gsheet()
-    headers = sh.row_values(1)
-
-    row_dict = {
-        "user_id": uid,
-        "name": d["name"],
-        "father_name": d["father_name"],
-        "mobile": d["mobile"],
-        "gmail": d["gmail"],
-        "address": d["address"],
-        "password_hash": hash_password(d["password"]),
-        "wallet": 0,
-        "created_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-        "otp_hash": otp_hash,
-        "otp_expiry": expiry,
-        "is_verified": 0,
-        "pin_hash": "",
-    }
-
-    # Build row in header order
-    norm_headers = [_norm(h) for h in headers]
-    row = []
-    for h in norm_headers:
-        found = ""
-        for k, v in row_dict.items():
-            if _norm(k) == h:
-                found = v
-                break
-        row.append(found)
-
-    # If headers empty/unrecognized, fallback to default order
-    if not row or all(r == "" for r in row):
-        row = [
-            uid, d["name"], d["father_name"], d["mobile"], d["gmail"],
-            d["address"], hash_password(d["password"]), 0,
-            datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            "", "", otp_hash, expiry, 0, ""
-        ]
-
-    sh.append_row(row)
+    row = [
+        uid,                                # A user_id
+        d["name"],                          # B name
+        d["father_name"],                   # C father_name
+        d["mobile"],                        # D mobile
+        d["gmail"],                         # E gmail
+        d["address"],                       # F address
+        hash_password(d["password"]),       # G password_hash
+        0,                                  # H wallet
+        datetime.now().strftime("%Y-%m-%d %H:%M:%S"),  # I created_at
+        "",                                 # J reset_code
+        "",                                 # K reset_expiry
+        otp_hash,                           # L verify_code
+        expiry,                             # M verify_expiry
+        0,                                  # N is_verified
+        ""                                  # O payment_pin
+    ]
+    get_gsheet().append_row(row)
     invalidate_cache()
     return uid, otp
 
 def mark_verified(row):
     sh = get_gsheet()
-    headers = sh.row_values(1)
-    norm_headers = [_norm(h) for h in headers]
-
-    def col_idx(name):
-        for i, h in enumerate(norm_headers, start=1):
-            if h == _norm(name):
-                return i
-        return None
-
-    idx_ver = col_idx("is_verified")
-    idx_otph = col_idx("otp_hash")
-    idx_otpe = col_idx("otp_expiry")
-
-    if idx_ver:
-        sh.update_cell(row, idx_ver, 1)
-    if idx_otph:
-        sh.update_cell(row, idx_otph, "")
-    if idx_otpe:
-        sh.update_cell(row, idx_otpe, "")
+    sh.update_cell(row, COL_IS_VERIFIED, 1)
+    sh.update_cell(row, COL_VERIFY_CODE, "")
+    sh.update_cell(row, COL_VERIFY_EXPIRY, "")
     invalidate_cache()
 
 def log_transaction(user, filename, pages, price_per_page, total_cost,
@@ -258,8 +221,8 @@ def log_transaction(user, filename, pages, price_per_page, total_cost,
         tx_sheet = get_transactions_sheet()
         tx_id = str(uuid.uuid4())[:10]
         tx_sheet.append_row([
-            tx_id, _get(user, "user_id", "id"), _get(user, "name"),
-            _get(user, "mobile"), _get(user, "gmail"),
+            tx_id, user.get("user_id", ""), user.get("name", ""),
+            user.get("mobile", ""), user.get("gmail", ""),
             datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             filename, pages, price_per_page, total_cost,
             wallet_before, wallet_after, status, pin or ""
@@ -287,7 +250,7 @@ def validate_password(pw):
         return False, "ਪਾਸਵਰਡ ਵਿੱਚ ਨੰਬਰ ਹੋਣਾ ਚਾਹੀਦਾ ਹੈ"
     return True, ""
 
-# ================= OTP =================
+# ================= OTP VIA APPS SCRIPT =================
 def send_otp_email(to_email, otp_code, purpose="verify"):
     if not APPS_SCRIPT_URL:
         raise RuntimeError("APPS_SCRIPT_URL not configured")
@@ -299,7 +262,7 @@ def send_otp_email(to_email, otp_code, purpose="verify"):
     if r.status_code >= 400:
         raise RuntimeError(f"Apps Script error {r.status_code}: {r.text[:200]}")
 
-# ================= FARD PROCESSING (same as before) =================
+# ================= FARD PROCESSING =================
 def is_unverified_fard(doc):
     for pno in range(doc.page_count):
         page = doc[pno]
@@ -863,12 +826,12 @@ def telegram_webhook():
                 user_txs.append((dt, tx))
 
         user_txs.sort(key=lambda x: x[0], reverse=True)
-        wallet = float(_get(rec, "wallet", default=0) or 0)
+        wallet = float(rec.get("wallet", 0) or 0)
         date_str = target_date.strftime("%d-%m-%Y")
 
         header = (
             f"📋 <b>{date_str} ਦੀ ਹਿਸਟਰੀ</b>\n"
-            f"👤 {_get(rec, 'name')} ({_get(rec, 'user_id', 'id')})\n"
+            f"👤 {rec.get('name','')} ({rec.get('user_id','')})\n"
             f"📱 {mobile}\n"
             f"━━━━━━━━━━━━━━━\n"
         )
@@ -928,18 +891,18 @@ def telegram_webhook():
                 tg_send(chat_id, f"❌ Mobile {text} koi user nahi mila")
                 return "ok", 200
 
-            wallet = float(_get(rec, "wallet", default=0) or 0)
+            wallet = float(rec.get("wallet", 0) or 0)
             tg_send(chat_id,
                 f"👤 <b>User Details</b>\n"
                 f"━━━━━━━━━━━━━━━\n"
-                f"ID: <b>{_get(rec, 'user_id', 'id')}</b>\n"
-                f"Name: {_get(rec, 'name')}\n"
-                f"Father: {_get(rec, 'father_name')}\n"
-                f"Mobile: {_get(rec, 'mobile')}\n"
-                f"Gmail: {_get(rec, 'gmail', 'email')}\n"
-                f"Address: {_get(rec, 'address')}\n"
+                f"ID: <b>{rec.get('user_id','')}</b>\n"
+                f"Name: {rec.get('name','')}\n"
+                f"Father: {rec.get('father_name','')}\n"
+                f"Mobile: {rec.get('mobile','')}\n"
+                f"Gmail: {rec.get('gmail','')}\n"
+                f"Address: {rec.get('address','')}\n"
                 f"Wallet: <b>₹{wallet}</b>\n"
-                f"Verified: {'✅' if int(_get(rec, 'is_verified', default=0) or 0)==1 else '❌'}\n"
+                f"Verified: {'✅' if int(rec.get('is_verified',0) or 0)==1 else '❌'}\n"
                 f"━━━━━━━━━━━━━━━\n"
                 f"Ab amount bhejo (jaise 1000)"
             )
@@ -961,7 +924,7 @@ def telegram_webhook():
         rec = find_user_by_mobile(state["mobile"])
         tg_send(chat_id,
             f"Amount: <b>₹{amount}</b>\n"
-            f"User: {_get(rec, 'name')} ({_get(rec, 'user_id', 'id')})\n\n"
+            f"User: {rec.get('name','')} ({rec.get('user_id','')})\n\n"
             f"Ab apna <b>Admin PIN</b> bhejo:"
         )
         state["step"] = "awaiting_pin"
@@ -981,13 +944,13 @@ def telegram_webhook():
             return "ok", 200
 
         try:
-            old = float(_get(rec, "wallet", default=0) or 0)
+            old = float(rec.get("wallet", 0) or 0)
             new = round(old + info["amount"], 2)
             update_wallet(rec["_row"], new)
             tg_send(chat_id,
                 f"✅ <b>Wallet Recharge Successful</b>\n"
                 f"━━━━━━━━━━━━━━━\n"
-                f"User: {_get(rec, 'name')} ({_get(rec, 'user_id', 'id')})\n"
+                f"User: {rec.get('name','')} ({rec.get('user_id','')})\n"
                 f"Added: <b>₹{info['amount']}</b>\n"
                 f"Old Balance: ₹{old}\n"
                 f"New Balance: <b>₹{new}</b>\n"
@@ -1077,14 +1040,13 @@ def login():
     if not rec:
         return jsonify({"ok": False, "error": "ਯੂਜ਼ਰ ਨਹੀਂ ਮਿਲਿਆ"}), 401
 
-    stored_pw = str(_get(rec, "password_hash", "password"))
-    if stored_pw != hash_password(password):
+    if str(rec.get("password_hash", "")) != hash_password(password):
         return jsonify({"ok": False, "error": "ਪਾਸਵਰਡ ਗਲਤ ਹੈ"}), 401
 
-    if int(_get(rec, "is_verified", default=0) or 0) != 1:
-        return jsonify({"ok": False, "need_verify": True, "email": _get(rec, "gmail", "email")}), 200
+    if int(rec.get("is_verified", 0) or 0) != 1:
+        return jsonify({"ok": False, "need_verify": True, "email": rec.get("gmail", "")}), 200
 
-    session["user_id"] = _get(rec, "user_id", "id")
+    session["user_id"] = rec.get("user_id")
     session.permanent = True
     return jsonify({"ok": True})
 
@@ -1100,12 +1062,12 @@ def me():
     return jsonify({
         "ok": True,
         "user": {
-            "user_id": _get(rec, "user_id", "id"),
-            "name": _get(rec, "name"),
-            "mobile": _get(rec, "mobile"),
-            "gmail": _get(rec, "gmail", "email"),
-            "wallet": float(_get(rec, "wallet", default=0) or 0),
-            "has_pin": bool(str(_get(rec, "pin_hash", "pin")).strip()),
+            "user_id": rec.get("user_id"),
+            "name": rec.get("name"),
+            "mobile": rec.get("mobile"),
+            "gmail": rec.get("gmail"),
+            "wallet": float(rec.get("wallet", 0) or 0),
+            "has_pin": bool(str(rec.get("payment_pin", "")).strip()),
         }
     })
 
@@ -1123,14 +1085,14 @@ def verify_email():
     rec = find_user_by_email(email)
     if not rec:
         return jsonify({"ok": False, "error": "ਈਮੇਲ ਨਹੀਂ ਮਿਲੀ"}), 400
-    if int(_get(rec, "is_verified", default=0) or 0) == 1:
+    if int(rec.get("is_verified", 0) or 0) == 1:
         return jsonify({"ok": True})
 
-    stored_otp = str(_get(rec, "otp_hash", "otp"))
+    stored_otp = str(rec.get("verify_code", "")).strip()
     if stored_otp != hashlib.sha256(otp.encode()).hexdigest():
         return jsonify({"ok": False, "error": "OTP ਗਲਤ ਹੈ"}), 400
 
-    exp = str(_get(rec, "otp_expiry", "expiry")).strip()
+    exp = str(rec.get("verify_expiry", "")).strip()
     try:
         exp_dt = datetime.strptime(exp, "%Y-%m-%d %H:%M:%S")
         if datetime.now() > exp_dt:
@@ -1139,7 +1101,7 @@ def verify_email():
         pass
 
     mark_verified(rec["_row"])
-    session["user_id"] = _get(rec, "user_id", "id")
+    session["user_id"] = rec.get("user_id")
     session.permanent = True
     return jsonify({"ok": True})
 
@@ -1150,26 +1112,15 @@ def resend_verify():
     rec = find_user_by_email(email)
     if not rec:
         return jsonify({"ok": False, "error": "ਈਮੇਲ ਨਹੀਂ ਮਿਲੀ"}), 400
-    if int(_get(rec, "is_verified", default=0) or 0) == 1:
+    if int(rec.get("is_verified", 0) or 0) == 1:
         return jsonify({"ok": True, "message": "ਪਹਿਲਾਂ ਹੀ ਵੈਰੀਫਾਈ ਹੈ"})
 
     otp = str(random.randint(100000, 999999))
     otp_hash = hashlib.sha256(otp.encode()).hexdigest()
     expiry = (datetime.now() + timedelta(minutes=10)).strftime("%Y-%m-%d %H:%M:%S")
     sh = get_gsheet()
-    headers = sh.row_values(1)
-    norm_headers = [_norm(h) for h in headers]
-    def col_idx(name):
-        for i, h in enumerate(norm_headers, start=1):
-            if h == _norm(name):
-                return i
-        return None
-    idx_otph = col_idx("otp_hash")
-    idx_otpe = col_idx("otp_expiry")
-    if idx_otph:
-        sh.update_cell(rec["_row"], idx_otph, otp_hash)
-    if idx_otpe:
-        sh.update_cell(rec["_row"], idx_otpe, expiry)
+    sh.update_cell(rec["_row"], COL_VERIFY_CODE, otp_hash)
+    sh.update_cell(rec["_row"], COL_VERIFY_EXPIRY, expiry)
     invalidate_cache()
 
     try:
@@ -1191,19 +1142,8 @@ def forgot_password():
     otp_hash = hashlib.sha256(otp.encode()).hexdigest()
     expiry = (datetime.now() + timedelta(minutes=10)).strftime("%Y-%m-%d %H:%M:%S")
     sh = get_gsheet()
-    headers = sh.row_values(1)
-    norm_headers = [_norm(h) for h in headers]
-    def col_idx(name):
-        for i, h in enumerate(norm_headers, start=1):
-            if h == _norm(name):
-                return i
-        return None
-    idx_otph = col_idx("otp_hash")
-    idx_otpe = col_idx("otp_expiry")
-    if idx_otph:
-        sh.update_cell(rec["_row"], idx_otph, otp_hash)
-    if idx_otpe:
-        sh.update_cell(rec["_row"], idx_otpe, expiry)
+    sh.update_cell(rec["_row"], COL_RESET_CODE, otp_hash)
+    sh.update_cell(rec["_row"], COL_RESET_EXPIRY, expiry)
     invalidate_cache()
 
     try:
@@ -1221,10 +1161,10 @@ def verify_otp():
     rec = find_user_by_email(email)
     if not rec:
         return jsonify({"ok": False, "error": "ਈਮੇਲ ਨਹੀਂ ਮਿਲੀ"}), 400
-    stored_otp = str(_get(rec, "otp_hash", "otp"))
+    stored_otp = str(rec.get("reset_code", "")).strip()
     if stored_otp != hashlib.sha256(otp.encode()).hexdigest():
         return jsonify({"ok": False, "error": "OTP ਗਲਤ ਹੈ"}), 400
-    exp = str(_get(rec, "otp_expiry", "expiry")).strip()
+    exp = str(rec.get("reset_expiry", "")).strip()
     try:
         exp_dt = datetime.strptime(exp, "%Y-%m-%d %H:%M:%S")
         if datetime.now() > exp_dt:
@@ -1242,7 +1182,7 @@ def reset_password():
     rec = find_user_by_email(email)
     if not rec:
         return jsonify({"ok": False, "error": "ਈਮੇਲ ਨਹੀਂ ਮਿਲੀ"}), 400
-    stored_otp = str(_get(rec, "otp_hash", "otp"))
+    stored_otp = str(rec.get("reset_code", "")).strip()
     if stored_otp != hashlib.sha256(otp.encode()).hexdigest():
         return jsonify({"ok": False, "error": "OTP ਗਲਤ ਹੈ"}), 400
     ok, msg = validate_password(password)
@@ -1250,22 +1190,9 @@ def reset_password():
         return jsonify({"ok": False, "error": msg}), 400
 
     sh = get_gsheet()
-    headers = sh.row_values(1)
-    norm_headers = [_norm(h) for h in headers]
-    def col_idx(name):
-        for i, h in enumerate(norm_headers, start=1):
-            if h == _norm(name):
-                return i
-        return None
-    idx_pw = col_idx("password_hash")
-    idx_otph = col_idx("otp_hash")
-    idx_otpe = col_idx("otp_expiry")
-    if idx_pw:
-        sh.update_cell(rec["_row"], idx_pw, hash_password(password))
-    if idx_otph:
-        sh.update_cell(rec["_row"], idx_otph, "")
-    if idx_otpe:
-        sh.update_cell(rec["_row"], idx_otpe, "")
+    sh.update_cell(rec["_row"], COL_PASSWORD_HASH, hash_password(password))
+    sh.update_cell(rec["_row"], COL_RESET_CODE, "")
+    sh.update_cell(rec["_row"], COL_RESET_EXPIRY, "")
     invalidate_cache()
     return jsonify({"ok": True})
 
@@ -1282,17 +1209,7 @@ def setup_pin():
     if not rec:
         return jsonify({"ok": False, "error": "ਯੂਜ਼ਰ ਨਹੀਂ ਮਿਲਿਆ"}), 404
     sh = get_gsheet()
-    headers = sh.row_values(1)
-    norm_headers = [_norm(h) for h in headers]
-    def col_idx(name):
-        for i, h in enumerate(norm_headers, start=1):
-            if h == _norm(name):
-                return i
-        return None
-    idx_pin = col_idx("pin_hash")
-    if not idx_pin:
-        idx_pin = 15
-    sh.update_cell(rec["_row"], idx_pin, hashlib.sha256(pin.encode()).hexdigest())
+    sh.update_cell(rec["_row"], COL_PAYMENT_PIN, hashlib.sha256(pin.encode()).hexdigest())
     invalidate_cache()
     return jsonify({"ok": True})
 
@@ -1306,7 +1223,7 @@ def preview():
         return jsonify({"ok": False, "error": "ਯੂਜ਼ਰ ਨਹੀਂ ਮਿਲਿਆ"}), 404
 
     pin = str(request.form.get("pin", "")).strip()
-    pin_hash = str(_get(rec, "pin_hash", "pin")).strip()
+    pin_hash = str(rec.get("payment_pin", "")).strip()
     if not pin_hash:
         return jsonify({"ok": False, "error": "ਪਹਿਲਾਂ PIN ਸੈੱਟ ਕਰੋ"}), 400
     if hashlib.sha256(pin.encode()).hexdigest() != pin_hash:
@@ -1343,7 +1260,7 @@ def upload():
         return jsonify({"ok": False, "error": "ਯੂਜ਼ਰ ਨਹੀਂ ਮਿਲਿਆ"}), 404
 
     pin = str(request.form.get("pin", "")).strip()
-    pin_hash = str(_get(rec, "pin_hash", "pin")).strip()
+    pin_hash = str(rec.get("payment_pin", "")).strip()
     if not pin_hash:
         return jsonify({"ok": False, "error": "ਪਹਿਲਾਂ PIN ਸੈੱਟ ਕਰੋ"}), 400
     if hashlib.sha256(pin.encode()).hexdigest() != pin_hash:
@@ -1366,7 +1283,7 @@ def upload():
     try:
         pages = count_pages(data)
         total_cost = pages * PRICE_PER_PAGE
-        wallet_before = float(_get(rec, "wallet", default=0) or 0)
+        wallet_before = float(rec.get("wallet", 0) or 0)
         if wallet_before < total_cost:
             return jsonify({"ok": False, "error": f"ਬਾਲੰਸ ਘੱਟ ਹੈ। ਲੋੜ: ₹{total_cost}"}), 400
 
