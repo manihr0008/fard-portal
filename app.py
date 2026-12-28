@@ -1,10 +1,9 @@
 # -*- coding: utf-8 -*-
 """
 Fard PDF Portal - Final Backend
-- Fix: Removed invalid 'annots=True' from show_pdf_page
-- Bake Fard.pdf annotations first, then stamp date (YYYY.MM.DD from PDF) + LIVE upload time (HH:MM:SS +05:30)
+- Redraw signature block cleanly: Signature valid / Digitally signed / Date (YYYY.MM.DD + LIVE HH:MM:SS +05:30) / Reason / Location
+- Re-insert Tick image on top at exact position
 - Extract transaction number (LRF26-xxxx) from uploaded PDF and name output Fard_<TX>.pdf
-- Clean clamp below 'This fard / halka patwari' line (no descender dots)
 - Watermark removal, QR on every page
 - Reject unverified fard (no QR)
 - Render keep-alive background thread (ping /healthz every 10 min)
@@ -339,6 +338,7 @@ def extract_reference():
         qr_bytes = None
         qr_bbox = None
         tick_bbox = None
+        tick_bytes = None
 
         for info in page.get_image_info(xrefs=True):
             xr = info.get("xref", 0)
@@ -366,12 +366,21 @@ def extract_reference():
             xr = info.get("xref", 0)
             if xr == TICK_XREF:
                 tick_bbox = fitz.Rect(info["bbox"])
+                try:
+                    tick_bytes = ref_doc.extract_image(xr)["image"]
+                except Exception:
+                    pass
                 break
         if tick_bbox is None:
             for info in page.get_image_info(xrefs=True):
+                xr = info.get("xref", 0)
                 r = fitz.Rect(info["bbox"])
                 if r.width > 80 and r.width > r.height * 1.3:
                     tick_bbox = r
+                    try:
+                        tick_bytes = ref_doc.extract_image(xr)["image"]
+                    except Exception:
+                        pass
                     break
 
         sig_rect = fitz.Rect(tick_bbox) if tick_bbox is not None else None
@@ -410,25 +419,32 @@ def extract_reference():
         qr_bbox = fitz.Rect(610, 776, 680, 846)
     if sig_rect is None:
         sig_rect = fitz.Rect(600, 760, 960, 860)
+    if tick_bbox is None:
+        tick_bbox = fitz.Rect(810, 820, 960, 855)
 
     min_top = None
     if this_fard_bottom is not None:
         min_top = this_fard_bottom + 0.5
     if sig_valid_rect is not None:
-        sv_top = sig_valid_rect.y0 - 0.3
+        sv_top = sig_valid_240 = sig_valid_rect.y0 - 0.3
         min_top = sv_top if min_top is None else max(min_top, sv_top)
 
     if min_top is not None:
         sig_rect.y0 = max(sig_rect.y0, min_top)
 
+    # Clamp left so we never cover QR/left footer due to stretched text box
+    th = max(20.0, tick_bbox.height)
+    left_limit = max(0.0, tick_bbox.x0 - th * 4.2)
+    sig_rect.x0 = max(sig_rect.x0, left_limit)
+
     sig_rect = fitz.Rect(
         max(0, sig_rect.x0 - 2),
         max(0, sig_rect.y0),
-        min(ref_w - 2, max(sig_rect.x1 + 2, ref_w - 20)),
+        min(ref_w - 2, max(sig_rect.x1 + 2, ref_w - 15)),
         min(ref_h - 1, sig_rect.y1 + 15)
     )
 
-    return qr_bytes, qr_bbox, ref_w, ref_h, upper_date, sig_rect, tick_bbox
+    return qr_bytes, qr_bbox, ref_w, ref_h, upper_date, sig_rect, tick_bbox, tick_bytes
 
 def find_existing_qr(page):
     ph = page.rect.height
@@ -469,77 +485,29 @@ def count_pages(data):
     finally:
         doc.close()
 
-# ================= STAMP DATE+TIME AFTER BAKE =================
-def stamp_datetime_on_ref_page(page, stamp_str, ref_w, ref_h):
-    x_start = None
-    y_base = None
-    fs = None
-
-    # 1. rawdict search for "Date:"
-    raw = page.get_text("rawdict")
-    for b in raw.get("blocks", []):
-        for l in b.get("lines", []):
-            chars = []
-            for s in l.get("spans", []):
-                sp_fs = s.get("size", 7.0)
-                for ch in s.get("chars", []):
-                    chars.append((ch["c"], fitz.Rect(ch["bbox"]), ch["origin"], sp_fs))
-            if not chars:
-                continue
-            line_str = "".join(c[0] for c in chars)
-            low = line_str.lower()
-            if "date" in low and chars[0][1].y0 > ref_h * 0.35:
-                idx = low.find("date")
-                j = idx + 4
-                while j < len(chars) and chars[j][0].isspace():
-                    j += 1
-                if j < len(chars) and chars[j][0] == ":":
-                    j += 1
-                last_c = chars[min(j - 1, len(chars) - 1)]
-                x_start = last_c[1].x1 + 2.0
-                y_base = last_c[2][1]
-                fs = max(5.0, min(10.0, float(last_c[3])))
-                break
-        if x_start is not None:
-            break
-
-    # 2. search_for fallback
-    if x_start is None:
-        rects = page.search_for("Date:")
-        if not rects:
-            rects = page.search_for("Date")
-        rects = [r for r in (rects or []) if r.y0 > ref_h * 0.35]
-        if rects:
-            dr = max(rects, key=lambda r: r.y0)
-            fs = max(5.0, min(10.0, dr.height * 0.85))
-            y_base = dr.y1 - fs * 0.18
-            x_start = dr.x1 + 2.0
-
-    # 3. Reason: line fallback (Date is above Reason)
-    if x_start is None:
-        rrects = page.search_for("Reason:")
-        if not rrects:
-            rrects = page.search_for("Reason")
-        rrects = [r for r in (rrects or []) if r.y0 > ref_h * 0.35]
-        if rrects:
-            rr = max(rrects, key=lambda r: r.y0)
-            fs = max(5.0, min(9.0, rr.height * 0.85))
-            line_h = rr.height * 1.15
-            y_base = rr.y0 - line_h + fs * 0.8
-            x_start = rr.x0 + fs * 2.4
-
-    if x_start is None:
-        return False
-
-    # Erase any old text after Date: (text-only redaction, keep Tick image)
-    erase_rect = fitz.Rect(
-        x_start - 0.5,
-        y_base - fs * 1.15,
-        min(ref_w - 2.0, x_start + 240.0),
-        y_base + fs * 0.45
-    )
+# ================= REDRAW SIGNATURE BLOCK (100% RELIABLE) =================
+def redraw_signature_block(page, stamp_str, sig_rect, tick_bbox, tick_bytes):
+    """
+    Delete old annotations + text-redact sig_rect,
+    then draw fresh Signature block + Live Date/Time + Tick image on top.
+    """
+    # 1. Delete annotations inside sig_rect (old Text Box)
     try:
-        page.add_redact_annot(erase_rect, fill=False)
+        for annot in list(page.annots() or []):
+            if annot.rect.intersects(sig_rect):
+                page.delete_annot(annot)
+    except Exception:
+        traceback.print_exc()
+
+    # 2. Text-only redaction over sig_rect
+    try:
+        red_rect = fitz.Rect(
+            sig_rect.x0 + 1.0,
+            sig_rect.y0 + 1.0,
+            sig_rect.x1 - 1.0,
+            sig_rect.y1 - 1.0
+        )
+        page.add_redact_annot(red_rect, fill=False)
         try:
             page.apply_redactions(
                 images=fitz.PDF_REDACT_IMAGE_NONE,
@@ -553,25 +521,63 @@ def stamp_datetime_on_ref_page(page, stamp_str, ref_w, ref_h):
     except Exception:
         traceback.print_exc()
 
-    # Write new date + live time
+    # 3. Draw clean text block
+    tx0, ty0, tx1, ty1 = tick_bbox.x0, tick_bbox.y0, tick_bbox.x1, tick_bbox.y1
+    th = max(30.0, ty1 - ty0)
+    tw = max(20.0, tx1 - tx0)
+    lh = th / 4.3
+    fs_small = max(5.5, min(8.5, lh * 0.68))
+    fs_big = max(10.5, min(16.0, lh * 1.75))
+
+    dig_str = "Digitally signed by DS Directorate of Land Records Punjab 1"
+    w_dig = fitz.get_text_length(dig_str, fontname="helv", fontsize=fs_small)
+    x_text = tx0 + tw * 0.15 - w_dig
+    x_text = max(sig_rect.x0 + 3.0, x_text)
+
+    y_dig = ty0 + lh * 0.90
+    y_date = y_dig + lh * 1.05
+    y_reas = y_date + lh * 1.05
+    y_loc = y_reas + lh * 1.05
+    y_sig = ty0 - lh * 0.45
+
     try:
         page.insert_text(
-            fitz.Point(x_start, y_base),
-            stamp_str,
-            fontsize=fs,
-            fontname="helv",
-            color=(0, 0, 0),
-            overlay=True
+            fitz.Point(x_text, y_sig), "Signature valid",
+            fontsize=fs_big, fontname="helv", color=(0, 0, 0), overlay=True
         )
-        return True
+        page.insert_text(
+            fitz.Point(x_text, y_dig), dig_str,
+            fontsize=fs_small, fontname="helv", color=(0, 0, 0), overlay=True
+        )
+        page.insert_text(
+            fitz.Point(x_text, y_date), f"Date: {stamp_str}",
+            fontsize=fs_small, fontname="helv", color=(0, 0, 0), overlay=True
+        )
+        page.insert_text(
+            fitz.Point(x_text, y_reas), "Reason: Digital Signed Fard",
+            fontsize=fs_small, fontname="helv", color=(0, 0, 0), overlay=True
+        )
+        page.insert_text(
+            fitz.Point(x_text, y_loc), "Location: Directorate of Land Records Punjab",
+            fontsize=fs_small, fontname="helv", color=(0, 0, 0), overlay=True
+        )
     except Exception:
         traceback.print_exc()
-        return False
+
+    # 4. Re-insert Tick image on top at exact original bbox
+    if tick_bytes:
+        try:
+            page.insert_image(
+                tick_bbox, stream=tick_bytes,
+                overlay=True, keep_proportion=True
+            )
+        except Exception:
+            traceback.print_exc()
 
 # ================= PROCESS PDF =================
 def process_pdf(data):
     (qr_bytes, qr_bbox_ref, ref_w, ref_h,
-     upper_date_ref, sig_rect, tick_bbox_ref) = extract_reference()
+     upper_date_ref, sig_rect, tick_bbox_ref, tick_bytes_ref) = extract_reference()
     doc = fitz.open(stream=data, filetype="pdf")
     try:
         if doc.needs_pass:
@@ -597,20 +603,13 @@ def process_pdf(data):
 
         remove_watermark(doc)
 
-        # Open Fard.pdf -> bake annotations into page content FIRST -> stamp date/time
+        # Prepare Fard.pdf: redraw signature block with new Date+Time + Tick
         ref_doc = fitz.open(str(FARD_PATH))
         try:
-            try:
-                ref_doc.bake()
-            except Exception:
-                pass
-            try:
-                ref_doc.reload_page(ref_doc[0])
-            except Exception:
-                pass
-
-            stamp_datetime_on_ref_page(ref_doc[0], stamp_str, ref_w, ref_h)
-
+            redraw_signature_block(
+                ref_doc[0], stamp_str, sig_rect,
+                tick_bbox_ref, tick_bytes_ref
+            )
             ref_buf = io.BytesIO()
             ref_doc.save(ref_buf, garbage=3, deflate=True)
         finally:
