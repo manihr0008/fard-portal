@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Fard PDF Portal - Final Backend (Fixed Receipt + Old Fard Signature/Date Logic)
+Fard PDF Portal - Final Backend
 - Extract transaction number (LRF26-xxxx) from uploaded PDF and name output Fard_<TX>.pdf
 - Full-width signature block copy (no right-side text cut)
 - Replace date inside Fard.pdf signature text box (annotation AP stream / content stream)
@@ -17,6 +17,7 @@ import re
 import json
 import uuid
 import time
+import base64
 import random
 import hashlib
 import traceback
@@ -329,7 +330,7 @@ def find_this_fard_bottom(page, ref_h, limit_y=None):
                         bottom = r.y1 if bottom is None else max(bottom, r.y1)
     return bottom
 
-# ================= QR/TICK/SIGNATURE EXTRACTION (OLD WORKING CODE) =================
+# ================= QR/TICK/SIGNATURE EXTRACTION =================
 def extract_reference():
     if not FARD_PATH.is_file():
         raise RuntimeError("Fard.pdf missing on server")
@@ -752,7 +753,7 @@ def generate_preview_b64(data):
     finally:
         doc.close()
 
-# ================= RECEIPT PDF CLEAN EDITOR (FIXED) =================
+# ================= RECEIPT PDF CLEAN EDITOR =================
 def _font_to_base14(font_name, flags=0):
     fn = (font_name or "").lower()
     is_bold = bool(flags & 16) or ("bold" in fn) or ("black" in fn)
@@ -803,9 +804,7 @@ def _extract_row_groups(page):
     return rows
 
 def _find_label_in_row(row_chars, label_text):
-    """Find exact char index where label_text appears, returns (start_idx, end_idx) or (-1, -1)."""
     rtxt = "".join(ch["c"] for ch in row_chars)
-    # Case-insensitive search on exact text
     idx = rtxt.find(label_text)
     if idx < 0:
         idx = rtxt.lower().find(label_text.lower())
@@ -826,19 +825,16 @@ def generate_receipt_pdf(tx_no, applicant_name, mobile, dt_str, fees="25.00"):
     try:
         page = doc[0]
 
-        # Remove overlapping FreeText/Widget values if any exist in template annotations,
-        # but NEVER touch page images (logo) or header layout.
         try:
             for annot in list(page.annots() or []):
                 rect = fitz.Rect(annot.rect)
-                if rect.y0 > 115:  # strictly below header/logo area
+                if rect.y0 > 115:
                     page.delete_annot(annot)
         except Exception:
             pass
 
         rows = _extract_row_groups(page)
 
-        # Label definitions on receipt table
         all_labels = [
             "Request ID:",
             "Bank Transaction ID:",
@@ -850,7 +846,6 @@ def generate_receipt_pdf(tx_no, applicant_name, mobile, dt_str, fees="25.00"):
             "Total Fees"
         ]
 
-        # Desired replacements: label -> (new_value, right_align)
         replacements = {
             "Request ID:": (req_id, False),
             "Bank Transaction ID:": (bank_txn, False),
@@ -881,7 +876,6 @@ def generate_receipt_pdf(tx_no, applicant_name, mobile, dt_str, fees="25.00"):
 
             row_chars = matched_row["chars"]
 
-            # Find where the NEXT label on the same row starts, so left column never eats right column's "Ba"
             next_label_start = len(row_chars)
             for other_label in all_labels:
                 if other_label == label:
@@ -890,25 +884,20 @@ def generate_receipt_pdf(tx_no, applicant_name, mobile, dt_str, fees="25.00"):
                 if os_idx >= l_end and os_idx < next_label_start:
                     next_label_start = os_idx
 
-            # Value chars are strictly between l_end and next_label_start
             region_chars = row_chars[l_end:next_label_start]
 
-            # Skip leading spaces
             while region_chars and region_chars[0]["c"].strip() == "":
                 region_chars.pop(0)
 
-            # Keep contiguous token for value (digits/text)
             val_chars = []
             for ch in region_chars:
                 if ch["c"].strip() == "" and val_chars:
-                    # allow spaces inside name/date like "Maninder Singh" / "12/28/2026 4:56:53 PM"
                     val_chars.append(ch)
                 elif ch["c"].strip() != "":
                     val_chars.append(ch)
                 elif not val_chars:
                     continue
 
-            # Trim trailing spaces
             while val_chars and val_chars[-1]["c"].strip() == "":
                 val_chars.pop()
 
@@ -925,7 +914,6 @@ def generate_receipt_pdf(tx_no, applicant_name, mobile, dt_str, fees="25.00"):
             fs = max(6.0, min(14.0, first_ch["size"]))
             fontname = _font_to_base14(first_ch["font"], first_ch["flags"])
 
-            # Strict redaction rect: only old value, never extending left into label
             pad_rect = fitz.Rect(
                 old_rect.x0 - 0.3,
                 old_rect.y0 - 0.3,
@@ -936,8 +924,6 @@ def generate_receipt_pdf(tx_no, applicant_name, mobile, dt_str, fees="25.00"):
 
             if right_align:
                 tw = fitz.get_text_length(str(new_val), fontname=fontname, fontsize=fs)
-                # Align right edge to original right edge (minus small margin),
-                # so wider values like 425.00 grow to the LEFT into empty space, NOT outside right border!
                 right_edge = min(old_rect.x1 - 1.0, page.rect.width - 36.0)
                 draw_x = right_edge - tw
             else:
@@ -945,7 +931,6 @@ def generate_receipt_pdf(tx_no, applicant_name, mobile, dt_str, fees="25.00"):
 
             insert_jobs.append((fitz.Point(draw_x, baseline_y), str(new_val), fs, fontname))
 
-        # Apply text-only redactions (keeps logo, header, grey/white row backgrounds & borders 100% intact)
         if redact_jobs:
             for rect in redact_jobs:
                 page.add_redact_annot(rect, fill=False)
@@ -958,7 +943,6 @@ def generate_receipt_pdf(tx_no, applicant_name, mobile, dt_str, fees="25.00"):
             except TypeError:
                 page.apply_redactions()
 
-        # Write new values cleanly at exact baseline, size and font
         for pt, text_val, fs, fontname in insert_jobs:
             page.insert_text(
                 pt,
@@ -1588,12 +1572,10 @@ def upload():
         wallet_after = round(wallet_before - total_cost, 2)
         update_wallet(rec["_row"], wallet_after)
 
-        # Live time for receipt date in MM/DD/YYYY H:MM:SS AM/PM
         now = datetime.now()
         dt_str = now.strftime("%m/%d/%Y %I:%M:%S %p")
         dt_str = re.sub(r"(\d{2}/\d{2}/\d{4}) 0(\d):", r"\1 \2:", dt_str)
 
-        # Receipt Total Fees: 1 page = 25.00 (10 pages = 250.00, 17 pages = 425.00)
         receipt_fees = f"{pages * RECEIPT_PRICE_PER_PAGE:.2f}"
 
         receipt_bytes = generate_receipt_pdf(
