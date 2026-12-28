@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """
 Fard PDF Portal - Final Backend
-- Stamp uploaded Fard's date (YYYY.MM.DD) + LIVE upload time (HH:MM:SS +05:30) inside Date: box
+- Stamp uploaded Fard's date (YYYY.MM.DD from PDF) + LIVE upload time (HH:MM:SS +05:30)
+- Handles both FreeText Text Box Annotation and baked page content in Fard.pdf
 - Extract transaction number (LRF26-xxxx) from uploaded PDF and name output Fard_<TX>.pdf
 - Bake Fard.pdf annotations + show_pdf_page copy (Tick + text box) without touching line above
 - Watermark removal
@@ -334,15 +335,7 @@ def extract_reference():
         raise RuntimeError("Fard.pdf missing on server")
     ref_doc = fitz.open(str(FARD_PATH))
     try:
-        try:
-            ref_doc.bake()
-        except Exception:
-            pass
-        try:
-            ref_doc.reload_page(ref_doc[0])
-        except Exception:
-            pass
-
+        # Don't bake yet here; just inspect original annotations + text
         page = ref_doc[0]
         ref_w, ref_h = page.rect.width, page.rect.height
         qr_bytes = None
@@ -386,6 +379,8 @@ def extract_reference():
         sig_rect = fitz.Rect(tick_bbox) if tick_bbox is not None else None
         sig_valid_rect = None
         kw = ("Signature valid", "Digitally signed", "Date:", "Reason:", "Location:", "Directorate of Land Records")
+
+        # Include normal text spans
         for b in page.get_text("dict")["blocks"]:
             for l in b.get("lines", []):
                 for s in l.get("spans", []):
@@ -395,6 +390,18 @@ def extract_reference():
                     if any(k.lower() in t.lower() for k in kw):
                         r = fitz.Rect(s["bbox"])
                         sig_rect = r if sig_rect is None else (sig_rect | r)
+
+        # Include Text Box Annotations (FreeText etc.)
+        try:
+            for annot in page.annots():
+                r = fitz.Rect(annot.rect)
+                content = annot.info.get("content", "") or ""
+                if r.y0 > ref_h * 0.35:
+                    near_tick = tick_bbox is not None and r.intersects(tick_bbox + (-150, -80, 150, 80))
+                    if near_tick or any(k.lower() in content.lower() for k in kw) or "date" in content.lower():
+                        sig_rect = r if sig_rect is None else (sig_rect | r)
+        except Exception:
+            pass
 
         this_fard_bottom = find_this_fard_bottom(page, ref_h)
         upper_date = extract_upper_date_from_text(page.get_text())
@@ -418,11 +425,12 @@ def extract_reference():
     if min_top is not None:
         sig_rect.y0 = max(sig_rect.y0, min_top)
 
+    # Expand right/bottom slightly so stretched text box is never clipped
     sig_rect = fitz.Rect(
         max(0, sig_rect.x0 - 2),
         max(0, sig_rect.y0),
-        min(ref_w, sig_rect.x1 + 2),
-        min(ref_h, sig_rect.y1 + 2)
+        min(ref_w - 2, max(sig_rect.x1 + 2, ref_w - 25)),
+        min(ref_h - 1, sig_rect.y1 + 15)
     )
 
     return qr_bytes, qr_bbox, ref_w, ref_h, upper_date, sig_rect
@@ -466,88 +474,160 @@ def count_pages(data):
     finally:
         doc.close()
 
-# ================= STAMP LIVE DATE+TIME ON FARD REF PAGE =================
-def stamp_datetime_on_ref_page(page, stamp_str, ref_w, ref_h):
+# ================= STAMP DATE+TIME (ANNOTATION + PAGE TEXT) =================
+def stamp_datetime_on_ref_page(page, stamp_str, ref_w, ref_h, sig_rect=None):
     """
-    Find 'Date:' span on baked Fard page; erase any old text after 'Date:'
-    (text-only redaction so Tick image is untouched), then write:
-    YYYY.MM.DD HH:MM:SS +05:30
+    1) Try FreeText / Text Box Annotations: update /Contents + /RC + update()
+    2) Try baked / normal page text: find 'Date:' -> text-only redaction + insert_text
+    3) Geometric fallback inside sig_rect
+    Returns True if stamped.
     """
-    date_span = None
-    for b in page.get_text("dict")["blocks"]:
-        for l in b.get("lines", []):
-            for s in l.get("spans", []):
-                t = s.get("text", "")
-                if "Date:" in t and s["bbox"][1] > ref_h * 0.45:
-                    date_span = s
-                    break
-            if date_span:
-                break
-        if date_span:
-            break
+    updated = False
 
-    if date_span is not None:
-        dr = fitz.Rect(date_span["bbox"])
-        fs = float(date_span.get("size", 7.0))
-        fs = max(4.5, min(10.0, fs))
+    # ---- 1. Annotations ----
+    try:
+        annots = list(page.annots() or [])
+    except Exception:
+        annots = []
+
+    for annot in annots:
         try:
-            y_base = float(date_span["origin"][1])
+            content = annot.info.get("content", "") or ""
+            low = content.lower()
+            if ("date:" in low or "date :" in low or
+                "signature valid" in low or "digitally signed" in low):
+                if re.search(r"(?i)date\s*:", content):
+                    new_content = re.sub(
+                        r"(?i)(date\s*:).*",
+                        lambda m: m.group(1) + " " + stamp_str,
+                        content
+                    )
+                else:
+                    new_content = content + "\nDate: " + stamp_str
+
+                annot.set_info(content=new_content)
+
+                # Update /RC if present
+                try:
+                    rc_type, rc_val = page.parent.xref_get_key(annot.xref, "RC")
+                    if rc_type != "null" and rc_val:
+                        nv = re.sub(r"\d{4}\.\d{1,2}\.\d{1,2}[^<]*", stamp_str, rc_val)
+                        page.parent.xref_set_key(annot.xref, "RC", nv)
+                except Exception:
+                    pass
+
+                try:
+                    annot.update()
+                    updated = True
+                except Exception:
+                    traceback.print_exc()
         except Exception:
-            y_base = dr.y1 - fs * 0.2
-        # Find end of "Date:" word inside span
-        txt = date_span.get("text", "")
-        idx = txt.find("Date:")
-        if idx >= 0:
-            prefix_w = fitz.get_text_length(txt[:idx + len("Date:")], fontname="helv", fontsize=fs)
-            x_start = dr.x0 + prefix_w + 2.0
-        else:
-            x_start = dr.x1 + 2.0
-    else:
-        # Fallback via search_for
-        rects = [r for r in page.search_for("Date:") if r.y0 > ref_h * 0.45]
-        if not rects:
-            return False
-        dr = max(rects, key=lambda r: r.y0)
-        fs = max(5.0, min(9.0, dr.height * 0.8))
-        y_base = dr.y1 - fs * 0.2
-        x_start = dr.x1 + 2.0
+            traceback.print_exc()
 
-    # Erase only the Date-line area to the right of 'Date:'
-    erase_rect = fitz.Rect(
-        x_start - 0.5,
-        dr.y0 - 0.5,
-        min(ref_w - 2.0, x_start + 220.0),
-        dr.y1 + 0.5
-    )
-    try:
-        page.add_redact_annot(erase_rect, fill=False)
+    # ---- 2. Page text / baked content ----
+    if not updated:
+        dr = None
+        fs = None
+        y_base = None
+        x_start = None
+
+        # search_for("Date:")
+        rects = []
         try:
-            page.apply_redactions(
-                images=fitz.PDF_REDACT_IMAGE_NONE,
-                graphics=fitz.PDF_REDACT_LINE_ART_NONE
-            )
-        except TypeError:
+            rects = page.search_for("Date:")
+        except Exception:
+            rects = []
+        if not rects:
             try:
-                page.apply_redactions(images=fitz.PDF_REDACT_IMAGE_NONE)
-            except TypeError:
-                page.apply_redactions()
-    except Exception:
-        traceback.print_exc()
+                rects = page.search_for("Date")
+            except Exception:
+                rects = []
+        if rects:
+            dr = max([r for r in rects if r.y0 > ref_h * 0.35] or rects, key=lambda r: r.y0)
+            fs = max(5.0, min(9.0, dr.height * 0.85))
+            y_base = dr.y1 - fs * 0.2
+            x_start = dr.x1 + 2.0
 
-    # Write new date + live time on top (so Tick image stays visible behind/around)
-    try:
-        page.insert_text(
-            fitz.Point(x_start + 0.5, y_base),
-            stamp_str,
-            fontsize=fs,
-            fontname="helv",
-            color=(0, 0, 0),
-            overlay=True
-        )
-        return True
-    except Exception:
-        traceback.print_exc()
-        return False
+        if dr is None:
+            # get_text("dict") span with Date
+            best = None
+            for b in page.get_text("dict")["blocks"]:
+                for l in b.get("lines", []):
+                    for s in l.get("spans", []):
+                        t = s.get("text", "")
+                        if "date" in t.lower() and s["bbox"][1] > ref_h * 0.35:
+                            best = s
+            if best is not None:
+                dr = fitz.Rect(best["bbox"])
+                fs = max(5.0, min(9.0, float(best.get("size", 7.0))))
+                try:
+                    y_base = float(best["origin"][1])
+                except Exception:
+                    y_base = dr.y1 - fs * 0.2
+                txt = best.get("text", "")
+                idx = txt.lower().find("date")
+                if idx >= 0:
+                    prefix_w = fitz.get_text_length(txt[:idx + 4], fontname="helv", fontsize=fs)
+                    x_start = dr.x0 + prefix_w + 2.0
+                else:
+                    x_start = dr.x1 + 2.0
+
+        if dr is not None and x_start is not None and fs is not None:
+            # Erase old text after 'Date:' (text-only, keep Tick image)
+            erase_rect = fitz.Rect(
+                max(dr.x1 + 1.0, x_start - 1.0) if dr.x1 < x_start else x_start - 0.5,
+                dr.y0 - 0.6,
+                min(ref_w - 2.0, x_start + 220.0),
+                dr.y1 + 0.6
+            )
+            try:
+                page.add_redact_annot(erase_rect, fill=False)
+                try:
+                    page.apply_redactions(
+                        images=fitz.PDF_REDACT_IMAGE_NONE,
+                        graphics=fitz.PDF_REDACT_LINE_ART_NONE
+                    )
+                except TypeError:
+                    try:
+                        page.apply_redactions(images=fitz.PDF_REDACT_IMAGE_NONE)
+                    except TypeError:
+                        page.apply_redactions()
+            except Exception:
+                traceback.print_exc()
+
+            try:
+                page.insert_text(
+                    fitz.Point(x_start + 0.5, y_base),
+                    stamp_str,
+                    fontsize=fs,
+                    fontname="helv",
+                    color=(0, 0, 0),
+                    overlay=True
+                )
+                updated = True
+            except Exception:
+                traceback.print_exc()
+
+    # ---- 3. Geometric fallback ----
+    if not updated and sig_rect is not None:
+        # Usually Date: is around 52-58% down inside signature block
+        x0 = sig_rect.x0 + sig_rect.width * 0.16
+        y0 = sig_rect.y0 + sig_rect.height * 0.50
+        fs = max(5.0, min(8.0, sig_rect.height * 0.085))
+        try:
+            page.insert_text(
+                fitz.Point(x0, y0 + fs),
+                stamp_str,
+                fontsize=fs,
+                fontname="helv",
+                color=(0, 0, 0),
+                overlay=True
+            )
+            updated = True
+        except Exception:
+            traceback.print_exc()
+
+    return updated
 
 # ================= PROCESS PDF =================
 def process_pdf(data):
@@ -565,7 +645,7 @@ def process_pdf(data):
         date_tuple = extract_upper_date_from_text(all_text) or upper_date_ref
         tx_no = extract_tx_no_from_text(all_text)
 
-        # Live IST time at upload/processing moment
+        # Live IST time at upload moment
         now_ist = datetime.now(IST_TZ)
         live_time = now_ist.strftime("%H:%M:%S")
 
@@ -579,7 +659,7 @@ def process_pdf(data):
 
         remove_watermark(doc)
 
-        # Prepare Fard.pdf in memory: bake annotations + stamp live date/time
+        # Prepare Fard.pdf in memory: bake + stamp live date/time
         ref_doc = fitz.open(str(FARD_PATH))
         try:
             try:
@@ -591,7 +671,7 @@ def process_pdf(data):
             except Exception:
                 pass
 
-            stamp_datetime_on_ref_page(ref_doc[0], stamp_str, ref_w, ref_h)
+            stamp_datetime_on_ref_page(ref_doc[0], stamp_str, ref_w, ref_h, sig_rect)
 
             ref_buf = io.BytesIO()
             ref_doc.save(ref_buf, garbage=3, deflate=True)
