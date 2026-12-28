@@ -4,7 +4,6 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>ਈਜ਼ੀ ਸੇਵਾ / Easy Service</title>
-<script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js"></script>
 <style>
   :root{
     --navy:#0b3d91; --navy-dark:#082c6b; --blue:#1558b0; --blue-light:#2b8cf0;
@@ -145,7 +144,7 @@
   .pay-amount-big{font-size:26px;font-weight:800;color:#0b3d91;margin:6px 0}
   .qr-timer{font-weight:700;color:#c62828;font-size:14px;margin-bottom:8px}
   .qr-canvas-wrap{display:flex;justify-content:center;margin:10px 0}
-  .qr-canvas-wrap canvas{max-width:230px;border:6px solid #fff;
+  .qr-canvas-wrap img{max-width:230px;border:6px solid #fff;
     border-radius:10px;box-shadow:0 2px 12px rgba(0,0,0,.15)}
 
   .req-banner{
@@ -292,13 +291,11 @@
             <div class="new-tag">***** NEW *****</div>
             <h2>ਦਸਤਾਵੇਜ਼ ਅੱਪਲੋਡ ਕਰੋ / Upload Document</h2>
             <div class="sub">ਆਪਣੀ PDF ਫਾਈਲ ਚੁਣੋ ਅਤੇ ਹੇਠਾਂ ਦਿੱਤੇ ਬਟਨ ਨਾਲ ਭੇਜੋ।</div>
-            <!-- FIX #1: novalidate on form, no `required` on input -->
             <form id="uploadForm" enctype="multipart/form-data" novalidate>
               <div class="dropzone" id="dropzone">
                 <span class="up-ico">📄</span>
                 <div class="t1">ਫਾਈਲ ਇੱਥੇ ਡ੍ਰੈਗ ਕਰੋ ਜਾਂ ਚੁਣੋ</div>
                 <div class="t2">ਸਿਰਫ਼ .pdf ਫਾਈਲਾਂ ਸਵੀਕਾਰ ਕੀਤੀਆਂ ਜਾਂਦੀਆਂ ਹਨ</div>
-                <!-- FIX #2: style=display:none instead of hidden + no required -->
                 <input type="file" name="pdf_file" id="pdf_file" accept=".pdf,application/pdf" style="display:none" />
                 <button type="button" class="btn btn-outline" onclick="document.getElementById('pdf_file').click()">📂 ਫਾਈਲ ਚੁਣੋ</button>
                 <div class="file-pill" id="filePill"></div>
@@ -476,7 +473,8 @@
       <div class="qr-timer" id="wmTimer">05:00 ਬਾਕੀ</div>
 
       <div class="qr-canvas-wrap" id="wmQrWrap">
-        <canvas id="wmQrCanvas"></canvas>
+        <!-- Dynamic QR image, fallback to /static/qr.png -->
+        <img id="wmQrImg" alt="Payment QR" />
       </div>
 
       <div style="font-size:12px;color:#555;margin-bottom:8px;">
@@ -764,12 +762,10 @@ async function doAuth(){
   }
 }
 
-/* ==== PIN-SETUP GUARD ==== */
 let pinSetupJustSaved = false;
 
 async function refreshMe(){
   try {
-    // FIX #5: cache: 'no-store' so /api/me never returns stale has_pin
     const r = await fetch('/api/me', { credentials: 'include', cache: 'no-store' });
     const j = await r.json();
     if (j.ok) {
@@ -779,7 +775,6 @@ async function refreshMe(){
         j.user.name + '<br><span style="font-size:9px;opacity:.75;">' + j.user.user_id + '</span>';
       document.getElementById('walletBox').textContent = '₹' + j.user.wallet;
       document.getElementById('wmCurrentWallet').textContent = '₹' + j.user.wallet;
-      console.log('[refreshMe] has_pin =', j.user.has_pin, ' guard =', pinSetupJustSaved);
       if (!j.user.has_pin && !pinSetupJustSaved) {
         setTimeout(openPinSetup, 800);
       }
@@ -866,18 +861,16 @@ async function startRecharge(amount){
       return;
     }
 
-    // FIX #3: QR safety check + try/catch
-    const canvas = document.getElementById('wmQrCanvas');
-    if (typeof QRCode === 'undefined') {
-      document.getElementById('wmError').textContent = 'QR library not loaded — check internet';
-      return;
-    }
-    try {
-      await QRCode.toCanvas(canvas, upiUri, { width: 240, margin: 1 });
-    } catch (qrErr) {
-      document.getElementById('wmError').textContent = 'QR failed: ' + qrErr.message;
-      console.error('QR error:', qrErr);
-      return;
+    const img = document.getElementById('wmQrImg');
+    // 1) Prefer dynamic QR from backend (exact amount + order id)
+    if (j.qr_b64) {
+      img.src = 'data:image/png;base64,' + j.qr_b64;
+    } else if (j.qr_fallback_url) {
+      // 2) Fallback to uploaded /static/qr.png
+      img.src = j.qr_fallback_url;
+    } else {
+      // 3) Last resort: public QR API
+      img.src = 'https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=' + encodeURIComponent(upiUri);
     }
 
     let left = parseInt(j.expires_in || 300, 10);
@@ -1055,7 +1048,6 @@ async function fpResetPw(){
 
 const pinModal = document.getElementById('pinModal');
 function openPinSetup(){
-  // FIX #6: prevent double-open — if already visible, do nothing
   if (pinModal.style.display === 'flex') return;
   pinModal.style.display = 'flex';
   document.getElementById('pinMsg').textContent = '';
@@ -1066,7 +1058,6 @@ function openPinSetup(){
 }
 function closePinSetup(){ pinModal.style.display = 'none'; }
 
-/* ==== FIXED savePin(): guard + explicit refresh ==== */
 async function savePin(){
   const p1 = getOtpValue(PIN1_IDS);
   const p2 = getOtpValue(PIN2_IDS);
@@ -1084,8 +1075,6 @@ async function savePin(){
     msg.className = 'ok';
     msg.textContent = '✅ PIN ਸੈੱਟ ਹੋ ਗਿਆ!';
     pinSetupJustSaved = true;
-    console.log('[PIN saved response]', j);
-    // FIX #4: longer 5s guard + await refreshMe
     setTimeout(async () => {
       closePinSetup();
       await refreshMe();
