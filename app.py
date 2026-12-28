@@ -2,8 +2,7 @@
 """
 Fard PDF Portal - Final Backend
 - Extract transaction number (LRF26-xxxx) from uploaded PDF and name output Fard_<TX>.pdf
-- Bake Fard.pdf (incl. annotations) before extracting signature block geometry
-- Generous clip padding so no text/descenders get cut; never touch line above
+- Full-width signature block copy (no right-side text cut)
 - Replace date inside Fard.pdf signature text box (annotation AP stream / content stream)
 - Watermark removal
 - QR on every page
@@ -314,7 +313,6 @@ def extract_tx_no_from_text(txt):
     return None
 
 def find_this_fard_bottom(page, ref_h, limit_y=None):
-    """Find bottom y of 'This fard... / halka patwari' line (above signature block)."""
     bottom = None
     for b in page.get_text("dict")["blocks"]:
         for l in b.get("lines", []):
@@ -337,16 +335,6 @@ def extract_reference():
         raise RuntimeError("Fard.pdf missing on server")
     ref_doc = fitz.open(str(FARD_PATH))
     try:
-        # BAKE annotations so FreeText text box spans become real page text!
-        try:
-            ref_doc.bake()
-        except Exception:
-            pass
-        try:
-            ref_doc.reload_page(ref_doc[0])
-        except Exception:
-            pass
-
         page = ref_doc[0]
         ref_w, ref_h = page.rect.width, page.rect.height
         qr_bytes = None
@@ -390,6 +378,8 @@ def extract_reference():
         sig_rect = fitz.Rect(tick_bbox) if tick_bbox is not None else None
         sig_valid_rect = None
         kw = ("Signature valid", "Digitally signed", "Date:", "Reason:", "Location:", "Directorate of Land Records", "Punjab")
+
+        # Read normal text spans BEFORE baking
         for b in page.get_text("dict")["blocks"]:
             for l in b.get("lines", []):
                 for s in l.get("spans", []):
@@ -404,7 +394,7 @@ def extract_reference():
                         if r.y0 > ref_h * 0.4:
                             sig_rect = r if sig_rect is None else (sig_rect | r)
 
-        # Annotations fallback (if bake failed)
+        # Read Annotations BEFORE baking
         fallback_date_rect = None
         fallback_baseline_y = None
         fallback_fs = None
@@ -445,6 +435,7 @@ def extract_reference():
         except Exception:
             pass
 
+        # Fallback rawdict date rect
         if fallback_date_rect is None:
             raw = page.get_text("rawdict")
             for b in raw.get("blocks", []):
@@ -473,7 +464,6 @@ def extract_reference():
 
         upper_date = extract_upper_date_from_text(page.get_text())
 
-        # Bottom of 'This fard... / halka patwari' line strictly above signature block
         limit_y = (sig_valid_rect.y0 if sig_valid_rect is not None else (sig_rect.y0 if sig_rect else None))
         this_fard_bottom = find_this_fard_bottom(page, ref_h, limit_y=limit_y)
     finally:
@@ -486,19 +476,23 @@ def extract_reference():
     if sig_rect is None:
         sig_rect = fitz.Rect(600, 760, 960, 860)
 
-    # Generous padding to avoid clipping text edges/descenders
-    x0 = max(0.0, sig_rect.x0 - 15.0)
-    x1 = min(ref_w, sig_rect.x1 + 25.0)
-    y1 = min(ref_h, sig_rect.y1 + 15.0)
+    # FULL RIGHT WIDTH so nothing gets cut on the right
+    x0 = max(0.0, sig_rect.x0 - 20.0)
+    x1 = ref_w - 1.0
+    y1 = min(ref_h, sig_rect.y1 + 20.0)
 
-    # Top: 8pt above 'Signature valid', but NEVER cross the line above
-    desired_y0 = sig_rect.y0 - 8.0
+    desired_y0 = sig_rect.y0 - 10.0
     if sig_valid_rect is not None:
-        desired_y0 = min(desired_y0, sig_valid_rect.y0 - 8.0)
+        desired_y0 = min(desired_y0, sig_valid_rect.y0 - 10.0)
     min_y0 = (this_fard_bottom + 2.5) if this_fard_bottom is not None else 0.0
     y0 = max(0.0, desired_y0, min_y0)
     if y0 >= y1 - 2.0:
         y0 = max(0.0, sig_rect.y0 - 2.0)
+
+    # Ensure we don't overlap QR horizontally in same vertical band
+    if qr_bbox is not None and (y0 < qr_bbox.y1 and y1 > qr_bbox.y0):
+        if x0 < qr_bbox.x1 + 5.0:
+            x0 = qr_bbox.x1 + 5.0
 
     sig_rect = fitz.Rect(x0, y0, x1, y1)
 
@@ -728,16 +722,12 @@ def process_pdf(data):
                     ) & page.rect
 
                     if target_sig.width > 1 and target_sig.height > 1:
-                        # White erase old signature block
                         page.draw_rect(target_sig, color=None, fill=(1, 1, 1), overlay=True)
-
-                        # Paste fresh signature block from baked Fard.pdf
                         page.show_pdf_page(
                             target_sig, ref_doc2, 0,
                             clip=sig_rect,
                             overlay=True
                         )
-
                         if (not replaced_in_ref) and date_tuple:
                             write_date_fallback_on_output(
                                 page, target_sig, sig_rect,
