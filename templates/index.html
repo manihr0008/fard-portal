@@ -1,1336 +1,1090 @@
-# -*- coding: utf-8 -*-
-"""
-Fard PDF Portal - Final Backend (Exact Sheet Columns Fixed)
-- Sheet columns: A:user_id, B:name, C:father_name, D:mobile, E:gmail, F:address,
-  G:password_hash, H:wallet, I:created_at, J:reset_code, K:reset_expiry,
-  L:verify_code, M:verify_expiry, N:is_verified, O:payment_pin
-- Receipt.pdf template based receipt generation
-"""
-
-import io
-import os
-import re
-import json
-import uuid
-import time
-import base64
-import random
-import hashlib
-import traceback
-import threading
-import requests
-from pathlib import Path
-from datetime import datetime, timedelta
-
-import gspread
-from google.oauth2.service_account import Credentials
-from flask import Flask, render_template, request, jsonify, session
-
-try:
-    import pymupdf as fitz
-except ImportError:
-    import fitz
-
-# ================= CONFIG =================
-BASE_DIR = Path(__file__).resolve().parent
-FARD_PATH = BASE_DIR / "Fard.pdf"
-RECEIPT_TEMPLATE_PATH = BASE_DIR / "Receipt.pdf"
-
-QR_XREF = 50
-TICK_XREF = 45
-WM_RAW = b"(Not For Legal Purpose)Tj"
-WM_EMPTY = b"()Tj"
-ERASE_PAD = 1.5
-
-PRICE_PER_PAGE = 10
-RECEIPT_FEES = "25.00"
-MAX_UPLOAD = 60 * 1024 * 1024
-
-SHEET_ID = os.environ.get("SHEET_ID", "")
-CRED_JSON = os.environ.get("GOOGLE_CREDENTIALS", "")
-APPS_SCRIPT_URL = os.environ.get("APPS_SCRIPT_URL", "")
-TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
-TELEGRAM_ADMIN_CHAT_ID = os.environ.get("TELEGRAM_ADMIN_CHAT_ID", "")
-ADMIN_PIN = os.environ.get("ADMIN_PIN", "")
-SCOPES = ["https://www.googleapis.com/auth/spreadsheets"]
-
-app = Flask(__name__)
-app.secret_key = os.environ.get("SECRET_KEY", "change-me-in-production")
-app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD
-app.config["SESSION_COOKIE_SECURE"] = os.environ.get("COOKIE_SECURE", "0") == "1"
-app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
-app.config["SESSION_COOKIE_HTTPONLY"] = True
-app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=30)
-
-# ================= RENDER KEEP-ALIVE =================
-_keep_alive_started = False
-
-def _keep_alive_loop():
-    url = os.environ.get("RENDER_EXTERNAL_URL", "").strip()
-    if not url:
-        return
-    ping_url = url.rstrip("/") + "/healthz"
-    time.sleep(20)
-    while True:
-        try:
-            requests.get(ping_url, timeout=30)
-        except Exception:
-            pass
-        time.sleep(600)
-
-def start_keep_alive():
-    global _keep_alive_started
-    if _keep_alive_started:
-        return
-    if os.environ.get("RENDER_EXTERNAL_URL"):
-        _keep_alive_started = True
-        t = threading.Thread(target=_keep_alive_loop, daemon=True)
-        t.start()
-
-start_keep_alive()
-
-# ================= SHEET HELPERS =================
-_sheet_cache = {"data": None, "ts": 0}
-CACHE_TTL = 10
-
-def _auth_creds():
-    if CRED_JSON:
-        return Credentials.from_service_account_info(json.loads(CRED_JSON), scopes=SCOPES)
-    return Credentials.from_service_account_file(str(BASE_DIR / "credentials.json"), scopes=SCOPES)
-
-_client_obj = None
-def _client():
-    global _client_obj
-    if _client_obj is None:
-        _client_obj = gspread.authorize(_auth_creds())
-    return _client_obj
-
-def get_gsheet():
-    return _client().open_by_key(SHEET_ID).sheet1
-
-def get_transactions_sheet():
-    return _client().open_by_key(SHEET_ID).worksheet("Transactions")
-
-def get_all_users(force=False):
-    now = time.time()
-    if not force and _sheet_cache["data"] is not None and (now - _sheet_cache["ts"]) < CACHE_TTL:
-        return _sheet_cache["data"]
-    data = get_gsheet().get_all_records()
-    _sheet_cache["data"] = data
-    _sheet_cache["ts"] = now
-    return data
-
-def invalidate_cache():
-    _sheet_cache["data"] = None
-    _sheet_cache["ts"] = 0
-
-def hash_password(pw):
-    return hashlib.sha256(str(pw).encode("utf-8")).hexdigest()
-
-# EXACT COLUMN INDEXES (1-based) as per user's sheet screenshot
-COL_USER_ID = 1
-COL_NAME = 2
-COL_FATHER = 3
-COL_MOBILE = 4
-COL_GMAIL = 5
-COL_ADDRESS = 6
-COL_PASSWORD_HASH = 7
-COL_WALLET = 8
-COL_CREATED_AT = 9
-COL_RESET_CODE = 10
-COL_RESET_EXPIRY = 11
-COL_VERIFY_CODE = 12
-COL_VERIFY_EXPIRY = 13
-COL_IS_VERIFIED = 14
-COL_PAYMENT_PIN = 15
-
-def find_user_by_mobile(mobile):
-    for i, rec in enumerate(get_all_users(), start=2):
-        if str(rec.get("mobile", "")).strip() == str(mobile).strip():
-            rec["_row"] = i
-            return rec
-    return None
-
-def find_user_by_id(uid):
-    for i, rec in enumerate(get_all_users(), start=2):
-        if str(rec.get("user_id", "")).strip() == str(uid).strip():
-            rec["_row"] = i
-            return rec
-    return None
-
-def find_user_by_email(email):
-    for i, rec in enumerate(get_all_users(), start=2):
-        if str(rec.get("gmail", "")).strip().lower() == str(email).strip().lower():
-            rec["_row"] = i
-            return rec
-    return None
-
-def update_wallet(row, bal):
-    get_gsheet().update_cell(row, COL_WALLET, bal)
-    invalidate_cache()
-
-def generate_user_id():
-    users = get_all_users(force=True)
-    max_num = 0
-    for rec in users:
-        uid = str(rec.get("user_id", ""))
-        m = re.match(r"PLRS(\d+)", uid)
-        if m:
-            num = int(m.group(1))
-            if num > max_num:
-                max_num = num
-    return f"PLRS{max_num + 1:05d}"
-
-def create_user(d):
-    uid = generate_user_id()
-    otp = str(random.randint(100000, 999999))
-    otp_hash = hashlib.sha256(otp.encode()).hexdigest()
-    expiry = (datetime.now() + timedelta(minutes=10)).strftime("%Y-%m-%d %H:%M:%S")
-
-    row = [
-        uid,                                # A user_id
-        d["name"],                          # B name
-        d["father_name"],                   # C father_name
-        d["mobile"],                        # D mobile
-        d["gmail"],                         # E gmail
-        d["address"],                       # F address
-        hash_password(d["password"]),       # G password_hash
-        0,                                  # H wallet
-        datetime.now().strftime("%Y-%m-%d %H:%M:%S"),  # I created_at
-        "",                                 # J reset_code
-        "",                                 # K reset_expiry
-        otp_hash,                           # L verify_code
-        expiry,                             # M verify_expiry
-        0,                                  # N is_verified
-        ""                                  # O payment_pin
-    ]
-    get_gsheet().append_row(row)
-    invalidate_cache()
-    return uid, otp
-
-def mark_verified(row):
-    sh = get_gsheet()
-    sh.update_cell(row, COL_IS_VERIFIED, 1)
-    sh.update_cell(row, COL_VERIFY_CODE, "")
-    sh.update_cell(row, COL_VERIFY_EXPIRY, "")
-    invalidate_cache()
-
-def log_transaction(user, filename, pages, price_per_page, total_cost,
-                    wallet_before, wallet_after, status="success", pin=None):
-    try:
-        tx_sheet = get_transactions_sheet()
-        tx_id = str(uuid.uuid4())[:10]
-        tx_sheet.append_row([
-            tx_id, user.get("user_id", ""), user.get("name", ""),
-            user.get("mobile", ""), user.get("gmail", ""),
-            datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            filename, pages, price_per_page, total_cost,
-            wallet_before, wallet_after, status, pin or ""
-        ])
-        return tx_id
-    except Exception:
-        traceback.print_exc()
-        return None
-
-# ================= VALIDATION =================
-def validate_mobile(m):
-    return bool(re.fullmatch(r"[6-9]\d{9}", str(m).strip()))
-
-def validate_gmail(e):
-    e = str(e).strip().lower()
-    return bool(re.fullmatch(r"[a-z0-9._%+-]+@gmail\.com", e))
-
-def validate_password(pw):
-    pw = str(pw)
-    if len(pw) < 8:
-        return False, "ਪਾਸਵਰਡ ਘੱਟੋ-ਘੱਟ 8 ਅੱਖਰਾਂ ਦਾ ਹੋਵੇ"
-    if not re.search(r"[A-Za-z]", pw):
-        return False, "ਪਾਸਵਰਡ ਵਿੱਚ ਅੱਖਰ ਹੋਣੇ ਚਾਹੀਦੇ ਹਨ"
-    if not re.search(r"\d", pw):
-        return False, "ਪਾਸਵਰਡ ਵਿੱਚ ਨੰਬਰ ਹੋਣਾ ਚਾਹੀਦਾ ਹੈ"
-    return True, ""
-
-# ================= OTP VIA APPS SCRIPT =================
-def send_otp_email(to_email, otp_code, purpose="verify"):
-    if not APPS_SCRIPT_URL:
-        raise RuntimeError("APPS_SCRIPT_URL not configured")
-    r = requests.post(
-        APPS_SCRIPT_URL,
-        json={"to": to_email, "otp": otp_code, "purpose": purpose},
-        timeout=20
-    )
-    if r.status_code >= 400:
-        raise RuntimeError(f"Apps Script error {r.status_code}: {r.text[:200]}")
-
-# ================= FARD PROCESSING =================
-def is_unverified_fard(doc):
-    for pno in range(doc.page_count):
-        page = doc[pno]
-        for info in page.get_image_info(xrefs=True):
-            r = fitz.Rect(info["bbox"])
-            if r.width <= 10 or r.height <= 10:
-                continue
-            if 30 <= r.width <= 150 and 30 <= r.height <= 150:
-                aspect = r.width / max(r.height, 1e-6)
-                if 0.8 <= aspect <= 1.25:
-                    return False
-    full_text = ""
-    for pno in range(doc.page_count):
-        full_text += doc[pno].get_text()
-    low = full_text.lower()
-    if "ਗੈਰ ਪ੍ਰਮਾਣਿਤ" in low or "ਗੈਰ-ਪ੍ਰਮਾਣਿਤ" in low or "ਪ੍ਰਮਾਣਿਤ ਨਹੀਂ" in low:
-        return True
-    if "qr" not in low and "scan" not in low:
-        return True
-    return False
-
-def remove_watermark(doc):
-    for pno in range(doc.page_count):
-        page = doc[pno]
-        for xref in page.get_contents():
-            try:
-                data = doc.xref_stream(xref)
-            except Exception:
-                continue
-            if not data:
-                continue
-            if WM_RAW in data:
-                doc.update_stream(xref, data.replace(WM_RAW, WM_EMPTY))
-            else:
-                pattern = re.compile(rb"\(\s*Not\s+For\s+Legal\s+Purpose\s*\)\s*Tj")
-                new_data, n = pattern.subn(b"()Tj", data)
-                if n:
-                    doc.update_stream(xref, new_data)
-        try:
-            doc.reload_page(page)
-        except Exception:
-            pass
-
-def extract_upper_date_from_text(txt):
-    m = re.search(r"upto date\s*(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})", txt, re.IGNORECASE)
-    if not m:
-        m = re.search(r"ਮਿਤੀ\s*(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})", txt)
-    if m:
-        return (int(m.group(1)), int(m.group(2)), int(m.group(3)))
-    return None
-
-def extract_tx_no_from_text(txt):
-    if not txt:
-        return None
-    norm = re.sub(r"\s*[-–—]\s*", "-", txt)
-    m = re.search(r"\b(LRF\d{2}-\d{4,})\b", norm, re.IGNORECASE)
-    if m:
-        return m.group(1).upper()
-    m = re.search(
-        r"(?:ਟ੍ਰਾਂਜੈਕਸ਼ਨ\s*ਨੰ\.?|ਟ੍ਰਾਂਸੈਕਸ਼ਨ\s*ਨੰ\.?|Transaction\s*(?:No|Number|ID)?\.?)\s*[:：\-]?\s*([A-Za-z0-9]+-[A-Za-z0-9]+)",
-        norm, re.IGNORECASE
-    )
-    if m:
-        return m.group(1).upper()
-    m = re.search(r"\b([A-Z]{2,5}\d{0,2}-\d{5,})\b", norm)
-    if m:
-        return m.group(1).upper()
-    return None
-
-def find_this_fard_bottom(page, ref_h, limit_y=None):
-    bottom = None
-    for b in page.get_text("dict")["blocks"]:
-        for l in b.get("lines", []):
-            for s in l.get("spans", []):
-                t = s.get("text", "")
-                low = t.lower()
-                if ("halka patwari" in low or "upto date" in low or
-                    "record updated" in low or "is as per record" in low or
-                    "ਮਾਲ ਰਿਕਾਰਡ" in t):
-                    r = fitz.Rect(s["bbox"])
-                    if r.y0 > ref_h * 0.3:
-                        if limit_y is not None and r.y0 > limit_y:
-                            continue
-                        bottom = r.y1 if bottom is None else max(bottom, r.y1)
-    return bottom
-
-def extract_reference():
-    if not FARD_PATH.is_file():
-        raise RuntimeError("Fard.pdf missing on server")
-    ref_doc = fitz.open(str(FARD_PATH))
-    try:
-        try:
-            ref_doc.bake()
-        except Exception:
-            pass
-        try:
-            ref_doc.reload_page(ref_doc[0])
-        except Exception:
-            pass
-
-        page = ref_doc[0]
-        ref_w, ref_h = page.rect.width, page.rect.height
-        qr_bytes = None
-        qr_bbox = None
-        tick_bbox = None
-
-        for info in page.get_image_info(xrefs=True):
-            xr = info.get("xref", 0)
-            if xr == QR_XREF and qr_bytes is None:
-                try:
-                    qr_bytes = ref_doc.extract_image(xr)["image"]
-                    qr_bbox = fitz.Rect(info["bbox"])
-                except Exception:
-                    pass
-
-        if qr_bytes is None:
-            for info in page.get_image_info(xrefs=True):
-                xr = info.get("xref", 0)
-                w_px = info.get("width", 0)
-                h_px = info.get("height", 0)
-                if abs(w_px - 784) < 150 and abs(h_px - 784) < 150:
-                    try:
-                        qr_bytes = ref_doc.extract_image(xr)["image"]
-                        qr_bbox = fitz.Rect(info["bbox"])
-                        break
-                    except Exception:
-                        pass
-
-        for info in page.get_image_info(xrefs=True):
-            xr = info.get("xref", 0)
-            if xr == TICK_XREF:
-                tick_bbox = fitz.Rect(info["bbox"])
-                break
-        if tick_bbox is None:
-            for info in page.get_image_info(xrefs=True):
-                r = fitz.Rect(info["bbox"])
-                if r.width > 80 and r.width > r.height * 1.3:
-                    tick_bbox = r
-                    break
-
-        sig_rect = fitz.Rect(tick_bbox) if tick_bbox is not None else None
-        sig_valid_rect = None
-        kw = ("Signature valid", "Digitally signed", "Date:", "Reason:", "Location:",
-              "Directorate of Land Records", "Punjab")
-
-        for b in page.get_text("dict")["blocks"]:
-            for l in b.get("lines", []):
-                for s in l.get("spans", []):
-                    t = s.get("text", "")
-                    if not t.strip():
-                        continue
-                    r = fitz.Rect(s["bbox"])
-                    if "Signature valid" in t:
-                        sig_valid_rect = r if sig_valid_rect is None else (sig_valid_rect | r)
-                    near_tick = tick_bbox is not None and r.intersects(tick_bbox + (-150, -80, 150, 80))
-                    if any(k.lower() in t.lower() for k in kw) or near_tick:
-                        if r.y0 > ref_h * 0.4:
-                            if sig_valid_rect is not None and r.y0 < sig_valid_rect.y0 - 10:
-                                continue
-                            sig_rect = r if sig_rect is None else (sig_rect | r)
-
-        date_rect = None
-        date_baseline = None
-        date_fs = None
-        raw = page.get_text("rawdict")
-        for b in raw.get("blocks", []):
-            for l in b.get("lines", []):
-                chars = []
-                for s in l.get("spans", []):
-                    fs0 = s.get("size", 7)
-                    for ch in s.get("chars", []):
-                        chars.append((ch["c"], fitz.Rect(ch["bbox"]), ch["origin"], fs0))
-                if not chars:
-                    continue
-                ls = "".join(c[0] for c in chars)
-                m = re.search(r"\d{4}\.\d{1,2}\.\d{1,2}", ls)
-                if m and chars[m.start()][1].y0 > ref_h * 0.45:
-                    matched = chars[m.start():m.end()]
-                    rect = fitz.Rect(matched[0][1])
-                    for c in matched[1:]:
-                        rect |= c[1]
-                    date_rect = rect
-                    date_baseline = matched[0][2][1]
-                    date_fs = max(4.0, matched[0][3])
-                    sig_rect = rect if sig_rect is None else (sig_rect | rect)
-                    break
-            if date_rect:
-                break
-
-        if date_rect is None:
-            try:
-                for annot in page.annots():
-                    content = annot.info.get("content", "") or ""
-                    r = fitz.Rect(annot.rect)
-                    if r.y0 > ref_h * 0.45:
-                        near_tick = tick_bbox is not None and r.intersects(tick_bbox + (-150, -80, 150, 80))
-                        if near_tick or any(k.lower() in content.lower() for k in kw):
-                            sig_rect = r if sig_rect is None else (sig_rect | r)
-                            if content:
-                                lines = content.splitlines()
-                                N = max(len(lines), 1)
-                                has_sv = any("Signature valid" in ln for ln in lines)
-                                first_h = r.height * 0.28 if (has_sv and N > 1) else r.height / N
-                                rest_h = (r.height - first_h) / max(N - 1, 1)
-                                for i, ln in enumerate(lines):
-                                    mm = re.search(r"\d{4}\.\d{1,2}\.\d{1,2}", ln)
-                                    if not mm:
-                                        continue
-                                    if i == 0:
-                                        ly0 = r.y0
-                                        lh = first_h
-                                    else:
-                                        ly0 = r.y0 + first_h + (i - 1) * rest_h
-                                        lh = rest_h
-                                    ly1 = ly0 + lh
-                                    fs = max(4.0, lh * 0.65)
-                                    prefix = ln[:mm.start()]
-                                    pw = fitz.get_text_length(prefix, fontname="helv", fontsize=fs)
-                                    dw = fitz.get_text_length(mm.group(0), fontname="helv", fontsize=fs)
-                                    x0 = r.x0 + 2 + pw
-                                    date_rect = fitz.Rect(x0, ly0 + lh * 0.12, x0 + dw, ly1 - lh * 0.12)
-                                    date_baseline = ly1 - lh * 0.22
-                                    date_fs = fs
-                                    break
-            except Exception:
-                pass
-
-        upper_date = extract_upper_date_from_text(page.get_text())
-        limit_y = sig_valid_rect.y0 if sig_valid_rect is not None else (sig_rect.y0 if sig_rect else None)
-        this_fard_bottom = find_this_fard_bottom(page, ref_h, limit_y=limit_y)
-    finally:
-        ref_doc.close()
-
-    if not qr_bytes:
-        raise RuntimeError("QR image not found")
-    if qr_bbox is None:
-        qr_bbox = fitz.Rect(610, 776, 680, 846)
-    if sig_rect is None:
-        sig_rect = fitz.Rect(600, 760, 960, 860)
-
-    x0 = max(0.0, sig_rect.x0 - 15.0)
-    x1 = min(ref_w, sig_rect.x1 + 25.0)
-    y1 = min(ref_h, sig_rect.y1 + 15.0)
-    desired_y0 = sig_rect.y0 - 8.0
-    if sig_valid_rect is not None:
-        desired_y0 = min(desired_y0, sig_valid_rect.y0 - 8.0)
-    min_y0 = (this_fard_bottom + 2.5) if this_fard_bottom is not None else 0.0
-    y0 = max(0.0, desired_y0, min_y0)
-    if y0 >= y1 - 2.0:
-        y0 = max(0.0, sig_rect.y0 - 2.0)
-
-    sig_rect = fitz.Rect(x0, y0, x1, y1)
-    return (qr_bytes, qr_bbox, ref_w, ref_h, upper_date, sig_rect,
-            date_rect, date_baseline, date_fs)
-
-def find_existing_qr(page):
-    ph = page.rect.height
-    best = None
-    for info in page.get_image_info(xrefs=True):
-        r = fitz.Rect(info["bbox"])
-        if r.width <= 10 or r.height <= 10:
-            continue
-        if 40 <= r.width <= 110 and 40 <= r.height <= 110:
-            aspect = r.width / max(r.height, 1e-6)
-            if 0.8 <= aspect <= 1.25 and r.y0 > ph * 0.65:
-                if best is None or r.width * r.height > best.width * best.height:
-                    best = r
-    return best
-
-def compute_qr_placement(page, qr_bbox_ref, ref_w, ref_h):
-    pw, ph = page.rect.width, page.rect.height
-    sx, sy = pw / ref_w, ph / ref_h
-    existing = find_existing_qr(page)
-    if existing:
-        qr_rect = existing
-        erase_rect = fitz.Rect(
-            existing.x0 - ERASE_PAD, existing.y0 - ERASE_PAD,
-            existing.x1 + ERASE_PAD, existing.y1 + ERASE_PAD
-        )
-    else:
-        qr_rect = fitz.Rect(
-            qr_bbox_ref.x0 * sx, qr_bbox_ref.y0 * sy,
-            qr_bbox_ref.x1 * sx, qr_bbox_ref.y1 * sy
-        )
-        erase_rect = None
-    return qr_rect, erase_rect
-
-def count_pages(data):
-    doc = fitz.open(stream=data, filetype="pdf")
-    try:
-        return doc.page_count
-    finally:
-        doc.close()
-
-def write_date_fallback_on_output(page, target_sig, sig_rect,
-                                  date_rect, baseline_y, fs, date_tuple):
-    if not date_tuple:
-        return
-    dd, mm, yyyy = date_tuple
-    new_date_str = f"{int(yyyy):04d}.{int(mm):02d}.{int(dd):02d}"
-    kx = target_sig.width / max(sig_rect.width, 1e-6)
-    ky = target_sig.height / max(sig_rect.height, 1e-6)
-
-    def map_rect(r):
-        return fitz.Rect(
-            target_sig.x0 + (r.x0 - sig_rect.x0) * kx,
-            target_sig.y0 + (r.y0 - sig_rect.y0) * ky,
-            target_sig.x0 + (r.x1 - sig_rect.x0) * kx,
-            target_sig.y0 + (r.y1 - sig_rect.y0) * ky
-        )
-
-    if date_rect is not None:
-        d_out = map_rect(date_rect)
-        out_fs = max(4.0, min(8.0, (fs or 7.0) * ky))
-        if baseline_y is not None:
-            out_base_y = target_sig.y0 + (baseline_y - sig_rect.y0) * ky
-        else:
-            out_base_y = d_out.y1 - out_fs * 0.18
-    else:
-        d_out = fitz.Rect(
-            target_sig.x0 + target_sig.width * 0.20,
-            target_sig.y0 + target_sig.height * 0.45,
-            target_sig.x0 + target_sig.width * 0.48,
-            target_sig.y0 + target_sig.height * 0.56
-        )
-        out_fs = max(4.5, min(7.5, target_sig.height * 0.09))
-        out_base_y = d_out.y1 - out_fs * 0.2
-
-    erase = d_out + (-0.8, -0.8, 0.8, 0.8)
-    page.draw_rect(erase, color=None, fill=(1, 1, 1), overlay=True)
-    page.insert_text(
-        fitz.Point(d_out.x0 + 0.3, out_base_y),
-        new_date_str,
-        fontsize=out_fs,
-        fontname="helv",
-        color=(0, 0, 0),
-        overlay=True
-    )
-
-# ================= RECEIPT TEMPLATE EDIT =================
-def _replace_value_right_of_label(page, label_text, new_value):
-    label_rects = page.search_for(label_text)
-    if not label_rects:
-        return False
-    lr = label_rects[0]
-    for b in page.get_text("dict")["blocks"]:
-        for l in b.get("lines", []):
-            for s in l.get("spans", []):
-                r = fitz.Rect(s["bbox"])
-                if (abs(r.y0 - lr.y0) < 14 and
-                        r.x0 >= lr.x1 - 5 and r.x0 < lr.x1 + 250):
-                    page.draw_rect(
-                        fitz.Rect(r.x0 - 0.5, r.y0 - 0.5, r.x1 + 0.5, r.y1 + 0.5),
-                        color=None, fill=(1, 1, 1), overlay=True
-                    )
-                    fs = max(6.0, min(11.0, r.height * 0.75))
-                    baseline_y = r.y1 - fs * 0.18
-                    page.insert_text(
-                        fitz.Point(r.x0 + 0.3, baseline_y),
-                        str(new_value),
-                        fontsize=fs,
-                        fontname="tiro",
-                        color=(0, 0, 0),
-                        overlay=True
-                    )
-                    return True
-    return False
-
-def generate_receipt_pdf(tx_no, applicant_name, mobile, dt_str, fees=RECEIPT_FEES):
-    if not RECEIPT_TEMPLATE_PATH.is_file():
-        raise RuntimeError("Receipt.pdf template missing on server")
-
-    req_id = str(random.randint(1000000, 9999999))
-    bank_txn = str(random.randint(100000000000, 999999999999))
-    rcpt_no = str(random.randint(1000000, 9999999))
-    mobile_display = f"91{mobile}" if len(str(mobile)) == 10 else str(mobile)
-
-    doc = fitz.open(str(RECEIPT_TEMPLATE_PATH))
-    try:
-        page = doc[0]
-        _replace_value_right_of_label(page, "Request ID:", req_id)
-        _replace_value_right_of_label(page, "Bank Transaction ID:", bank_txn)
-        _replace_value_right_of_label(page, "Receipt Number:", rcpt_no)
-        _replace_value_right_of_label(page, "Receipt Date:", dt_str)
-        _replace_value_right_of_label(page, "Fard Transaction No:", tx_no)
-        _replace_value_right_of_label(page, "Applicant Name:", applicant_name)
-        _replace_value_right_of_label(page, "Mobile Number:", mobile_display)
-        _replace_value_right_of_label(page, "Total Fees", fees)
-
-        out = io.BytesIO()
-        doc.save(out, garbage=3, deflate=True)
-        return out.getvalue()
-    finally:
-        doc.close()
-
-# ================= MAIN PROCESS =================
-def process_pdf(data):
-    (qr_bytes, qr_bbox_ref, ref_w, ref_h, upper_date_ref, sig_rect,
-     date_rect, date_baseline, date_fs) = extract_reference()
-
-    doc = fitz.open(stream=data, filetype="pdf")
-    try:
-        if doc.needs_pass:
-            raise RuntimeError("Password protected PDF")
-        if is_unverified_fard(doc):
-            raise RuntimeError("ਇਹ ਗੈਰ ਪ੍ਰਮਾਣਿਤ ਫਰਦ ਹੈ (QR ਕੋਡ ਨਹੀਂ ਮਿਲਿਆ)। ਕਿਰਪਾ ਕਰਕੇ ਪ੍ਰਮਾਣਿਤ ਫਰਦ ਅੱਪਲੋਡ ਕਰੋ।")
-
-        all_text = "\n".join(doc[p].get_text() for p in range(doc.page_count))
-        date_tuple = extract_upper_date_from_text(all_text) or upper_date_ref
-        tx_no = extract_tx_no_from_text(all_text)
-        remove_watermark(doc)
-
-        ref_doc = fitz.open(str(FARD_PATH))
-        try:
-            try:
-                ref_doc.bake()
-            except Exception:
-                pass
-            try:
-                ref_doc.reload_page(ref_doc[0])
-            except Exception:
-                pass
-            ref_buf = io.BytesIO()
-            ref_doc.save(ref_buf, garbage=3, deflate=True)
-        finally:
-            ref_doc.close()
-
-        ref_doc2 = fitz.open(stream=ref_buf.getvalue(), filetype="pdf")
-        try:
-            for pno in range(doc.page_count):
-                page = doc[pno]
-                pw, ph = page.rect.width, page.rect.height
-                sx, sy = pw / ref_w, ph / ref_h
-                qr_rect, erase_rect = compute_qr_placement(page, qr_bbox_ref, ref_w, ref_h)
-                if erase_rect:
-                    page.draw_rect(erase_rect, color=None, fill=(1, 1, 1), overlay=True)
-                page.insert_image(qr_rect, stream=qr_bytes, overlay=True, keep_proportion=True)
-
-                if pno == 0:
-                    target_sig = fitz.Rect(
-                        sig_rect.x0 * sx, sig_rect.y0 * sy,
-                        sig_rect.x1 * sx, sig_rect.y1 * sy
-                    ) & page.rect
-                    if target_sig.width > 1 and target_sig.height > 1:
-                        page.draw_rect(target_sig, color=None, fill=(1, 1, 1), overlay=True)
-                        page.show_pdf_page(target_sig, ref_doc2, 0, clip=sig_rect, overlay=True)
-                        if date_tuple:
-                            write_date_fallback_on_output(
-                                page, target_sig, sig_rect,
-                                date_rect, date_baseline, date_fs, date_tuple
-                            )
-        finally:
-            ref_doc2.close()
-
-        out = io.BytesIO()
-        doc.save(out, garbage=3, deflate=True)
-        return out.getvalue(), tx_no
-    finally:
-        doc.close()
-
-def generate_preview_b64(data):
-    doc = fitz.open(stream=data, filetype="pdf")
-    try:
-        page = doc[0]
-        pix = page.get_pixmap(dpi=100)
-        return base64.b64encode(pix.tobytes("png")).decode("ascii")
-    finally:
-        doc.close()
-
-# ================= TELEGRAM =================
-tg_pending = {}
-
-def tg_send(chat_id, text):
-    if not TELEGRAM_BOT_TOKEN:
-        return
-    try:
-        requests.post(
-            f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage",
-            json={"chat_id": chat_id, "text": text, "parse_mode": "HTML"},
-            timeout=10
-        )
-    except Exception:
-        traceback.print_exc()
-
-@app.route("/telegram/webhook", methods=["POST"])
-def telegram_webhook():
-    data = request.json or {}
-    msg = data.get("message") or data.get("edited_message") or {}
-    chat_id = (msg.get("chat") or {}).get("id")
-    text = (msg.get("text") or "").strip()
-    if not chat_id or not text:
-        return "ok", 200
-
-    if TELEGRAM_ADMIN_CHAT_ID and str(chat_id) != str(TELEGRAM_ADMIN_CHAT_ID):
-        return "ok", 200
-
-    if text == "/id":
-        tg_send(chat_id, f"Chat ID: <code>{chat_id}</code>")
-        return "ok", 200
-
-    if text == "/start":
-        tg_send(chat_id,
-            "Fard Portal Admin Bot\n\n"
-            "Tareeqa:\n"
-            "1) Mobile number bhejo (10 digits)\n"
-            "2) Bot user details dikhayega\n"
-            "3) Amount bhejo (jaise 1000)\n"
-            "4) Admin PIN bhejo\n\n"
-            "History:\n"
-            "/history &lt;mobile&gt; — aaj di history\n"
-            "/history &lt;mobile&gt; &lt;dd-mm-yyyy&gt; — kisi din di history\n\n"
-            "Commands: /id, /cancel"
-        )
-        return "ok", 200
-
-    if text == "/cancel":
-        tg_pending.pop(chat_id, None)
-        tg_send(chat_id, "❌ Cancel ho gaya")
-        return "ok", 200
-
-    if text.startswith("/history"):
-        parts = text.split()
-        if len(parts) < 2 or not re.fullmatch(r"[6-9]\d{9}", parts[1]):
-            tg_send(chat_id,
-                "Format: /history &lt;mobile&gt; [dd-mm-yyyy]\n"
-                "Example: /history 9876543210"
-            )
-            return "ok", 200
-
-        mobile = parts[1]
-        target_date = datetime.now().date()
-        if len(parts) >= 3:
-            try:
-                target_date = datetime.strptime(parts[2], "%d-%m-%Y").date()
-            except Exception:
-                tg_send(chat_id, "❌ Date format galat hai. dd-mm-yyyy use karo")
-                return "ok", 200
-
-        rec = find_user_by_mobile(mobile)
-        if not rec:
-            tg_send(chat_id, f"❌ Mobile {mobile} koi user nahi mila")
-            return "ok", 200
-
-        try:
-            tx_sheet = get_transactions_sheet()
-            all_tx = tx_sheet.get_all_records()
-        except Exception as e:
-            tg_send(chat_id, f"❌ History load nahi hui: {e}")
-            return "ok", 200
-
-        user_txs = []
-        for tx in all_tx:
-            if str(tx.get("mobile", "")).strip() != mobile:
-                continue
-            dt_str = str(tx.get("datetime", "")).strip()
-            try:
-                dt = datetime.strptime(dt_str, "%Y-%m-%d %H:%M:%S")
-            except Exception:
-                continue
-            if dt.date() == target_date:
-                user_txs.append((dt, tx))
-
-        user_txs.sort(key=lambda x: x[0], reverse=True)
-        wallet = float(rec.get("wallet", 0) or 0)
-        date_str = target_date.strftime("%d-%m-%Y")
-
-        header = (
-            f"📋 <b>{date_str} ਦੀ ਹਿਸਟਰੀ</b>\n"
-            f"👤 {rec.get('name','')} ({rec.get('user_id','')})\n"
-            f"📱 {mobile}\n"
-            f"━━━━━━━━━━━━━━━\n"
-        )
-
-        if not user_txs:
-            tg_send(chat_id, header + "\nਇਸ ਦਿਨ ਕੋਈ ਟ੍ਰਾਂਜੈਕਸ਼ਨ ਨਹੀਂ")
-            return "ok", 200
-
-        lines = []
-        total_spent = 0.0
-        for dt, tx in user_txs:
-            fname = tx.get("filename", "")
-            pages = tx.get("pages", "")
-            cost = tx.get("total_cost", 0)
-            try:
-                cost = float(cost)
-            except Exception:
-                cost = 0
-            wb = tx.get("wallet_before", "")
-            wa = tx.get("wallet_after", "")
-            pin = tx.get("pin", "")
-            status = tx.get("status", "")
-            status_icon = "✅" if status == "success" else "❌"
-            status_pa = "ਸਫਲ" if status == "success" else status
-            total_spent += cost if status == "success" else 0
-
-            lines.append(
-                f"\n📄 <b>{fname}</b>\n"
-                f"   🕐 {dt.strftime('%H:%M')}\n"
-                f"   📑 {pages} ਪੇਜ | ₹{cost} ਕੱਟੇ\n"
-                f"   💰 ਬਾਲੰਸ: ₹{wb} → ₹{wa}\n"
-                f"   🔐 PIN: {pin}\n"
-                f"   {status_icon} {status_pa}"
-            )
-
-        footer = (
-            f"\n━━━━━━━━━━━━━━━\n"
-            f"ਕੁੱਲ ਟ੍ਰਾਂਜੈਕਸ਼ਨ: {len(user_txs)}\n"
-            f"ਕੁੱਲ ਖਰਚ: ₹{total_spent}\n"
-            f"ਮੌਜੂਦਾ ਬਾਲੰਸ: ₹{wallet}"
-        )
-
-        full_text = header + "".join(lines) + footer
-        if len(full_text) > 3800:
-            tg_send(chat_id, header + "".join(lines))
-            tg_send(chat_id, footer)
-        else:
-            tg_send(chat_id, full_text)
-        return "ok", 200
-
-    state = tg_pending.get(chat_id)
-
-    if not state:
-        if re.fullmatch(r"[6-9]\d{9}", text):
-            rec = find_user_by_mobile(text)
-            if not rec:
-                tg_send(chat_id, f"❌ Mobile {text} koi user nahi mila")
-                return "ok", 200
-
-            wallet = float(rec.get("wallet", 0) or 0)
-            tg_send(chat_id,
-                f"👤 <b>User Details</b>\n"
-                f"━━━━━━━━━━━━━━━\n"
-                f"ID: <b>{rec.get('user_id','')}</b>\n"
-                f"Name: {rec.get('name','')}\n"
-                f"Father: {rec.get('father_name','')}\n"
-                f"Mobile: {rec.get('mobile','')}\n"
-                f"Gmail: {rec.get('gmail','')}\n"
-                f"Address: {rec.get('address','')}\n"
-                f"Wallet: <b>₹{wallet}</b>\n"
-                f"Verified: {'✅' if int(rec.get('is_verified',0) or 0)==1 else '❌'}\n"
-                f"━━━━━━━━━━━━━━━\n"
-                f"Ab amount bhejo (jaise 1000)"
-            )
-            tg_pending[chat_id] = {"step": "awaiting_amount", "mobile": text}
-            return "ok", 200
-        else:
-            tg_send(chat_id, "10-digit mobile number bhejo (6-9 se shuru)\n\nYa /cancel likho")
-            return "ok", 200
-
-    if state.get("step") == "awaiting_amount":
-        try:
-            amount = float(text)
-            if amount <= 0:
-                raise ValueError()
-        except Exception:
-            tg_send(chat_id, "❌ Amount sahi nahi hai. Number bhejo (jaise 1000)")
-            return "ok", 200
-
-        rec = find_user_by_mobile(state["mobile"])
-        tg_send(chat_id,
-            f"Amount: <b>₹{amount}</b>\n"
-            f"User: {rec.get('name','')} ({rec.get('user_id','')})\n\n"
-            f"Ab apna <b>Admin PIN</b> bhejo:"
-        )
-        state["step"] = "awaiting_pin"
-        state["amount"] = amount
-        tg_pending[chat_id] = state
-        return "ok", 200
-
-    if state.get("step") == "awaiting_pin":
-        if text != ADMIN_PIN:
-            tg_send(chat_id, "❌ PIN galat hai. Dobara bhejo ya /cancel likho")
-            return "ok", 200
-
-        info = tg_pending.pop(chat_id)
-        rec = find_user_by_mobile(info["mobile"])
-        if not rec:
-            tg_send(chat_id, "❌ User ab nahi mila")
-            return "ok", 200
-
-        try:
-            old = float(rec.get("wallet", 0) or 0)
-            new = round(old + info["amount"], 2)
-            update_wallet(rec["_row"], new)
-            tg_send(chat_id,
-                f"✅ <b>Wallet Recharge Successful</b>\n"
-                f"━━━━━━━━━━━━━━━\n"
-                f"User: {rec.get('name','')} ({rec.get('user_id','')})\n"
-                f"Added: <b>₹{info['amount']}</b>\n"
-                f"Old Balance: ₹{old}\n"
-                f"New Balance: <b>₹{new}</b>\n"
-                f"━━━━━━━━━━━━━━━"
-            )
-        except Exception as e:
-            tg_send(chat_id, f"❌ Error: {e}")
-        return "ok", 200
-
-    return "ok", 200
-
-# ================= ROUTES =================
-@app.route("/")
-def home():
-    return render_template("index.html")
-
-@app.route("/healthz")
-def healthz():
-    return {
-        "ok": True,
-        "fard_ready": FARD_PATH.is_file(),
-        "receipt_template_ready": RECEIPT_TEMPLATE_PATH.is_file(),
-        "apps_script": bool(APPS_SCRIPT_URL),
-        "telegram": bool(TELEGRAM_BOT_TOKEN)
+<!DOCTYPE html>
+<html lang="pa">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>ਈਜ਼ੀ ਸੇਵਾ / Easy Service</title>
+<style>
+  :root{
+    --navy:#0b3d91; --navy-dark:#082c6b; --blue:#1558b0; --blue-light:#2b8cf0;
+    --bg:#eef3fa; --card:#ffffff; --text:#1f2937; --muted:#5a6b7d;
+    --line:#d6e2f0; --green:#1b8a3c; --green-bg:#e8f5e9;
+    --amber:#8d6e63; --amber-bg:#fff8e1;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{
+    font-family:"Segoe UI",Tahoma,Gurmukhi MN,system-ui,-apple-system,Arial,sans-serif;
+    background:var(--bg); color:var(--text); line-height:1.5;
+    -webkit-font-smoothing:antialiased; overflow-x:hidden;
+  }
+  .plrs-header{
+    background:linear-gradient(90deg,var(--navy-dark),var(--navy) 55%,#1558b0);
+    color:#fff;display:flex;align-items:center;justify-content:space-between;
+    padding:8px 14px;gap:8px;box-shadow:0 2px 8px rgba(0,0,0,.25);
+    position:sticky;top:0;z-index:60;min-height:58px;
+  }
+  .plrs-left{display:flex;align-items:center;gap:10px;min-width:0}
+  .plrs-logo{width:40px;height:40px;border-radius:50%;background:#fff;color:var(--navy);
+    display:flex;align-items:center;justify-content:center;font-size:20px;flex-shrink:0}
+  .plrs-logo-text{font-size:14px;font-weight:700;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .plrs-logo-text span{display:block;font-size:10px;font-weight:500;opacity:.9}
+  .plrs-actions{display:flex;align-items:center;gap:5px;justify-content:flex-end;flex-shrink:0}
+  .login-btn{background:#1565c0;color:#fff;border:none;border-radius:5px;
+    padding:6px 10px;font-size:11.5px;font-weight:700;cursor:pointer;
+    display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+  .login-btn.green{background:#2e7d32}
+  .menu-toggle{display:inline-flex;background:#1558b0;color:#fff;
+    border:1px solid rgba(255,255,255,.35);border-radius:5px;
+    padding:6px 9px;font-size:17px;cursor:pointer;flex-shrink:0}
+  .layout{display:flex;min-height:calc(100vh - 58px)}
+  .sidebar{width:230px;flex-shrink:0;background:linear-gradient(180deg,#0b3d91,#082c6b);
+    color:#fff;position:sticky;top:58px;align-self:flex-start;
+    height:calc(100vh - 58px);overflow-y:auto}
+  .sidebar a{display:flex;align-items:flex-start;gap:9px;padding:11px 14px;
+    color:#e6efff;text-decoration:none;font-size:13px;line-height:1.3;
+    border-bottom:1px solid rgba(255,255,255,.08)}
+  .sidebar a:hover{background:#1558b0}
+  .sidebar a .ico{width:20px;text-align:center;font-size:13px;flex-shrink:0}
+  .sidebar a .lbl b{display:block;font-weight:600}
+  .sidebar a .lbl span{display:block;font-size:10.5px;opacity:.85}
+  .sidebar .sec-title{font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;
+    opacity:.65;padding:12px 14px 6px}
+  .main{flex:1;min-width:0;padding:16px 18px 40px}
+  .wrap{max-width:1080px;margin:0 auto}
+  .page-card{background:rgba(255,255,255,.95);border:1px solid #e1ebf7;border-radius:14px;
+    box-shadow:0 3px 14px rgba(11,61,145,.08);padding:22px 20px 26px}
+  .headline{text-align:center;margin-bottom:20px}
+  .headline .pill{display:inline-block;background:linear-gradient(90deg,#1558b0,#2b8cf0);
+    color:#fff;padding:7px 22px;border-radius:22px;font-size:15px;font-weight:700}
+  .headline p{margin-top:8px;color:var(--muted);font-size:13px}
+  .new-card{border:2px solid #6fa8f5;background:linear-gradient(180deg,#ffffff 0%,#e7f1ff 100%);
+    border-radius:14px;padding:20px 16px 22px;text-align:center;
+    box-shadow:0 4px 16px rgba(21,88,176,.12);margin-bottom:22px}
+  .new-card .new-tag{color:#e53935;font-weight:800;font-size:13px;margin-bottom:4px}
+  .new-card h2{font-size:17px;color:#0b3d91;font-weight:700;margin-bottom:4px}
+  .new-card .sub{font-size:12.5px;color:#37474f;margin-bottom:14px}
+  .dropzone{border:2px dashed #1a73e8;border-radius:12px;padding:22px 12px;text-align:center;
+    background:linear-gradient(180deg,#f8fbff,#eef6ff);cursor:pointer;max-width:700px;margin:0 auto}
+  .dropzone.drag{background:#dceeff;border-color:#0b3d91}
+  .dropzone .up-ico{font-size:40px;color:#d32f2f;display:block;margin-bottom:4px}
+  .dropzone .t1{font-size:15px;font-weight:700;color:#0b3d91;margin-bottom:3px}
+  .dropzone .t2{font-size:12px;color:var(--muted);margin-bottom:10px}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;
+    padding:9px 18px;border-radius:6px;border:none;cursor:pointer;
+    font-size:13.5px;font-weight:600;text-decoration:none}
+  .btn-outline{background:#fff;border:1.5px solid #1a73e8;color:#1a73e8}
+  .btn-primary{background:linear-gradient(135deg,#1558b0,#2b8cf0);color:#fff}
+  .btn-primary:disabled{opacity:.6;cursor:not-allowed}
+  .btn-success{background:linear-gradient(135deg,#1b8a3c,#2ea44f);color:#fff}
+  .file-pill{display:none;margin:8px auto 0;padding:6px 12px;background:var(--green-bg);
+    border:1px solid #81c784;border-radius:18px;color:var(--green);font-weight:600;
+    font-size:12px;max-width:95%;word-break:break-all}
+  .submit-row{text-align:center;margin-top:14px}
+  .status{display:none;margin-top:14px;padding:10px 12px;border-radius:8px;
+    font-size:12.5px;font-weight:500}
+  .status.processing{background:var(--amber-bg);border:1px solid #ffd54f;color:#6d4c41}
+  .status.success{background:var(--green-bg);border:1px solid #81c784;color:#14532d}
+  .status.error{background:#ffebee;border:1px solid #e57373;color:#b71c1c}
+  .opt-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .opt-card{background:linear-gradient(180deg,#ffffff 0%,#f2f8ff 100%);
+    border:1px solid #b9d4f5;border-radius:10px;padding:16px 10px;text-align:center;
+    box-shadow:0 2px 8px rgba(21,88,176,.08)}
+  .opt-card .pa{font-size:14px;font-weight:700;color:#0b3d91;margin-bottom:2px}
+  .opt-card .en{font-size:12px;color:#37474f}
+  .sec-head{text-align:center;font-size:17px;font-weight:700;color:#0b3d91;
+    margin:24px 0 14px;position:relative}
+  .sec-head::after{content:"";display:block;width:54px;height:3px;border-radius:2px;
+    background:linear-gradient(90deg,#2b8cf0,#0b3d91);margin:7px auto 0}
+  .notices{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  .notice{background:linear-gradient(180deg,#fffdf5,#fff8e1);border:1px solid #ffe082;
+    border-radius:10px;padding:14px 16px}
+  .notice.info{background:linear-gradient(180deg,#f1f8e9,#e8f5e9);border-color:#a5d6a7}
+  .notice h4{font-size:14px;color:var(--amber);margin-bottom:6px}
+  .notice.info h4{color:#1b5e20}
+  .notice ul{padding-left:18px}
+  .notice li{font-size:12.5px;color:#5d4037;margin-bottom:4px}
+  .notice.info li{color:#1b5e20}
+  .footer{background:linear-gradient(90deg,#082c6b,#0b3d91);color:#fff;
+    margin-top:26px;padding:16px 14px 12px;font-size:12.5px}
+  .footer ul{padding-left:18px;margin-bottom:6px}
+  .footer li{opacity:.9;margin-bottom:3px}
+  .footer .center{text-align:center;opacity:.9;margin-top:4px}
+  .modal-bg{display:none;position:fixed;inset:0;background:rgba(0,0,0,.55);
+    z-index:100;align-items:center;justify-content:center;padding:12px;overflow-y:auto}
+  .modal-box{background:#fff;border-radius:12px;padding:20px;width:100%;max-width:420px;
+    max-height:92vh;overflow-y:auto;box-shadow:0 10px 40px rgba(0,0,0,.3)}
+  .modal-box.wide{max-width:900px}
+  .modal-box h3{margin-bottom:12px;color:#0b3d91;font-size:17px}
+  .modal-box input{width:100%;padding:11px;margin-bottom:8px;border:1px solid #ccc;
+    border-radius:7px;font-size:14.5px;font-family:inherit}
+  .modal-box input:focus{outline:none;border-color:#1a73e8}
+  .modal-box .err{color:#c62828;font-size:12px;margin-bottom:8px;min-height:16px}
+  .modal-box .ok{color:#1b8a3c;font-size:12px;margin-bottom:8px;min-height:16px}
+  #userBox{display:none;align-items:center;gap:5px}
+  #walletBox{background:#fff;color:#0b3d91;padding:4px 8px;border-radius:14px;
+    font-weight:700;font-size:12px;white-space:nowrap}
+  #userName{font-size:11.5px;font-weight:700;max-width:80px;overflow:hidden;
+    text-overflow:ellipsis;white-space:nowrap}
+  .otp-wrap{display:flex;justify-content:center;gap:8px;margin:14px 0}
+  .otp-box{width:46px;height:54px;border:2px solid #b9d4f5;border-radius:10px;
+    text-align:center;font-size:22px;font-weight:800;color:#0b3d91;
+    background:#f8fbff;outline:none;font-family:inherit;transition:.15s}
+  .otp-box:focus{border-color:#1a73e8;box-shadow:0 0 0 3px rgba(26,115,232,.15);background:#fff}
+  .otp-box.filled{border-color:#1b8a3c;background:#e8f5e9;color:#14532d}
+
+  .req-banner{
+    background:linear-gradient(90deg,#0b3d91,#1558b0);
+    color:#fff;border-radius:24px;padding:10px 22px;font-size:14px;font-weight:700;
+    text-align:center;margin-bottom:16px;
+  }
+  .req-sub-banner{
+    background:#0b3d91;color:#fff;border-radius:18px;padding:6px 18px;
+    font-size:13px;font-weight:700;display:inline-block;margin-bottom:14px;
+  }
+  .req-form-card{
+    background:#f7f9fc;border:1px solid #d6e2f0;border-radius:14px;
+    padding:16px;margin-bottom:16px;
+  }
+  .req-row{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  .req-field label{display:block;font-size:12.5px;font-weight:700;color:#0b3d91;margin-bottom:5px}
+  .req-field input{
+    width:100%;padding:10px 12px;border:1px solid #90b4e8;border-radius:6px;
+    font-size:14px;background:#fff;
+  }
+  .req-field input:focus{outline:none;border-color:#0b3d91;box-shadow:0 0 0 2px rgba(11,61,145,.15)}
+  .req-submit-wrap{text-align:center;margin:14px 0 18px}
+  .req-submit-btn{
+    background:#2e9e2e;color:#fff;border:none;border-radius:22px;
+    padding:9px 36px;font-size:14.5px;font-weight:700;cursor:pointer;
+    box-shadow:0 3px 10px rgba(46,158,46,.35);
+  }
+  .req-submit-btn:hover{background:#248224}
+  .req-submit-btn:disabled{opacity:.6;cursor:not-allowed}
+  .pdf-viewer-box{
+    border:1px solid #cfd8e3;border-radius:8px;overflow:hidden;background:#525659;
+  }
+  .pdf-viewer-top{
+    background:#323639;color:#fff;padding:8px 12px;display:flex;
+    justify-content:space-between;align-items:center;font-size:12.5px;font-weight:600;
+  }
+  .pdf-viewer-body{
+    background:#fff;padding:14px;text-align:center;max-height:65vh;overflow-y:auto;
+  }
+  .pdf-viewer-body img{max-width:100%;height:auto;box-shadow:0 2px 10px rgba(0,0,0,.2)}
+
+  .succ-banner{
+    background:linear-gradient(90deg,#0b3d91,#1558b0);
+    color:#fff;border-radius:24px;padding:10px 22px;font-size:14px;font-weight:700;
+    text-align:center;margin-bottom:16px;
+  }
+  .succ-card{
+    background:#fff;border:1px solid #d6e2f0;border-radius:12px;
+    padding:36px 20px;text-align:center;box-shadow:0 2px 10px rgba(0,0,0,.05);
+  }
+  .succ-icon{width:86px;height:86px;margin:0 auto 14px;display:block}
+  .succ-pa-green{font-size:20px;font-weight:700;color:#2e9e2e;margin-bottom:6px}
+  .succ-tx-line{font-size:15px;font-weight:700;color:#111;margin-bottom:8px}
+  .succ-en-green{font-size:20px;font-weight:700;color:#2e9e2e;margin-bottom:6px}
+  .succ-en-tx{font-size:14px;font-weight:700;color:#111;margin-bottom:22px}
+  .succ-btns{display:flex;justify-content:center;gap:16px;flex-wrap:wrap;margin-bottom:20px}
+  .succ-btn-fard{
+    background:#2e9e2e;color:#fff;border:2px solid #14532d;border-radius:22px;
+    padding:10px 26px;font-size:14px;font-weight:700;cursor:pointer;
+    box-shadow:0 3px 10px rgba(46,158,46,.3);
+  }
+  .succ-btn-receipt{
+    background:#2e9e2e;color:#fff;border:2px solid #14532d;border-radius:22px;
+    padding:10px 26px;font-size:14px;font-weight:700;cursor:pointer;
+    box-shadow:0 3px 10px rgba(46,158,46,.3);
+  }
+  .succ-btn-fard:hover,.succ-btn-receipt:hover{background:#248224}
+  .succ-note{font-size:12px;color:#333;line-height:1.7;margin-bottom:6px}
+  .succ-link{font-size:12px;color:#222;text-decoration:underline;word-break:break-all}
+
+  @media (max-width: 860px){
+    .sidebar{position:fixed;left:0;top:58px;bottom:0;width:250px;z-index:65;
+      transform:translateX(-105%);transition:.25s;height:auto;
+      box-shadow:4px 0 18px rgba(0,0,0,.3)}
+    .sidebar.open{transform:translateX(0)}
+    .main{padding:12px 10px 34px}
+    .page-card{padding:16px 12px 20px;border-radius:12px}
+    .notices{grid-template-columns:1fr}
+    .new-card{padding:16px 12px 18px}
+    .headline .pill{font-size:13px;padding:6px 18px}
+    .sec-head{font-size:15.5px;margin:20px 0 12px}
+    .plrs-logo-text{font-size:12.5px}
+    .plrs-logo-text span{font-size:9px}
+    .plrs-logo{width:36px;height:36px;font-size:18px}
+    .login-btn{padding:5px 8px;font-size:10.5px}
+    #userName{max-width:60px;font-size:10.5px}
+    #walletBox{font-size:11px;padding:3px 7px}
+    .otp-box{width:40px;height:48px;font-size:19px}
+    .req-row{grid-template-columns:1fr}
+  }
+  @media (max-width: 420px){
+    .opt-grid{grid-template-columns:1fr}
+    .dropzone{padding:18px 10px}
+    .dropzone .up-ico{font-size:34px}
+    .new-card h2{font-size:15px}
+    .plrs-header{padding:6px 10px;gap:6px}
+    .login-btn{padding:5px 7px;font-size:10px}
+    .menu-toggle{padding:5px 8px;font-size:15px}
+    .otp-box{width:36px;height:44px;font-size:17px}
+    .otp-wrap{gap:6px}
+    .succ-pa-green,.succ-en-green{font-size:16px}
+  }
+</style>
+</head>
+<body>
+
+<header class="plrs-header">
+  <div class="plrs-left">
+    <button class="menu-toggle" id="menuBtn">☰</button>
+    <div class="plrs-logo">⚖️</div>
+    <div class="plrs-logo-text">ਆਨਲਾਈਨ ਸੇਵਾ<span>Online Service</span></div>
+  </div>
+  <div class="plrs-actions">
+    <span id="guestArea">
+      <button class="login-btn" onclick="openAuth('login')">🔒 Login</button>
+      <button class="login-btn green" onclick="openAuth('register')">📝 Register</button>
+    </span>
+    <div id="userBox">
+      <span id="userName"></span>
+      <span id="walletBox">₹0</span>
+      <button class="login-btn" onclick="openPinSetup()">🔑 PIN</button>
+      <button class="login-btn" onclick="doLogout()">Logout</button>
+    </div>
+  </div>
+</header>
+
+<div class="layout">
+  <aside class="sidebar" id="sidebar">
+    <div class="sec-title">ਸੇਵਾਵਾਂ / Services</div>
+    <a href="#top"><span class="ico">🏠</span><span class="lbl"><b>ਮੁੱਖ ਪੰਨਾ</b><span>Home</span></span></a>
+    <a href="#services"><span class="ico">📄</span><span class="lbl"><b>ਦਸਤਾਵੇਜ਼ ਸੇਵਾ</b><span>Document Service</span></span></a>
+    <a href="#upload"><span class="ico">📤</span><span class="lbl"><b>ਦਸਤਾਵੇਜ਼ ਅੱਪਲੋਡ</b><span>Upload</span></span></a>
+    <a href="#notices"><span class="ico">📢</span><span class="lbl"><b>ਨੋਟਿਸ ਬੋਰਡ</b><span>Notice Board</span></span></a>
+    <a href="#help"><span class="ico">❓</span><span class="lbl"><b>ਮਦਦ / FAQ</b><span>Help</span></span></a>
+  </aside>
+
+  <main class="main" id="top">
+    <div class="wrap">
+      <div id="homeView">
+        <div class="page-card">
+          <div class="headline">
+            <span class="pill">ਆਨਲਾਈਨ ਸੇਵਾਵਾਂ / Online Services</span>
+            <p>ਆਪਣਾ ਦਸਤਾਵੇਜ਼ ਆਨਲਾਈਨ ਭੇਜੋ ਅਤੇ ਤਿਆਰ ਫਾਈਲ ਡਾਊਨਲੋਡ ਕਰੋ।</p>
+          </div>
+
+          <section class="new-card" id="upload">
+            <div class="new-tag">***** NEW *****</div>
+            <h2>ਦਸਤਾਵੇਜ਼ ਅੱਪਲੋਡ ਕਰੋ / Upload Document</h2>
+            <div class="sub">ਆਪਣੀ PDF ਫਾਈਲ ਚੁਣੋ ਅਤੇ ਹੇਠਾਂ ਦਿੱਤੇ ਬਟਨ ਨਾਲ ਭੇਜੋ।</div>
+            <form id="uploadForm" enctype="multipart/form-data">
+              <div class="dropzone" id="dropzone">
+                <span class="up-ico">📄</span>
+                <div class="t1">ਫਾਈਲ ਇੱਥੇ ਡ੍ਰੈਗ ਕਰੋ ਜਾਂ ਚੁਣੋ</div>
+                <div class="t2">ਸਿਰਫ਼ .pdf ਫਾਈਲਾਂ ਸਵੀਕਾਰ ਕੀਤੀਆਂ ਜਾਂਦੀਆਂ ਹਨ</div>
+                <input type="file" name="pdf_file" id="pdf_file" accept=".pdf,application/pdf" required hidden />
+                <button type="button" class="btn btn-outline" onclick="document.getElementById('pdf_file').click()">📂 ਫਾਈਲ ਚੁਣੋ</button>
+                <div class="file-pill" id="filePill"></div>
+              </div>
+              <div class="submit-row">
+                <button type="submit" id="submitBtn" class="btn btn-primary">🚀 ਅੱਪਲੋਡ ਕਰੋ / Upload</button>
+              </div>
+            </form>
+            <div class="status" id="status"></div>
+          </section>
+
+          <h2 class="sec-head" id="services">ਸਾਡੀਆਂ ਸੇਵਾਵਾਂ / Our Services</h2>
+          <div class="opt-grid">
+            <div class="opt-card"><div class="pa">ਦਸਤਾਵੇਜ਼ ਸੇਵਾ</div><div class="en">Document Service</div></div>
+            <div class="opt-card"><div class="pa">ਸਥਿਤੀ ਜਾਂਚ</div><div class="en">Status Check</div></div>
+            <div class="opt-card"><div class="pa">ਤੁਰੰਤ ਡਾਊਨਲੋਡ</div><div class="en">Instant Download</div></div>
+            <div class="opt-card"><div class="pa">ਸੁਰੱਖਿਅਤ ਸੇਵਾ</div><div class="en">Secure Service</div></div>
+            <div class="opt-card"><div class="pa">24×7 ਉਪਲਬਧ</div><div class="en">Available 24×7</div></div>
+            <div class="opt-card"><div class="pa">ਮੋਬਾਈਲ ਫ੍ਰੈਂਡਲੀ</div><div class="en">Mobile Friendly</div></div>
+          </div>
+
+          <h2 class="sec-head" id="notices">ਨੋਟਿਸ ਬੋਰਡ / Notice Board</h2>
+          <div class="notices">
+            <div class="notice"><h4>📢 ਨੋਟਿਸ</h4><ul>
+              <li>ਸੇਵਾ 24 ਘੰਟੇ ਉਪਲਬਧ ਹੈ।</li>
+              <li>ਸਿਰਫ਼ .pdf ਫਾਈਲਾਂ ਹੀ ਅੱਪਲੋਡ ਕਰੋ।</li>
+              <li>ਫਾਈਲ ਅੱਪਲੋਡ ਕਰਨ ਤੋਂ ਬਾਅਦ ਡਾਊਨਲੋਡ ਬਟਨ ਜ਼ਰੂਰ ਦਬਾਓ।</li>
+            </ul></div>
+            <div class="notice info"><h4>ℹ️ ਜ਼ਰੂਰੀ ਜਾਣਕਾਰੀ</h4><ul>
+              <li>ਫਾਈਲ ਅੱਪਲੋਡ ਕਰਨ ਤੋਂ ਪਹਿਲਾਂ ਨਾਮ ਅਤੇ ਆਕਾਰ ਚੈੱਕ ਕਰੋ।</li>
+              <li>ਬ੍ਰਾਊਜ਼ਰ ਬੰਦ ਕਰਨ ਤੋਂ ਪਹਿਲਾਂ ਡਾਊਨਲੋਡ ਪੂਰਾ ਕਰੋ।</li>
+              <li>ਵੱਡੀਆਂ ਫਾਈਲਾਂ ਲਈ ਥੋੜ੍ਹਾ ਸਮਾਂ ਲੱਗ ਸਕਦਾ ਹੈ।</li>
+            </ul></div>
+          </div>
+
+          <h2 class="sec-head" id="help">ਆਮ ਸਵਾਲ / FAQ</h2>
+          <div class="notices">
+            <div class="notice" style="background:#fff;border-color:#d6e2f0;">
+              <h4 style="color:#0b3d91;">ਕਿਹੜੀ ਫਾਈਲ ਅੱਪਲੋਡ ਕਰ ਸਕਦੇ ਹਾਂ?</h4>
+              <p style="font-size:12.5px;color:#5a6b7d;">ਸਿਰਫ਼ .pdf ਫਾਈਲਾਂ ਸਵੀਕਾਰ ਕੀਤੀਆਂ ਜਾਂਦੀਆਂ ਹਨ।</p>
+            </div>
+            <div class="notice" style="background:#fff;border-color:#d6e2f0;">
+              <h4 style="color:#0b3d91;">ਡਾਊਨਲੋਡ ਕਿੱਥੇ ਹੁੰਦਾ ਹੈ?</h4>
+              <p style="font-size:12.5px;color:#5a6b7d;">ਤਿਆਰ ਹੋਈ ਫਾਈਲ ਤੁਹਾਡੇ ਡਾਊਨਲੋਡ ਫੋਲਡਰ ਵਿੱਚ ਆ ਜਾਂਦੀ ਹੈ।</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="requestView" style="display:none;">
+        <div class="page-card">
+          <div class="req-banner">
+            ਡਿਜੀਟਲ ਫਰਦ ਲਈ ਆਨਲਾਈਨ ਬੇਨਤੀ / ONLINE REQUEST FOR DIGITIZED FARD
+          </div>
+
+          <div class="req-form-card">
+            <div class="req-sub-banner">ਡਿਜੀਟਲ ਫਰਦ ਲਈ ਬੇਨਤੀ / Request for Digitized Fard</div>
+            <div class="req-row">
+              <div class="req-field">
+                <label>ਬਿਨੈਕਾਰ ਦਾ ਨਾਮ / Name of Applicant <span style="color:#d32f2f">*</span></label>
+                <input type="text" id="applicantName" placeholder="ਆਪਣਾ ਪੂਰਾ ਨਾਮ ਲਿਖੋ" />
+              </div>
+              <div class="req-field">
+                <label>ਬਿਨੈਕਾਰ ਦਾ ਮੋਬਾਈਲ ਨੰਬਰ / Mobile of Applicant <span style="color:#d32f2f">*</span></label>
+                <input type="tel" id="applicantMobile" placeholder="10 ਅੰਕਾਂ ਦਾ ਮੋਬਾਈਲ ਨੰਬਰ" maxlength="10" inputmode="numeric" />
+              </div>
+            </div>
+            <div id="reqError" style="color:#c62828;font-size:12.5px;margin-top:8px;min-height:16px;"></div>
+          </div>
+
+          <div class="req-submit-wrap">
+            <button type="button" id="reqSubmitBtn" class="req-submit-btn" onclick="submitFinalRequest()">
+              ਮੁੱਕਾ ਕਰੋ / Submit
+            </button>
+          </div>
+
+          <div class="pdf-viewer-box">
+            <div class="pdf-viewer-top">
+              <span>Jambandi</span>
+              <span id="previewMeta">1 / 1 &nbsp; 78%</span>
+            </div>
+            <div class="pdf-viewer-body">
+              <img id="pdfPreviewImg" src="" alt="PDF Preview" />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="successView" style="display:none;">
+        <div class="page-card">
+          <div class="succ-banner">
+            ਆਨਲਾਈਨ ਸੇਵਾਵਾਂ/Online Services &gt; ਫਰਦ ਬੇਨਤੀ ਸਫਲ/Fard Request Success
+          </div>
+
+          <div class="succ-card">
+            <svg class="succ-icon" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+              <circle cx="50" cy="34" r="24" fill="#43a047"/>
+              <path d="M38 34 L46 42 L63 25" stroke="#fff" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M20 62 C24 58, 30 58, 34 62 L46 72 C48 74, 48 77, 46 79 C44 81, 41 81, 39 79 L30 71 L30 84 C30 88, 26 91, 22 90 C18 89, 16 85, 16 80 L16 68 C16 65, 18 63, 20 62 Z" fill="#43a047"/>
+              <path d="M34 62 L46 72 C48 74, 51 74, 53 72 L66 62 C70 59, 74 62, 73 66 C72 68, 70 70, 68 71 L52 82 C48 85, 43 84, 40 81 L28 70 Z" fill="#2e7d32"/>
+            </svg>
+
+            <div class="succ-pa-green">ਡਿਜੀਟਲ ਫਰਦ ਸਫਲਤਾਪੂਰਵਕ ਤਿਆਰ ਹੋ ਗਿਆ ਹੈ!</div>
+            <div class="succ-tx-line">ਤੁਹਾਡਾ ਟ੍ਰਾਂਜੈਕਸ਼ਨ ਨੰਬਰ ਹੈ : <span id="succTxNoPa">LRF26-00000000</span></div>
+
+            <div class="succ-en-green">Digital Fard Generated Successfully!</div>
+            <div class="succ-en-tx">Your Transaction no. is : <span id="succTxNoEn">LRF26-00000000</span></div>
+
+            <div class="succ-btns">
+              <button type="button" class="succ-btn-fard" onclick="downloadFardFile()">
+                ਫਰਦ ਡਾਊਨਲੋਡ ਕਰੋ/DOWNLOAD FARD
+              </button>
+              <button type="button" class="succ-btn-receipt" onclick="downloadReceiptFile()">
+                ਰਸੀਦ ਡਾਊਨਲੋਡ ਕਰੋ/DOWNLOAD RECEIPT
+              </button>
+            </div>
+
+            <div class="succ-note">
+              * ਅਸਲੀਅਤ ਦੀ ਜਾਂਚ ਕਰਨ ਲਈ ਨਵੀਂਤਮ ਵਰਜਨ ਜਾਂਚ ਲਈ ਆਪਣੇ ਟ੍ਰਾਂਜੈਕਸ਼ਨ ਨੰਬਰ ਦੀ ਵਰਤੋਂ ਕਰਕੇ ਵਿਜ਼ਿਟ ਕਰੋ https://jamabandi.punjab.gov.in/VerifyFard.aspx<br>
+              To verify authenticity and check the latest version, using your transaction no. Please visit website:
+            </div>
+            <div class="succ-link">https://jamabandi.punjab.gov.in/VerifyFard.aspx</div>
+
+            <div style="margin-top:20px;">
+              <button type="button" class="btn btn-outline" onclick="backToHome()">🏠 ਮੁੱਖ ਪੰਨੇ 'ਤੇ ਜਾਓ / Back to Home</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <footer class="footer">
+      <div style="max-width:1080px;margin:0 auto;">
+        <ul>
+          <li>ਤੁਹਾਨੂੰ ਦਫ਼ਤਰ ਆਉਣ ਦੀ ਲੋੜ ਨਹੀਂ / No Physical visit is required</li>
+          <li>ਸੇਵਾ ਆਨਲਾਈਨ ਉਪਲਬਧ ਹੈ / Service available online</li>
+        </ul>
+        <div class="center">ਆਨਲਾਈਨ ਸੇਵਾ ਪੋਰਟਲ / Online Service Portal</div>
+        <div class="center">ਕਾਪੀਰਾਈਟ © 2026. ਸਾਰੇ ਹੱਕ ਰਾਖਵੇਂ ਹਨ।</div>
+      </div>
+    </footer>
+  </main>
+</div>
+
+<!-- AUTH MODAL -->
+<div id="authModal" class="modal-bg">
+  <div class="modal-box">
+    <h3 id="authTitle">Register</h3>
+    <div id="regFields">
+      <input id="r_name" placeholder="ਪਹਿਲਾ ਨਾਮ *" />
+      <input id="r_lastname" placeholder="ਆਖਰੀ ਨਾਮ / Surname (optional)" />
+      <input id="r_father" placeholder="ਪਿਤਾ ਦਾ ਨਾਮ *" />
+      <input id="r_mobile" placeholder="ਮੋਬਾਈਲ ਨੰਬਰ (10 ਅੰਕ) *" maxlength="10" inputmode="numeric" />
+      <input id="r_gmail" placeholder="Gmail (name@gmail.com) *" type="email" />
+      <input id="r_address" placeholder="ਪਤਾ *" />
+    </div>
+    <div id="loginFields" style="display:none;">
+      <input id="l_identifier" placeholder="ਮੋਬਾਈਲ ਨੰਬਰ ਜਾਂ Gmail" />
+    </div>
+    <input id="r_password" type="password" placeholder="ਪਾਸਵਰਡ (8+ ਅੱਖਰ, ਅੱਖਰ + ਨੰਬਰ) *" />
+    <small style="display:block;color:#607d8b;font-size:11.5px;margin-bottom:8px;">
+      ਪਾਸਵਰਡ ਘੱਟੋ-ਘੱਟ 8 ਅੱਖਰਾਂ ਦਾ ਹੋਵੇ, ਜਿਸ ਵਿੱਚ ਅੱਖਰ ਅਤੇ ਨੰਬਰ ਦੋਵੇਂ ਹੋਣ।
+    </small>
+    <div id="authError" class="err"></div>
+    <button id="authSubmitBtn" onclick="doAuth()" class="btn btn-primary" style="width:100%;padding:12px;">Submit</button>
+    <div id="forgotLink" style="display:none;text-align:center;margin-top:10px;">
+      <a href="#" onclick="openForgot(); return false;" style="color:#1558b0;font-size:12.5px;">ਪਾਸਵਰਡ ਭੁੱਲ ਗਏ? / Forgot Password?</a>
+    </div>
+    <button onclick="closeAuth()" class="btn" style="width:100%;padding:8px;margin-top:8px;background:#eee;color:#333;">Cancel</button>
+  </div>
+</div>
+
+<!-- VERIFY EMAIL MODAL -->
+<div id="verifyModal" class="modal-bg">
+  <div class="modal-box">
+    <h3>ਈਮੇਲ ਵੈਰੀਫਿਕੇਸ਼ਨ</h3>
+    <p style="font-size:13px;color:#555;margin-bottom:10px;">ਤੁਹਾਡੀ Gmail 'ਤੇ 6 ਅੰਕਾਂ ਦਾ OTP ਭੇਜ ਦਿੱਤਾ ਗਿਆ ਹੈ।</p>
+    <input id="v_email" placeholder="Gmail" />
+    <div class="otp-wrap" id="otpWrap1">
+      <input class="otp-box" id="otp1_1" maxlength="1" inputmode="numeric" />
+      <input class="otp-box" id="otp1_2" maxlength="1" inputmode="numeric" />
+      <input class="otp-box" id="otp1_3" maxlength="1" inputmode="numeric" />
+      <input class="otp-box" id="otp1_4" maxlength="1" inputmode="numeric" />
+      <input class="otp-box" id="otp1_5" maxlength="1" inputmode="numeric" />
+      <input class="otp-box" id="otp1_6" maxlength="1" inputmode="numeric" />
+    </div>
+    <div id="verifyMsg" class="err"></div>
+    <button onclick="doVerifyEmail()" class="btn btn-primary" style="width:100%;padding:12px;">OTP ਜਾਂਚੋ</button>
+    <button onclick="resendVerify()" class="btn" style="width:100%;padding:9px;margin-top:8px;background:#eaf2fb;color:#0b3d91;border:1px solid #b9d4f5;">OTP ਦੁਬਾਰਾ ਭੇਜੋ</button>
+    <button onclick="closeVerify()" class="btn" style="width:100%;padding:8px;margin-top:8px;background:#eee;color:#333;">Cancel</button>
+  </div>
+</div>
+
+<!-- FORGOT PASSWORD MODAL -->
+<div id="forgotModal" class="modal-bg">
+  <div class="modal-box">
+    <h3>ਪਾਸਵਰਡ ਰੀਸੈਟ</h3>
+    <div id="fpStep1">
+      <input id="fp_email" placeholder="ਤੁਹਾਡੀ Gmail" />
+      <button onclick="fpSendOtp()" class="btn btn-primary" style="width:100%;padding:12px;">OTP ਭੇਜੋ</button>
+    </div>
+    <div id="fpStep2" style="display:none;">
+      <div class="otp-wrap" id="otpWrap2">
+        <input class="otp-box" id="otp2_1" maxlength="1" inputmode="numeric" />
+        <input class="otp-box" id="otp2_2" maxlength="1" inputmode="numeric" />
+        <input class="otp-box" id="otp2_3" maxlength="1" inputmode="numeric" />
+        <input class="otp-box" id="otp2_4" maxlength="1" inputmode="numeric" />
+        <input class="otp-box" id="otp2_5" maxlength="1" inputmode="numeric" />
+        <input class="otp-box" id="otp2_6" maxlength="1" inputmode="numeric" />
+      </div>
+      <button onclick="fpVerifyOtp()" class="btn btn-primary" style="width:100%;padding:12px;">OTP ਜਾਂਚੋ</button>
+    </div>
+    <div id="fpStep3" style="display:none;">
+      <input id="fp_newpw" type="password" placeholder="ਨਵਾਂ ਪਾਸਵਰਡ" />
+      <button onclick="fpResetPw()" class="btn btn-primary" style="width:100%;padding:12px;">ਪਾਸਵਰਡ ਬਦਲੋ</button>
+    </div>
+    <div id="fpMsg" class="err"></div>
+    <button onclick="closeForgot()" class="btn" style="width:100%;padding:8px;margin-top:8px;background:#eee;color:#333;">Cancel</button>
+  </div>
+</div>
+
+<!-- PIN SETUP MODAL -->
+<div id="pinModal" class="modal-bg">
+  <div class="modal-box">
+    <h3>6-ਅੰਕਾਂ ਦਾ PIN ਸੈੱਟ ਕਰੋ</h3>
+    <p style="font-size:13px;color:#555;margin-bottom:10px;">ਇਹ PIN ਹਰ PDF ਅੱਪਲੋਡ 'ਤੇ ਮੰਗਿਆ ਜਾਵੇਗਾ।</p>
+    <div class="otp-wrap" id="pinWrap1">
+      <input class="otp-box" id="pin1_1" maxlength="1" inputmode="numeric" />
+      <input class="otp-box" id="pin1_2" maxlength="1" inputmode="numeric" />
+      <input class="otp-box" id="pin1_3" maxlength="1" inputmode="numeric" />
+      <input class="otp-box" id="pin1_4" maxlength="1" inputmode="numeric" />
+      <input class="otp-box" id="pin1_5" maxlength="1" inputmode="numeric" />
+      <input class="otp-box" id="pin1_6" maxlength="1" inputmode="numeric" />
+    </div>
+    <div class="otp-wrap" id="pinWrap2">
+      <input class="otp-box" id="pin2_1" maxlength="1" inputmode="numeric" />
+      <input class="otp-box" id="pin2_2" maxlength="1" inputmode="numeric" />
+      <input class="otp-box" id="pin2_3" maxlength="1" inputmode="numeric" />
+      <input class="otp-box" id="pin2_4" maxlength="1" inputmode="numeric" />
+      <input class="otp-box" id="pin2_5" maxlength="1" inputmode="numeric" />
+      <input class="otp-box" id="pin2_6" maxlength="1" inputmode="numeric" />
+    </div>
+    <div id="pinMsg" class="err"></div>
+    <button onclick="savePin()" class="btn btn-primary" style="width:100%;padding:12px;">PIN ਸੈੱਟ ਕਰੋ</button>
+    <button onclick="closePinSetup()" class="btn" style="width:100%;padding:8px;margin-top:8px;background:#eee;color:#333;">Cancel</button>
+  </div>
+</div>
+
+<!-- PIN VERIFY MODAL -->
+<div id="pinVerifyModal" class="modal-bg">
+  <div class="modal-box">
+    <h3>PIN ਭਰੋ</h3>
+    <p style="font-size:13px;color:#555;margin-bottom:10px;">PDF ਅੱਪਲੋਡ ਕਰਨ ਲਈ ਆਪਣਾ 6-ਅੰਕਾਂ ਦਾ PIN ਭਰੋ।</p>
+    <div class="otp-wrap" id="pinWrap3">
+      <input class="otp-box" id="pin3_1" maxlength="1" inputmode="numeric" />
+      <input class="otp-box" id="pin3_2" maxlength="1" inputmode="numeric" />
+      <input class="otp-box" id="pin3_3" maxlength="1" inputmode="numeric" />
+      <input class="otp-box" id="pin3_4" maxlength="1" inputmode="numeric" />
+      <input class="otp-box" id="pin3_5" maxlength="1" inputmode="numeric" />
+      <input class="otp-box" id="pin3_6" maxlength="1" inputmode="numeric" />
+    </div>
+    <div id="vpinMsg" class="err"></div>
+    <button onclick="submitWithPin()" class="btn btn-primary" style="width:100%;padding:12px;">PIN ਭੇਜੋ</button>
+    <button onclick="closePinVerify()" class="btn" style="width:100%;padding:8px;margin-top:8px;background:#eee;color:#333;">Cancel</button>
+  </div>
+</div>
+
+<script>
+const menuBtn = document.getElementById('menuBtn');
+const sidebar = document.getElementById('sidebar');
+menuBtn.addEventListener('click', () => sidebar.classList.toggle('open'));
+sidebar.querySelectorAll('a').forEach(a => a.addEventListener('click', () => sidebar.classList.remove('open')));
+
+function setupOtpGroup(ids, onChange){
+  const boxes = ids.map(id => document.getElementById(id));
+  boxes.forEach((box, idx) => {
+    box.addEventListener('input', (e) => {
+      let v = e.target.value.replace(/\D/g, '');
+      e.target.value = v.slice(0, 1);
+      e.target.classList.toggle('filled', !!e.target.value);
+      if (v && idx < boxes.length - 1) boxes[idx+1].focus();
+      if (onChange) onChange();
+    });
+    box.addEventListener('keydown', (e) => {
+      if (e.key === 'Backspace' && !e.target.value && idx > 0) {
+        boxes[idx-1].focus();
+      }
+    });
+    box.addEventListener('paste', (e) => {
+      e.preventDefault();
+      const txt = (e.clipboardData.getData('text') || '').replace(/\D/g, '').slice(0, boxes.length);
+      if (!txt) return;
+      txt.split('').forEach((ch, i) => {
+        if (boxes[i]) { boxes[i].value = ch; boxes[i].classList.add('filled'); }
+      });
+      const nextEmpty = boxes.findIndex(b => !b.value);
+      if (nextEmpty >= 0) boxes[nextEmpty].focus();
+      else boxes[boxes.length-1].focus();
+      if (onChange) onChange();
+    });
+  });
+  return boxes;
+}
+function getOtpValue(ids){
+  return ids.map(id => document.getElementById(id).value).join('');
+}
+function clearOtp(ids){
+  ids.forEach(id => { const el = document.getElementById(id); el.value=''; el.classList.remove('filled'); });
+}
+
+const OTP1_IDS = ['otp1_1','otp1_2','otp1_3','otp1_4','otp1_5','otp1_6'];
+const OTP2_IDS = ['otp2_1','otp2_2','otp2_3','otp2_4','otp2_5','otp2_6'];
+const PIN1_IDS = ['pin1_1','pin1_2','pin1_3','pin1_4','pin1_5','pin1_6'];
+const PIN2_IDS = ['pin2_1','pin2_2','pin2_3','pin2_4','pin2_5','pin2_6'];
+const PIN3_IDS = ['pin3_1','pin3_2','pin3_3','pin3_4','pin3_5','pin3_6'];
+
+setupOtpGroup(OTP1_IDS);
+setupOtpGroup(OTP2_IDS);
+setupOtpGroup(PIN1_IDS);
+setupOtpGroup(PIN2_IDS);
+setupOtpGroup(PIN3_IDS);
+
+let authMode = 'register';
+const authModal = document.getElementById('authModal');
+const authTitle = document.getElementById('authTitle');
+const regFields = document.getElementById('regFields');
+const loginFields = document.getElementById('loginFields');
+const forgotLink = document.getElementById('forgotLink');
+const authError = document.getElementById('authError');
+
+function openAuth(mode){
+  authMode = mode;
+  authTitle.textContent = mode === 'register' ? 'Register' : 'Login';
+  regFields.style.display = mode === 'register' ? 'block' : 'none';
+  loginFields.style.display = mode === 'login' ? 'block' : 'none';
+  forgotLink.style.display = mode === 'login' ? 'block' : 'none';
+  authError.textContent = '';
+  authModal.style.display = 'flex';
+}
+function closeAuth(){ authModal.style.display = 'none'; }
+
+function isValidMobile(m){ return /^[6-9]\d{9}$/.test(m); }
+function isValidGmail(e){ return /^[a-z0-9._%+-]+@gmail\.com$/.test(e.toLowerCase()); }
+function validatePassword(pw){
+  if(pw.length < 8) return 'ਪਾਸਵਰਡ ਘੱਟੋ-ਘੱਟ 8 ਅੱਖਰਾਂ ਦਾ ਹੋਵੇ';
+  if(!/[A-Za-z]/.test(pw)) return 'ਪਾਸਵਰਡ ਵਿੱਚ ਅੱਖਰ ਹੋਣੇ ਚਾਹੀਦੇ ਹਨ';
+  if(!/\d/.test(pw)) return 'ਪਾਸਵਰਡ ਵਿੱਚ ਨੰਬਰ ਹੋਣਾ ਚਾਹੀਦਾ ਹੈ';
+  return '';
+}
+
+async function doAuth(){
+  authError.textContent = '';
+  authError.className = 'err';
+  const pw = document.getElementById('r_password').value.trim();
+  let payload, url;
+
+  if (authMode === 'register') {
+    const firstName = document.getElementById('r_name').value.trim();
+    const lastName = document.getElementById('r_lastname').value.trim();
+    const fullName = (firstName + ' ' + lastName).trim();
+    const father = document.getElementById('r_father').value.trim();
+    const mobile = document.getElementById('r_mobile').value.trim();
+    const gmail = document.getElementById('r_gmail').value.trim();
+    const address = document.getElementById('r_address').value.trim();
+
+    if (!firstName) { authError.textContent = 'ਪਹਿਲਾ ਨਾਮ ਭਰੋ'; return; }
+    if (!father) { authError.textContent = 'ਪਿਤਾ ਦਾ ਨਾਮ ਭਰੋ'; return; }
+    if (!mobile) { authError.textContent = 'ਮੋਬਾਈਲ ਨੰਬਰ ਭਰੋ'; return; }
+    if (!isValidMobile(mobile)) { authError.textContent = 'ਮੋਬਾਈਲ ਨੰਬਰ 10 ਅੰਕਾਂ ਦਾ ਹੋਵੇ (6-9 ਨਾਲ ਸ਼ੁਰੂ)'; return; }
+    if (!gmail) { authError.textContent = 'Gmail ਭਰੋ'; return; }
+    if (!isValidGmail(gmail)) { authError.textContent = 'ਸਹੀ Gmail ਪਤਾ ਭਰੋ (ਜਿਵੇਂ name@gmail.com)'; return; }
+    if (!address) { authError.textContent = 'ਪਤਾ ਭਰੋ'; return; }
+    if (!pw) { authError.textContent = 'ਪਾਸਵਰਡ ਭਰੋ'; return; }
+    const pwErr = validatePassword(pw);
+    if (pwErr) { authError.textContent = pwErr; return; }
+
+    payload = { name: fullName, father_name: father, mobile: mobile, gmail: gmail, address: address, password: pw };
+    url = '/api/register';
+  } else {
+    const identifier = document.getElementById('l_identifier').value.trim();
+    if (!identifier) { authError.textContent = 'ਮੋਬਾਈਲ ਜਾਂ Gmail ਭਰੋ'; return; }
+    if (!pw) { authError.textContent = 'ਪਾਸਵਰਡ ਭਰੋ'; return; }
+    payload = { identifier, password: pw };
+    url = '/api/login';
+  }
+
+  try {
+    const r = await fetch(url, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify(payload)
+    });
+    const j = await r.json();
+    if (!j.ok) {
+      if (j.need_verify) {
+        closeAuth();
+        openVerify(j.email || payload.gmail || '');
+        return;
+      }
+      authError.textContent = j.error || 'Error';
+      return;
     }
+    closeAuth();
+    if (authMode === 'register' && j.email) {
+      openVerify(j.email);
+    } else {
+      await refreshMe();
+    }
+  } catch (e) {
+    authError.textContent = 'Network error: ' + e.message;
+  }
+}
 
-@app.route("/api/register", methods=["POST"])
-def register():
-    d = request.json or {}
-    try:
-        name = str(d.get("name", "")).strip()
-        father = str(d.get("father_name", "")).strip()
-        mobile = str(d.get("mobile", "")).strip()
-        gmail = str(d.get("gmail", "")).strip().lower()
-        address = str(d.get("address", "")).strip()
-        password = str(d.get("password", ""))
+async function refreshMe(){
+  try {
+    const r = await fetch('/api/me', { credentials: 'include' });
+    const j = await r.json();
+    if (j.ok) {
+      document.getElementById('guestArea').style.display = 'none';
+      document.getElementById('userBox').style.display = 'flex';
+      document.getElementById('userName').innerHTML =
+        j.user.name + '<br><span style="font-size:9px;opacity:.75;">' + j.user.user_id + '</span>';
+      document.getElementById('walletBox').textContent = '₹' + j.user.wallet;
+      if (!j.user.has_pin) {
+        setTimeout(openPinSetup, 800);
+      }
+    } else {
+      document.getElementById('guestArea').style.display = 'inline';
+      document.getElementById('userBox').style.display = 'none';
+    }
+  } catch (e) {
+    document.getElementById('guestArea').style.display = 'inline';
+    document.getElementById('userBox').style.display = 'none';
+  }
+}
 
-        if not name: return jsonify({"ok": False, "error": "ਨਾਮ ਭਰੋ"}), 400
-        if not father: return jsonify({"ok": False, "error": "ਪਿਤਾ ਦਾ ਨਾਮ ਭਰੋ"}), 400
-        if not mobile: return jsonify({"ok": False, "error": "ਮੋਬਾਈਲ ਨੰਬਰ ਭਰੋ"}), 400
-        if not gmail: return jsonify({"ok": False, "error": "Gmail ਭਰੋ"}), 400
-        if not address: return jsonify({"ok": False, "error": "ਪਤਾ ਭਰੋ"}), 400
-        if not password: return jsonify({"ok": False, "error": "ਪਾਸਵਰਡ ਭਰੋ"}), 400
-        if not validate_mobile(mobile):
-            return jsonify({"ok": False, "error": "ਮੋਬਾਈਲ ਨੰਬਰ 10 ਅੰਕਾਂ ਦਾ ਹੋਵੇ (6-9 ਨਾਲ ਸ਼ੁਰੂ)"}), 400
-        if not validate_gmail(gmail):
-            return jsonify({"ok": False, "error": "ਸਹੀ Gmail ਪਤਾ ਭਰੋ (ਜਿਵੇਂ name@gmail.com)"}), 400
-        ok, msg = validate_password(password)
-        if not ok:
-            return jsonify({"ok": False, "error": msg}), 400
-        if find_user_by_mobile(mobile):
-            return jsonify({"ok": False, "error": "ਇਹ ਮੋਬਾਈਲ ਪਹਿਲਾਂ ਰਜਿਸਟਰ ਹੈ"}), 400
-        if find_user_by_email(gmail):
-            return jsonify({"ok": False, "error": "ਇਹ ਈਮੇਲ ਪਹਿਲਾਂ ਰਜਿਸਟਰ ਹੈ"}), 400
+async function doLogout(){
+  await fetch('/api/logout', { method: 'POST', credentials: 'include' });
+  await refreshMe();
+}
+refreshMe();
 
-        uid, otp = create_user({
-            "name": name, "father_name": father, "mobile": mobile,
-            "gmail": gmail, "address": address, "password": password
-        })
+const verifyModal = document.getElementById('verifyModal');
+function openVerify(email){
+  verifyModal.style.display = 'flex';
+  document.getElementById('v_email').value = email || '';
+  document.getElementById('verifyMsg').textContent = '';
+  document.getElementById('verifyMsg').className = 'err';
+  clearOtp(OTP1_IDS);
+  setTimeout(() => document.getElementById('otp1_1').focus(), 100);
+}
+function closeVerify(){ verifyModal.style.display = 'none'; }
 
-        try:
-            send_otp_email(gmail, otp, purpose="verify")
-        except Exception as mail_err:
-            traceback.print_exc()
-            return jsonify({"ok": False, "error": f"OTP ਭੇਜਣ ਵਿੱਚ ਸਮੱਸਿਆ: {mail_err}"}), 500
+async function doVerifyEmail(){
+  const email = document.getElementById('v_email').value.trim();
+  const otp = getOtpValue(OTP1_IDS);
+  const msg = document.getElementById('verifyMsg');
+  msg.className = 'err';
+  if (!email || otp.length !== 6) { msg.textContent = 'ਈਮੇਲ ਅਤੇ 6 ਅੰਕਾਂ ਦਾ OTP ਭਰੋ'; return; }
+  try {
+    const r = await fetch('/api/verify-email', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ email, otp })
+    });
+    const j = await r.json();
+    if (!j.ok) { msg.textContent = j.error || 'OTP ਗਲਤ ਹੈ'; return; }
+    msg.className = 'ok';
+    msg.textContent = '✅ ਈਮੇਲ ਵੈਰੀਫਾਈ ਹੋ ਗਈ!';
+    setTimeout(() => { closeVerify(); refreshMe(); }, 900);
+  } catch (e) {
+    msg.textContent = 'Network error: ' + e.message;
+  }
+}
 
-        return jsonify({"ok": True, "user_id": uid, "email": gmail})
-    except Exception as e:
-        traceback.print_exc()
-        return jsonify({"ok": False, "error": f"Server error: {e}"}), 500
+async function resendVerify(){
+  const email = document.getElementById('v_email').value.trim();
+  const msg = document.getElementById('verifyMsg');
+  if (!email) { msg.textContent = 'ਈਮੇਲ ਭਰੋ'; return; }
+  try {
+    const r = await fetch('/api/resend-verify', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email })
+    });
+    const j = await r.json();
+    msg.className = j.ok ? 'ok' : 'err';
+    msg.textContent = j.message || j.error;
+  } catch (e) {
+    msg.textContent = 'Network error: ' + e.message;
+  }
+}
 
-@app.route("/api/login", methods=["POST"])
-def login():
-    d = request.json or {}
-    identifier = str(d.get("identifier", "")).strip()
-    password = str(d.get("password", ""))
+const forgotModal = document.getElementById('forgotModal');
+function openForgot(){
+  authModal.style.display = 'none';
+  forgotModal.style.display = 'flex';
+  document.getElementById('fpStep1').style.display = 'block';
+  document.getElementById('fpStep2').style.display = 'none';
+  document.getElementById('fpStep3').style.display = 'none';
+  document.getElementById('fpMsg').textContent = '';
+}
+function closeForgot(){ forgotModal.style.display = 'none'; }
 
-    if not identifier or not password:
-        return jsonify({"ok": False, "error": "ਮੋਬਾਈਲ/ਈਮੇਲ ਅਤੇ ਪਾਸਵਰਡ ਭਰੋ"}), 400
+async function fpSendOtp(){
+  const email = document.getElementById('fp_email').value.trim();
+  if(!email){ document.getElementById('fpMsg').textContent = 'ਈਮੇਲ ਭਰੋ'; return; }
+  try {
+    const r = await fetch('/api/forgot-password', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({email})
+    });
+    const j = await r.json();
+    if(!j.ok){ document.getElementById('fpMsg').textContent = j.error; return; }
+    document.getElementById('fpStep1').style.display = 'none';
+    document.getElementById('fpStep2').style.display = 'block';
+    document.getElementById('fpMsg').textContent = 'OTP ਭੇਜ ਦਿੱਤਾ ਗਿਆ';
+    clearOtp(OTP2_IDS);
+    setTimeout(() => document.getElementById('otp2_1').focus(), 100);
+  } catch (e) {
+    document.getElementById('fpMsg').textContent = 'Network error: ' + e.message;
+  }
+}
 
-    rec = None
-    if re.fullmatch(r"[6-9]\d{9}", identifier):
-        rec = find_user_by_mobile(identifier)
-    elif "@" in identifier:
-        rec = find_user_by_email(identifier)
+async function fpVerifyOtp(){
+  const email = document.getElementById('fp_email').value.trim();
+  const otp = getOtpValue(OTP2_IDS);
+  if (otp.length !== 6) { document.getElementById('fpMsg').textContent = '6 ਅੰਕਾਂ ਦਾ OTP ਭਰੋ'; return; }
+  try {
+    const r = await fetch('/api/verify-otp', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({email, otp})
+    });
+    const j = await r.json();
+    if(!j.ok){ document.getElementById('fpMsg').textContent = j.error; return; }
+    document.getElementById('fpStep2').style.display = 'none';
+    document.getElementById('fpStep3').style.display = 'block';
+    document.getElementById('fpMsg').textContent = 'OTP ਸਹੀ ਹੈ, ਨਵਾਂ ਪਾਸਵਰਡ ਭਰੋ';
+  } catch (e) {
+    document.getElementById('fpMsg').textContent = 'Network error: ' + e.message;
+  }
+}
 
-    if not rec:
-        return jsonify({"ok": False, "error": "ਯੂਜ਼ਰ ਨਹੀਂ ਮਿਲਿਆ"}), 401
+async function fpResetPw(){
+  const email = document.getElementById('fp_email').value.trim();
+  const otp = getOtpValue(OTP2_IDS);
+  const password = document.getElementById('fp_newpw').value.trim();
+  if(password.length < 8){ document.getElementById('fpMsg').textContent = 'ਘੱਟੋ-ਘੱਟ 8 ਅੱਖਰ'; return; }
+  try {
+    const r = await fetch('/api/reset-password', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({email, otp, password})
+    });
+    const j = await r.json();
+    if(!j.ok){ document.getElementById('fpMsg').textContent = j.error; return; }
+    document.getElementById('fpMsg').textContent = 'ਪਾਸਵਰਡ ਬਦਲ ਗਿਆ! ਹੁਣ Login ਕਰੋ';
+    setTimeout(closeForgot, 1500);
+  } catch (e) {
+    document.getElementById('fpMsg').textContent = 'Network error: ' + e.message;
+  }
+}
 
-    if str(rec.get("password_hash", "")) != hash_password(password):
-        return jsonify({"ok": False, "error": "ਪਾਸਵਰਡ ਗਲਤ ਹੈ"}), 401
+const pinModal = document.getElementById('pinModal');
+function openPinSetup(){
+  pinModal.style.display = 'flex';
+  document.getElementById('pinMsg').textContent = '';
+  document.getElementById('pinMsg').className = 'err';
+  clearOtp(PIN1_IDS);
+  clearOtp(PIN2_IDS);
+  setTimeout(() => document.getElementById('pin1_1').focus(), 100);
+}
+function closePinSetup(){ pinModal.style.display = 'none'; }
 
-    if int(rec.get("is_verified", 0) or 0) != 1:
-        return jsonify({"ok": False, "need_verify": True, "email": rec.get("gmail", "")}), 200
+async function savePin(){
+  const p1 = getOtpValue(PIN1_IDS);
+  const p2 = getOtpValue(PIN2_IDS);
+  const msg = document.getElementById('pinMsg');
+  if (!/^\d{6}$/.test(p1)) { msg.textContent = 'PIN 6 ਅੰਕਾਂ ਦਾ ਹੋਵੇ'; return; }
+  if (p1 !== p2) { msg.textContent = 'ਦੋਵੇਂ PIN ਮੇਲ ਨਹੀਂ ਖਾਂਦੇ'; return; }
+  try {
+    const r = await fetch('/api/setup-pin', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ pin: p1 })
+    });
+    const j = await r.json();
+    if (!j.ok) { msg.textContent = j.error; return; }
+    msg.className = 'ok';
+    msg.textContent = '✅ PIN ਸੈੱਟ ਹੋ ਗਿਆ!';
+    setTimeout(closePinSetup, 900);
+  } catch (e) {
+    msg.textContent = 'Network error: ' + e.message;
+  }
+}
 
-    session["user_id"] = rec.get("user_id")
-    session.permanent = True
-    return jsonify({"ok": True})
+let pendingFile = null;
+let pendingPin = null;
+const pinVerifyModal = document.getElementById('pinVerifyModal');
+function openPinVerify(file){
+  pendingFile = file;
+  pinVerifyModal.style.display = 'flex';
+  document.getElementById('vpinMsg').textContent = '';
+  clearOtp(PIN3_IDS);
+  setTimeout(() => document.getElementById('pin3_1').focus(), 100);
+}
+function closePinVerify(){ pinVerifyModal.style.display = 'none'; pendingFile = null; }
 
-@app.route("/api/me")
-def me():
-    uid = session.get("user_id")
-    if not uid:
-        return jsonify({"ok": False}), 200
-    rec = find_user_by_id(uid)
-    if not rec:
-        session.clear()
-        return jsonify({"ok": False}), 200
-    return jsonify({
-        "ok": True,
-        "user": {
-            "user_id": rec.get("user_id"),
-            "name": rec.get("name"),
-            "mobile": rec.get("mobile"),
-            "gmail": rec.get("gmail"),
-            "wallet": float(rec.get("wallet", 0) or 0),
-            "has_pin": bool(str(rec.get("payment_pin", "")).strip()),
-        }
-    })
+async function submitWithPin(){
+  const pin = getOtpValue(PIN3_IDS);
+  const msg = document.getElementById('vpinMsg');
+  if (!/^\d{6}$/.test(pin)) { msg.textContent = 'PIN 6 ਅੰਕਾਂ ਦਾ ਹੋਵੇ'; return; }
+  const file = pendingFile;
+  if (!file) { msg.textContent = 'ਫਾਈਲ ਨਹੀਂ ਹੈ'; return; }
+  pinVerifyModal.style.display = 'none';
+  pendingFile = null;
+  pendingPin = pin;
+  await loadPreviewAndForm(file, pin);
+}
 
-@app.route("/api/logout", methods=["POST"])
-def logout():
-    session.clear()
-    return jsonify({"ok": True})
+const fileInput = document.getElementById('pdf_file');
+const filePill  = document.getElementById('filePill');
+const dropzone  = document.getElementById('dropzone');
+const form      = document.getElementById('uploadForm');
+const submitBtn = document.getElementById('submitBtn');
+const statusBox = document.getElementById('status');
 
-@app.route("/api/verify-email", methods=["POST"])
-def verify_email():
-    d = request.json or {}
-    email = str(d.get("email", "")).strip().lower()
-    otp = str(d.get("otp", "")).strip()
+function showFile(file){
+  if(!file){ filePill.style.display='none'; return; }
+  if(!file.name.toLowerCase().endsWith('.pdf')){
+    statusBox.className = 'status error';
+    statusBox.style.display = 'block';
+    statusBox.textContent = '❌ ਸਿਰਫ਼ PDF ਫਾਈਲ ਚੁਣੋ';
+    fileInput.value=''; filePill.style.display='none'; return;
+  }
+  filePill.style.display='inline-block';
+  filePill.textContent = '📄 ' + file.name + ' (' + (file.size/1024).toFixed(1) + ' KB)';
+  statusBox.style.display='none';
+}
 
-    rec = find_user_by_email(email)
-    if not rec:
-        return jsonify({"ok": False, "error": "ਈਮੇਲ ਨਹੀਂ ਮਿਲੀ"}), 400
-    if int(rec.get("is_verified", 0) or 0) == 1:
-        return jsonify({"ok": True})
+fileInput.addEventListener('change', e => showFile(e.target.files[0]));
+dropzone.addEventListener('click', e => {
+  if(e.target.tagName !== 'INPUT' && e.target.tagName !== 'BUTTON') fileInput.click();
+});
+dropzone.addEventListener('dragover', e => { e.preventDefault(); dropzone.classList.add('drag'); });
+dropzone.addEventListener('dragleave', e => { e.preventDefault(); dropzone.classList.remove('drag'); });
+dropzone.addEventListener('drop', e => {
+  e.preventDefault(); dropzone.classList.remove('drag');
+  if(e.dataTransfer.files.length){ fileInput.files = e.dataTransfer.files; showFile(e.dataTransfer.files[0]); }
+});
 
-    stored_otp = str(rec.get("verify_code", "")).strip()
-    if stored_otp != hashlib.sha256(otp.encode()).hexdigest():
-        return jsonify({"ok": False, "error": "OTP ਗਲਤ ਹੈ"}), 400
+form.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if(!fileInput.files.length){
+    statusBox.className = 'status error';
+    statusBox.style.display = 'block';
+    statusBox.textContent = '❌ ਕਿਰਪਾ ਕਰਕੇ PDF ਫਾਈਲ ਚੁਣੋ';
+    return;
+  }
+  try {
+    const meR = await fetch('/api/me', { credentials: 'include' });
+    const meJ = await meR.json();
+    if (!meJ.ok) { openAuth('login'); return; }
+    if (!meJ.user.has_pin) { openPinSetup(); return; }
+    openPinVerify(fileInput.files[0]);
+  } catch (e) {
+    statusBox.className = 'status error';
+    statusBox.style.display = 'block';
+    statusBox.textContent = '❌ Network error: ' + e.message;
+  }
+});
 
-    exp = str(rec.get("verify_expiry", "")).strip()
-    try:
-        exp_dt = datetime.strptime(exp, "%Y-%m-%d %H:%M:%S")
-        if datetime.now() > exp_dt:
-            return jsonify({"ok": False, "error": "OTP ਦੀ ਮਿਆਦ ਖਤਮ ਹੋ ਗਈ"}), 400
-    except Exception:
-        pass
+let currentUploadFile = null;
+let currentUploadPin = null;
 
-    mark_verified(rec["_row"])
-    session["user_id"] = rec.get("user_id")
-    session.permanent = True
-    return jsonify({"ok": True})
+async function loadPreviewAndForm(file, pin){
+  statusBox.className = 'status processing';
+  statusBox.style.display = 'block';
+  statusBox.textContent = '⏳ ਫਾਈਲ ਚੈੱਕ ਹੋ ਰਹੀ ਹੈ ਅਤੇ preview ਬਣ ਰਿਹਾ ਹੈ...';
 
-@app.route("/api/resend-verify", methods=["POST"])
-def resend_verify():
-    d = request.json or {}
-    email = str(d.get("email", "")).strip().lower()
-    rec = find_user_by_email(email)
-    if not rec:
-        return jsonify({"ok": False, "error": "ਈਮੇਲ ਨਹੀਂ ਮਿਲੀ"}), 400
-    if int(rec.get("is_verified", 0) or 0) == 1:
-        return jsonify({"ok": True, "message": "ਪਹਿਲਾਂ ਹੀ ਵੈਰੀਫਾਈ ਹੈ"})
+  const fd = new FormData();
+  fd.append('pdf_file', file);
+  fd.append('pin', pin);
 
-    otp = str(random.randint(100000, 999999))
-    otp_hash = hashlib.sha256(otp.encode()).hexdigest()
-    expiry = (datetime.now() + timedelta(minutes=10)).strftime("%Y-%m-%d %H:%M:%S")
-    sh = get_gsheet()
-    sh.update_cell(rec["_row"], COL_VERIFY_CODE, otp_hash)
-    sh.update_cell(rec["_row"], COL_VERIFY_EXPIRY, expiry)
-    invalidate_cache()
+  try {
+    const r = await fetch('/api/preview', { method: 'POST', body: fd, credentials: 'include' });
+    const j = await r.json();
+    if (!j.ok) {
+      statusBox.className = 'status error';
+      statusBox.textContent = '❌ ' + (j.error || 'Error');
+      return;
+    }
+    currentUploadFile = file;
+    currentUploadPin = pin;
+    document.getElementById('pdfPreviewImg').src = 'data:image/png;base64,' + j.preview_b64;
+    document.getElementById('previewMeta').textContent = `${j.pages} page(s) &nbsp; ₹${j.total}`;
+    document.getElementById('applicantName').value = '';
+    document.getElementById('applicantMobile').value = '';
+    document.getElementById('reqError').textContent = '';
+    document.getElementById('homeView').style.display = 'none';
+    document.getElementById('successView').style.display = 'none';
+    document.getElementById('requestView').style.display = 'block';
+    window.scrollTo({top: 0, behavior: 'smooth'});
+  } catch (err) {
+    statusBox.className = 'status error';
+    statusBox.textContent = '❌ ' + err.message;
+  }
+}
 
-    try:
-        send_otp_email(email, otp, purpose="verify")
-    except Exception as e:
-        traceback.print_exc()
-        return jsonify({"ok": False, "error": str(e)}), 500
-    return jsonify({"ok": True, "message": "OTP ਦੁਬਾਰਾ ਭੇਜ ਦਿੱਤਾ ਗਿਆ"})
+async function submitFinalRequest(){
+  const name = document.getElementById('applicantName').value.trim();
+  const mobile = document.getElementById('applicantMobile').value.trim();
+  const errEl = document.getElementById('reqError');
+  errEl.textContent = '';
 
-@app.route("/api/forgot-password", methods=["POST"])
-def forgot_password():
-    d = request.json or {}
-    email = str(d.get("email", "")).strip().lower()
-    rec = find_user_by_email(email)
-    if not rec:
-        return jsonify({"ok": False, "error": "ਈਮੇਲ ਨਹੀਂ ਮਿਲੀ"}), 400
+  if (!name) { errEl.textContent = 'ਕਿਰਪਾ ਕਰਕੇ ਬਿਨੈਕਾਰ ਦਾ ਨਾਮ ਭਰੋ'; return; }
+  if (!/^[6-9]\d{9}$/.test(mobile)) { errEl.textContent = 'ਕਿਰਪਾ ਕਰਕੇ 10 ਅੰਕਾਂ ਦਾ ਸਹੀ ਮੋਬਾਈਲ ਨੰਬਰ ਭਰੋ'; return; }
+  if (!currentUploadFile || !currentUploadPin) { errEl.textContent = 'ਫਾਈਲ ਦੁਬਾਰਾ ਚੁਣੋ'; return; }
 
-    otp = str(random.randint(100000, 999999))
-    otp_hash = hashlib.sha256(otp.encode()).hexdigest()
-    expiry = (datetime.now() + timedelta(minutes=10)).strftime("%Y-%m-%d %H:%M:%S")
-    sh = get_gsheet()
-    sh.update_cell(rec["_row"], COL_RESET_CODE, otp_hash)
-    sh.update_cell(rec["_row"], COL_RESET_EXPIRY, expiry)
-    invalidate_cache()
+  const btn = document.getElementById('reqSubmitBtn');
+  btn.disabled = true;
+  btn.textContent = '⏳ ਪ੍ਰੋਸੈਸ ਹੋ ਰਿਹਾ ਹੈ...';
 
-    try:
-        send_otp_email(email, otp, purpose="reset")
-    except Exception as e:
-        traceback.print_exc()
-        return jsonify({"ok": False, "error": str(e)}), 500
-    return jsonify({"ok": True})
+  const fd = new FormData();
+  fd.append('pdf_file', currentUploadFile);
+  fd.append('pin', currentUploadPin);
+  fd.append('applicant_name', name);
+  fd.append('applicant_mobile', mobile);
 
-@app.route("/api/verify-otp", methods=["POST"])
-def verify_otp():
-    d = request.json or {}
-    email = str(d.get("email", "")).strip().lower()
-    otp = str(d.get("otp", "")).strip()
-    rec = find_user_by_email(email)
-    if not rec:
-        return jsonify({"ok": False, "error": "ਈਮੇਲ ਨਹੀਂ ਮਿਲੀ"}), 400
-    stored_otp = str(rec.get("reset_code", "")).strip()
-    if stored_otp != hashlib.sha256(otp.encode()).hexdigest():
-        return jsonify({"ok": False, "error": "OTP ਗਲਤ ਹੈ"}), 400
-    exp = str(rec.get("reset_expiry", "")).strip()
-    try:
-        exp_dt = datetime.strptime(exp, "%Y-%m-%d %H:%M:%S")
-        if datetime.now() > exp_dt:
-            return jsonify({"ok": False, "error": "OTP ਦੀ ਮਿਆਦ ਖਤਮ ਹੋ ਗਈ"}), 400
-    except Exception:
-        pass
-    return jsonify({"ok": True})
+  try {
+    const r = await fetch('/upload', { method: 'POST', body: fd, credentials: 'include' });
+    const j = await r.json();
+    if (!j.ok) {
+      errEl.textContent = j.error || 'Error';
+      btn.disabled = false;
+      btn.textContent = 'ਮੁੱਕਾ ਕਰੋ / Submit';
+      return;
+    }
+    document.getElementById('succTxNoPa').textContent = j.tx_no;
+    document.getElementById('succTxNoEn').textContent = j.tx_no;
+    lastFardB64 = j.fard_b64;
+    lastFardFilename = j.fard_filename;
+    lastReceiptB64 = j.receipt_b64;
+    lastReceiptFilename = j.receipt_filename;
+    document.getElementById('requestView').style.display = 'none';
+    document.getElementById('homeView').style.display = 'none';
+    document.getElementById('successView').style.display = 'block';
+    window.scrollTo({top: 0, behavior: 'smooth'});
+    await refreshMe();
+  } catch (err) {
+    errEl.textContent = err.message;
+    btn.disabled = false;
+    btn.textContent = 'ਮੁੱਕਾ ਕਰੋ / Submit';
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'ਮੁੱਕਾ ਕਰੋ / Submit';
+  }
+}
 
-@app.route("/api/reset-password", methods=["POST"])
-def reset_password():
-    d = request.json or {}
-    email = str(d.get("email", "")).strip().lower()
-    otp = str(d.get("otp", "")).strip()
-    password = str(d.get("password", ""))
-    rec = find_user_by_email(email)
-    if not rec:
-        return jsonify({"ok": False, "error": "ਈਮੇਲ ਨਹੀਂ ਮਿਲੀ"}), 400
-    stored_otp = str(rec.get("reset_code", "")).strip()
-    if stored_otp != hashlib.sha256(otp.encode()).hexdigest():
-        return jsonify({"ok": False, "error": "OTP ਗਲਤ ਹੈ"}), 400
-    ok, msg = validate_password(password)
-    if not ok:
-        return jsonify({"ok": False, "error": msg}), 400
+let lastFardB64 = null;
+let lastFardFilename = 'Fard.pdf';
+let lastReceiptB64 = null;
+let lastReceiptFilename = 'Receipt.pdf';
 
-    sh = get_gsheet()
-    sh.update_cell(rec["_row"], COL_PASSWORD_HASH, hash_password(password))
-    sh.update_cell(rec["_row"], COL_RESET_CODE, "")
-    sh.update_cell(rec["_row"], COL_RESET_EXPIRY, "")
-    invalidate_cache()
-    return jsonify({"ok": True})
+function downloadB64(b64, filename){
+  const byteChars = atob(b64);
+  const byteNums = new Array(byteChars.length);
+  for (let i = 0; i < byteChars.length; i++) {
+    byteNums[i] = byteChars.charCodeAt(i);
+  }
+  const byteArr = new Uint8Array(byteNums);
+  const blob = new Blob([byteArr], {type: 'application/pdf'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 
-@app.route("/api/setup-pin", methods=["POST"])
-def setup_pin():
-    uid = session.get("user_id")
-    if not uid:
-        return jsonify({"ok": False, "error": "ਲੌਗਇਨ ਕਰੋ"}), 401
-    d = request.json or {}
-    pin = str(d.get("pin", "")).strip()
-    if not re.fullmatch(r"\d{6}", pin):
-        return jsonify({"ok": False, "error": "PIN 6 ਅੰਕਾਂ ਦਾ ਹੋਵੇ"}), 400
-    rec = find_user_by_id(uid)
-    if not rec:
-        return jsonify({"ok": False, "error": "ਯੂਜ਼ਰ ਨਹੀਂ ਮਿਲਿਆ"}), 404
-    sh = get_gsheet()
-    sh.update_cell(rec["_row"], COL_PAYMENT_PIN, hashlib.sha256(pin.encode()).hexdigest())
-    invalidate_cache()
-    return jsonify({"ok": True})
+function downloadFardFile(){
+  if (!lastFardB64) return;
+  downloadB64(lastFardB64, lastFardFilename || 'Fard.pdf');
+}
+function downloadReceiptFile(){
+  if (!lastReceiptB64) return;
+  downloadB64(lastReceiptB64, lastReceiptFilename || 'Receipt.pdf');
+}
 
-@app.route("/api/preview", methods=["POST"])
-def preview():
-    uid = session.get("user_id")
-    if not uid:
-        return jsonify({"ok": False, "error": "ਲੌਗਇਨ ਕਰੋ"}), 401
-    rec = find_user_by_id(uid)
-    if not rec:
-        return jsonify({"ok": False, "error": "ਯੂਜ਼ਰ ਨਹੀਂ ਮਿਲਿਆ"}), 404
-
-    pin = str(request.form.get("pin", "")).strip()
-    pin_hash = str(rec.get("payment_pin", "")).strip()
-    if not pin_hash:
-        return jsonify({"ok": False, "error": "ਪਹਿਲਾਂ PIN ਸੈੱਟ ਕਰੋ"}), 400
-    if hashlib.sha256(pin.encode()).hexdigest() != pin_hash:
-        return jsonify({"ok": False, "error": "PIN ਗਲਤ ਹੈ"}), 401
-
-    if "pdf_file" not in request.files:
-        return jsonify({"ok": False, "error": "ਫਾਈਲ ਨਹੀਂ ਮਿਲੀ"}), 400
-    f = request.files["pdf_file"]
-    data = f.read()
-    if not data:
-        return jsonify({"ok": False, "error": "ਖਾਲੀ ਫਾਈਲ"}), 400
-
-    try:
-        pages = count_pages(data)
-        preview_b64 = generate_preview_b64(data)
-        total = pages * PRICE_PER_PAGE
-        return jsonify({
-            "ok": True,
-            "pages": pages,
-            "total": total,
-            "preview_b64": preview_b64
-        })
-    except Exception as e:
-        traceback.print_exc()
-        return jsonify({"ok": False, "error": str(e)}), 500
-
-@app.route("/upload", methods=["POST"])
-def upload():
-    uid = session.get("user_id")
-    if not uid:
-        return jsonify({"ok": False, "error": "ਲੌਗਇਨ ਕਰੋ"}), 401
-    rec = find_user_by_id(uid)
-    if not rec:
-        return jsonify({"ok": False, "error": "ਯੂਜ਼ਰ ਨਹੀਂ ਮਿਲਿਆ"}), 404
-
-    pin = str(request.form.get("pin", "")).strip()
-    pin_hash = str(rec.get("payment_pin", "")).strip()
-    if not pin_hash:
-        return jsonify({"ok": False, "error": "ਪਹਿਲਾਂ PIN ਸੈੱਟ ਕਰੋ"}), 400
-    if hashlib.sha256(pin.encode()).hexdigest() != pin_hash:
-        return jsonify({"ok": False, "error": "PIN ਗਲਤ ਹੈ"}), 401
-
-    if "pdf_file" not in request.files:
-        return jsonify({"ok": False, "error": "ਫਾਈਲ ਨਹੀਂ ਮਿਲੀ"}), 400
-    f = request.files["pdf_file"]
-    data = f.read()
-    if not data:
-        return jsonify({"ok": False, "error": "ਖਾਲੀ ਫਾਈਲ"}), 400
-
-    applicant_name = str(request.form.get("applicant_name", "")).strip()
-    applicant_mobile = str(request.form.get("applicant_mobile", "")).strip()
-    if not applicant_name:
-        return jsonify({"ok": False, "error": "ਬਿਨੈਕਾਰ ਦਾ ਨਾਮ ਭਰੋ"}), 400
-    if not validate_mobile(applicant_mobile):
-        return jsonify({"ok": False, "error": "ਸਹੀ ਮੋਬਾਈਲ ਨੰਬਰ ਭਰੋ"}), 400
-
-    try:
-        pages = count_pages(data)
-        total_cost = pages * PRICE_PER_PAGE
-        wallet_before = float(rec.get("wallet", 0) or 0)
-        if wallet_before < total_cost:
-            return jsonify({"ok": False, "error": f"ਬਾਲੰਸ ਘੱਟ ਹੈ। ਲੋੜ: ₹{total_cost}"}), 400
-
-        fard_bytes, tx_no = process_pdf(data)
-        if not tx_no:
-            tx_no = "LRF26-" + str(random.randint(10000000, 99999999))
-
-        wallet_after = round(wallet_before - total_cost, 2)
-        update_wallet(rec["_row"], wallet_after)
-
-        now = datetime.now()
-        dt_str = now.strftime("%m/%d/%Y %I:%M:%S %p")
-        dt_str = re.sub(r"(\d{2}/\d{2}/\d{4}) 0(\d):", r"\1 \2:", dt_str)
-
-        receipt_bytes = generate_receipt_pdf(
-            tx_no=tx_no,
-            applicant_name=applicant_name,
-            mobile=applicant_mobile,
-            dt_str=dt_str,
-            fees=RECEIPT_FEES
-        )
-
-        log_transaction(
-            user=rec,
-            filename=f.filename,
-            pages=pages,
-            price_per_page=PRICE_PER_PAGE,
-            total_cost=total_cost,
-            wallet_before=wallet_before,
-            wallet_after=wallet_after,
-            status="success",
-            pin=pin
-        )
-
-        return jsonify({
-            "ok": True,
-            "tx_no": tx_no,
-            "pages": pages,
-            "total": total_cost,
-            "fard_b64": base64.b64encode(fard_bytes).decode("ascii"),
-            "fard_filename": f"Fard_{tx_no}.pdf",
-            "receipt_b64": base64.b64encode(receipt_bytes).decode("ascii"),
-            "receipt_filename": f"Receipt_{tx_no}.pdf"
-        })
-    except Exception as e:
-        traceback.print_exc()
-        return jsonify({"ok": False, "error": str(e)}), 500
-
-if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)), debug=False)
+function backToHome(){
+  document.getElementById('successView').style.display = 'none';
+  document.getElementById('requestView').style.display = 'none';
+  document.getElementById('homeView').style.display = 'block';
+  fileInput.value = '';
+  filePill.style.display = 'none';
+  statusBox.style.display = 'none';
+  window.scrollTo({top: 0, behavior: 'smooth'});
+}
+</script>
+</body>
+</html>
