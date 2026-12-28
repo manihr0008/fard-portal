@@ -1,14 +1,13 @@
 # -*- coding: utf-8 -*-
 """
 Fard PDF Portal - Final Backend
-- Extract transaction number (LRF26-xxxx) from uploaded PDF and name output Fard_<TX>.pdf
-- Full-width signature block copy (no right-side text cut)
-- Replace date inside Fard.pdf signature text box (annotation AP stream / content stream)
-- Clean Receipt.pdf edit (exact label-to-value bounds, no "Bank" cut, no Total Fees overflow)
-- Receipt Total Fees: 1 page = 25.00 (10 pages = 250.00, etc.)
-- Wallet deduction: 1 page = 10.00
-- Watermark removal, QR every page, reject unverified fard
-- Render keep-alive, Telegram bot, PIN setup/change, OTP, PLRS IDs
+- Wallet Recharge with Plans + Custom amount
+- Unique paise QR amount (e.g. 500.45), 5 min expiry
+- /qr.png served from repo + dynamic UPI URI
+- Telegram webhook auto-detects forwarded bank/UPI SMS & auto-credits wallet
+- Fard PDF (QR, full-width tick/signature box, date sync)
+- Receipt.pdf clean edit (1 page = 25.00)
+- Sheet exact columns + OTP + PIN + PLRS IDs
 """
 
 import io
@@ -28,7 +27,7 @@ from datetime import datetime, timedelta
 
 import gspread
 from google.oauth2.service_account import Credentials
-from flask import Flask, render_template, request, jsonify, session
+from flask import Flask, render_template, request, jsonify, session, send_file
 
 try:
     import pymupdf as fitz
@@ -39,6 +38,7 @@ except ImportError:
 BASE_DIR = Path(__file__).resolve().parent
 FARD_PATH = BASE_DIR / "Fard.pdf"
 RECEIPT_TEMPLATE_PATH = BASE_DIR / "Receipt.pdf"
+QR_IMAGE_PATH = BASE_DIR / "qr.png"
 
 QR_XREF = 50
 TICK_XREF = 45
@@ -49,6 +49,10 @@ ERASE_PAD = 1.5
 PRICE_PER_PAGE = 10           # Wallet deduction per page
 RECEIPT_PRICE_PER_PAGE = 25   # Receipt display fees per page (1 page = 25.00)
 MAX_UPLOAD = 60 * 1024 * 1024
+
+RECHARGE_EXPIRY_SECONDS = 300  # 5 minutes
+UPI_ID = os.environ.get("UPI_ID", "").strip()
+UPI_NAME = os.environ.get("UPI_NAME", "Online Service Portal").strip()
 
 SHEET_ID = os.environ.get("SHEET_ID", "")
 CRED_JSON = os.environ.get("GOOGLE_CREDENTIALS", "")
@@ -66,6 +70,68 @@ app.config["SESSION_COOKIE_SAMESITE"] = os.environ.get("COOKIE_SAMESITE", "None"
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=30)
 
+# ================= PENDING RECHARGE STORE =================
+_recharge_lock = threading.Lock()
+# order_id -> dict(user_id, mobile, base_amount, payable_amount, created_ts, expires_ts, status, matched_ts)
+pending_recharges = {}
+
+def _cleanup_expired_orders():
+    now = time.time()
+    with _recharge_lock:
+        for oid, ord_data in list(pending_recharges.items()):
+            if ord_data["status"] == "pending" and now > ord_data["expires_ts"]:
+                ord_data["status"] = "expired"
+
+def create_recharge_order(user_rec, base_amount):
+    _cleanup_expired_orders()
+    base_amount = round(float(base_amount), 2)
+    if base_amount < 300:
+        raise ValueError("ਘੱਟੋ-ਘੱਟ ₹300 ਦਾ ਰੀਚਾਰਜ ਕਰੋ")
+    if base_amount > 50000:
+        raise ValueError("ਵੱਧ ਤੋਂ ਵੱਧ ₹50000 ਤੱਕ ਰੀਚਾਰਜ ਕਰ ਸਕਦੇ ਹੋ")
+
+    now = time.time()
+    expires_ts = now + RECHARGE_EXPIRY_SECONDS
+
+    with _recharge_lock:
+        # Find unique 2-decimal paise between 1 and 99 not used by active pending orders
+        used_paise = set()
+        for o in pending_recharges.values():
+            if o["status"] == "pending" and o["expires_ts"] > now:
+                paise = int(round((float(o["payable_amount"]) - int(float(o["base_amount"]))) * 100))
+                used_paise.add(paise)
+
+        available = [p for p in range(1, 100) if p not in used_paise]
+        if not available:
+            raise RuntimeError("ਇਸ ਵੇਲੇ ਬਹੁਤ ਸਾਰੇ ਪੇਮੈਂਟ ਪੈਂਡਿੰਗ ਹਨ, 1 ਮਿੰਟ ਬਾਅਦ ਕੋਸ਼ਿਸ਼ ਕਰੋ")
+        paise = random.choice(available)
+        payable_amount = round(int(round(base_amount)) + (paise / 100.0), 2)
+
+        order_id = "RC" + str(int(now))[-6:] + str(random.randint(1000, 9999))
+        order = {
+            "order_id": order_id,
+            "user_id": str(user_rec.get("user_id", "")),
+            "name": user_rec.get("name", ""),
+            "mobile": user_rec.get("mobile", ""),
+            "row": user_rec.get("_row"),
+            "base_amount": base_amount,
+            "payable_amount": payable_amount,
+            "created_ts": now,
+            "expires_ts": expires_ts,
+            "status": "pending",
+            "matched_ts": None
+        }
+        pending_recharges[order_id] = order
+
+    upi_uri = ""
+    if UPI_ID:
+        upi_uri = (
+            f"upi://pay?pa={UPI_ID}&pn={UPI_NAME}"
+            f"&am={payable_amount:.2f}&cu=INR&tn={order_id}"
+        )
+
+    return order, upi_uri
+
 # ================= RENDER KEEP-ALIVE =================
 _keep_alive_started = False
 
@@ -80,7 +146,7 @@ def _keep_alive_loop():
             requests.get(ping_url, timeout=30)
         except Exception:
             pass
-        time.sleep(600)  # 10 min
+        time.sleep(600)
 
 def start_keep_alive():
     global _keep_alive_started
@@ -237,7 +303,7 @@ def send_otp_email(to_email, otp_code, purpose="verify"):
     if r.status_code >= 400:
         raise RuntimeError(f"Apps Script error {r.status_code}: {r.text[:200]}")
 
-# ================= UNVERIFIED FARD CHECK =================
+# ================= FARD PROCESSING =================
 def is_unverified_fard(doc):
     for pno in range(doc.page_count):
         page = doc[pno]
@@ -259,7 +325,6 @@ def is_unverified_fard(doc):
         return True
     return False
 
-# ================= WATERMARK =================
 def remove_watermark(doc):
     for pno in range(doc.page_count):
         page = doc[pno]
@@ -282,7 +347,6 @@ def remove_watermark(doc):
         except Exception:
             pass
 
-# ================= DATE & TX EXTRACTION =================
 def extract_upper_date_from_text(txt):
     m = re.search(r"upto date\s*(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})", txt, re.IGNORECASE)
     if not m:
@@ -295,22 +359,18 @@ def extract_tx_no_from_text(txt):
     if not txt:
         return None
     norm = re.sub(r"\s*[-–—]\s*", "-", txt)
-
     m = re.search(r"\b(LRF\d{2}-\d{4,})\b", norm, re.IGNORECASE)
     if m:
         return m.group(1).upper()
-
     m = re.search(
         r"(?:ਟ੍ਰਾਂਜੈਕਸ਼ਨ\s*ਨੰ\.?|ਟ੍ਰਾਂਸੈਕਸ਼ਨ\s*ਨੰ\.?|Transaction\s*(?:No|Number|ID)?\.?)\s*[:：\-]?\s*([A-Za-z0-9]+-[A-Za-z0-9]+)",
         norm, re.IGNORECASE
     )
     if m:
         return m.group(1).upper()
-
     m = re.search(r"\b([A-Z]{2,5}\d{0,2}-\d{5,})\b", norm)
     if m:
         return m.group(1).upper()
-
     return None
 
 def find_this_fard_bottom(page, ref_h, limit_y=None):
@@ -330,7 +390,6 @@ def find_this_fard_bottom(page, ref_h, limit_y=None):
                         bottom = r.y1 if bottom is None else max(bottom, r.y1)
     return bottom
 
-# ================= QR/TICK/SIGNATURE EXTRACTION =================
 def extract_reference():
     if not FARD_PATH.is_file():
         raise RuntimeError("Fard.pdf missing on server")
@@ -380,7 +439,6 @@ def extract_reference():
         sig_valid_rect = None
         kw = ("Signature valid", "Digitally signed", "Date:", "Reason:", "Location:", "Directorate of Land Records", "Punjab")
 
-        # Read normal text spans BEFORE baking
         for b in page.get_text("dict")["blocks"]:
             for l in b.get("lines", []):
                 for s in l.get("spans", []):
@@ -395,7 +453,6 @@ def extract_reference():
                         if r.y0 > ref_h * 0.4:
                             sig_rect = r if sig_rect is None else (sig_rect | r)
 
-        # Read Annotations BEFORE baking
         fallback_date_rect = None
         fallback_baseline_y = None
         fallback_fs = None
@@ -436,7 +493,6 @@ def extract_reference():
         except Exception:
             pass
 
-        # Fallback rawdict date rect
         if fallback_date_rect is None:
             raw = page.get_text("rawdict")
             for b in raw.get("blocks", []):
@@ -464,7 +520,6 @@ def extract_reference():
                     break
 
         upper_date = extract_upper_date_from_text(page.get_text())
-
         limit_y = (sig_valid_rect.y0 if sig_valid_rect is not None else (sig_rect.y0 if sig_rect else None))
         this_fard_bottom = find_this_fard_bottom(page, ref_h, limit_y=limit_y)
     finally:
@@ -477,7 +532,6 @@ def extract_reference():
     if sig_rect is None:
         sig_rect = fitz.Rect(600, 760, 960, 860)
 
-    # FULL RIGHT WIDTH so nothing gets cut on the right
     x0 = max(0.0, sig_rect.x0 - 20.0)
     x1 = ref_w - 1.0
     y1 = min(ref_h, sig_rect.y1 + 20.0)
@@ -490,7 +544,6 @@ def extract_reference():
     if y0 >= y1 - 2.0:
         y0 = max(0.0, sig_rect.y0 - 2.0)
 
-    # Ensure we don't overlap QR horizontally in same vertical band
     if qr_bbox is not None and (y0 < qr_bbox.y1 and y1 > qr_bbox.y0):
         if x0 < qr_bbox.x1 + 5.0:
             x0 = qr_bbox.x1 + 5.0
@@ -539,7 +592,6 @@ def count_pages(data):
     finally:
         doc.close()
 
-# ================= REPLACE DATE IN FARD PDF OBJECTS =================
 def replace_dates_in_pdf_objects(ref_doc, new_date_str):
     replaced = False
     old_pat_ascii = re.compile(rb"(?<!\d)\d{4}\.\d{1,2}\.\d{1,2}(?!\d)")
@@ -557,8 +609,6 @@ def replace_dates_in_pdf_objects(ref_doc, new_date_str):
         return m.group(0)
 
     page = ref_doc[0]
-
-    # 1. Annotations
     try:
         for annot in page.annots():
             content = annot.info.get("content", "") or ""
@@ -566,7 +616,6 @@ def replace_dates_in_pdf_objects(ref_doc, new_date_str):
                 new_content = re.sub(r"\d{4}\.\d{1,2}\.\d{1,2}", new_date_str, content)
                 annot.set_info(content=new_content)
                 replaced = True
-
             try:
                 t, v = ref_doc.xref_get_key(annot.xref, "RC")
                 if t != "null" and v and re.search(r"\d{4}\.\d{1,2}\.\d{1,2}", v):
@@ -575,7 +624,6 @@ def replace_dates_in_pdf_objects(ref_doc, new_date_str):
                     replaced = True
             except Exception:
                 pass
-
             try:
                 ap_type, ap_val = ref_doc.xref_get_key(annot.xref, "AP/N")
                 ap_xref = None
@@ -598,7 +646,6 @@ def replace_dates_in_pdf_objects(ref_doc, new_date_str):
     except Exception:
         pass
 
-    # 2. Page content streams
     for xref in page.get_contents():
         try:
             stream = ref_doc.xref_stream(xref)
@@ -611,7 +658,6 @@ def replace_dates_in_pdf_objects(ref_doc, new_date_str):
                 replaced = True
         except Exception:
             pass
-
     try:
         ref_doc.reload_page(page)
     except Exception:
@@ -624,7 +670,6 @@ def write_date_fallback_on_output(page, target_sig, sig_rect,
         return
     dd, mm, yyyy = date_tuple
     new_date_str = f"{int(yyyy):04d}.{int(mm):02d}.{int(dd):02d}"
-
     kx = target_sig.width / max(sig_rect.width, 1e-6)
     ky = target_sig.height / max(sig_rect.height, 1e-6)
 
@@ -671,14 +716,12 @@ def process_pdf(data):
     try:
         if doc.needs_pass:
             raise RuntimeError("Password protected PDF")
-
         if is_unverified_fard(doc):
             raise RuntimeError("ਇਹ ਗੈਰ ਪ੍ਰਮਾਣਿਤ ਫਰਦ ਹੈ (QR ਕੋਡ ਨਹੀਂ ਮਿਲਿਆ)। ਕਿਰਪਾ ਕਰਕੇ ਪ੍ਰਮਾਣਿਤ ਫਰਦ ਅੱਪਲੋਡ ਕਰੋ।")
 
         all_text = "\n".join(doc[p].get_text() for p in range(doc.page_count))
         date_tuple = extract_upper_date_from_text(all_text) or upper_date_ref
         tx_no = extract_tx_no_from_text(all_text)
-
         remove_watermark(doc)
 
         new_date_str = None
@@ -721,14 +764,9 @@ def process_pdf(data):
                         sig_rect.x0 * sx, sig_rect.y0 * sy,
                         sig_rect.x1 * sx, sig_rect.y1 * sy
                     ) & page.rect
-
                     if target_sig.width > 1 and target_sig.height > 1:
                         page.draw_rect(target_sig, color=None, fill=(1, 1, 1), overlay=True)
-                        page.show_pdf_page(
-                            target_sig, ref_doc2, 0,
-                            clip=sig_rect,
-                            overlay=True
-                        )
+                        page.show_pdf_page(target_sig, ref_doc2, 0, clip=sig_rect, overlay=True)
                         if (not replaced_in_ref) and date_tuple:
                             write_date_fallback_on_output(
                                 page, target_sig, sig_rect,
@@ -779,13 +817,8 @@ def _extract_row_groups(page):
                     bb = fitz.Rect(ch["bbox"])
                     org = ch["origin"]
                     chars.append({
-                        "c": c,
-                        "bbox": bb,
-                        "origin": org,
-                        "size": size,
-                        "font": font,
-                        "flags": flags,
-                        "y": org[1]
+                        "c": c, "bbox": bb, "origin": org,
+                        "size": size, "font": font, "flags": flags, "y": org[1]
                     })
     chars.sort(key=lambda x: (round(x["y"] / 6.0), x["bbox"].x0))
     rows = []
@@ -824,7 +857,6 @@ def generate_receipt_pdf(tx_no, applicant_name, mobile, dt_str, fees="25.00"):
     doc = fitz.open(str(RECEIPT_TEMPLATE_PATH))
     try:
         page = doc[0]
-
         try:
             for annot in list(page.annots() or []):
                 rect = fitz.Rect(annot.rect)
@@ -834,18 +866,11 @@ def generate_receipt_pdf(tx_no, applicant_name, mobile, dt_str, fees="25.00"):
             pass
 
         rows = _extract_row_groups(page)
-
         all_labels = [
-            "Request ID:",
-            "Bank Transaction ID:",
-            "Receipt Number:",
-            "Receipt Date:",
-            "Fard Transaction No:",
-            "Applicant Name:",
-            "Mobile Number:",
-            "Total Fees"
+            "Request ID:", "Bank Transaction ID:", "Receipt Number:",
+            "Receipt Date:", "Fard Transaction No:", "Applicant Name:",
+            "Mobile Number:", "Total Fees"
         ]
-
         replacements = {
             "Request ID:": (req_id, False),
             "Bank Transaction ID:": (bank_txn, False),
@@ -863,19 +888,16 @@ def generate_receipt_pdf(tx_no, applicant_name, mobile, dt_str, fees="25.00"):
         for label, (new_val, right_align) in replacements.items():
             matched_row = None
             l_start, l_end = -1, -1
-
             for row in rows:
                 s_idx, e_idx = _find_label_in_row(row["chars"], label)
                 if s_idx >= 0:
                     matched_row = row
                     l_start, l_end = s_idx, e_idx
                     break
-
             if not matched_row or l_start < 0:
                 continue
 
             row_chars = matched_row["chars"]
-
             next_label_start = len(row_chars)
             for other_label in all_labels:
                 if other_label == label:
@@ -885,7 +907,6 @@ def generate_receipt_pdf(tx_no, applicant_name, mobile, dt_str, fees="25.00"):
                     next_label_start = os_idx
 
             region_chars = row_chars[l_end:next_label_start]
-
             while region_chars and region_chars[0]["c"].strip() == "":
                 region_chars.pop(0)
 
@@ -897,10 +918,8 @@ def generate_receipt_pdf(tx_no, applicant_name, mobile, dt_str, fees="25.00"):
                     val_chars.append(ch)
                 elif not val_chars:
                     continue
-
             while val_chars and val_chars[-1]["c"].strip() == "":
                 val_chars.pop()
-
             if not val_chars:
                 continue
 
@@ -914,12 +933,7 @@ def generate_receipt_pdf(tx_no, applicant_name, mobile, dt_str, fees="25.00"):
             fs = max(6.0, min(14.0, first_ch["size"]))
             fontname = _font_to_base14(first_ch["font"], first_ch["flags"])
 
-            pad_rect = fitz.Rect(
-                old_rect.x0 - 0.3,
-                old_rect.y0 - 0.3,
-                old_rect.x1 + 0.5,
-                old_rect.y1 + 0.3
-            )
+            pad_rect = fitz.Rect(old_rect.x0 - 0.3, old_rect.y0 - 0.3, old_rect.x1 + 0.5, old_rect.y1 + 0.3)
             redact_jobs.append(pad_rect)
 
             if right_align:
@@ -944,14 +958,7 @@ def generate_receipt_pdf(tx_no, applicant_name, mobile, dt_str, fees="25.00"):
                 page.apply_redactions()
 
         for pt, text_val, fs, fontname in insert_jobs:
-            page.insert_text(
-                pt,
-                text_val,
-                fontsize=fs,
-                fontname=fontname,
-                color=(0, 0, 0),
-                overlay=True
-            )
+            page.insert_text(pt, text_val, fontsize=fs, fontname=fontname, color=(0, 0, 0), overlay=True)
 
         out = io.BytesIO()
         doc.save(out, garbage=3, deflate=True)
@@ -959,7 +966,7 @@ def generate_receipt_pdf(tx_no, applicant_name, mobile, dt_str, fees="25.00"):
     finally:
         doc.close()
 
-# ================= TELEGRAM =================
+# ================= TELEGRAM & SMS AUTO-RECHARGE =================
 tg_pending = {}
 
 def tg_send(chat_id, text):
@@ -974,16 +981,121 @@ def tg_send(chat_id, text):
     except Exception:
         traceback.print_exc()
 
+def parse_sms_amounts(text):
+    """Extract monetary amounts from bank/UPI SMS text."""
+    amounts = []
+    patterns = [
+        r"(?:Rs\.?|INR|₹)\s*([0-9]{1,6}(?:\.[0-9]{1,2})?)",
+        r"([0-9]{1,6}(?:\.[0-9]{1,2})?)\s*(?:Rs\.?|INR|₹)",
+    ]
+    for pat in patterns:
+        for m in re.finditer(pat, text, re.IGNORECASE):
+            try:
+                amounts.append(round(float(m.group(1)), 2))
+            except Exception:
+                pass
+    return amounts
+
+def try_auto_match_recharge_sms(text, msg_ts):
+    """
+    Check if SMS text matches any active pending recharge order within 5 min.
+    Returns matched order dict or None.
+    """
+    _cleanup_expired_orders()
+    low = text.lower()
+    # Ignore outgoing/debit messages
+    if any(bad in low for bad in ("debited", "sent rs", "withdrawn", "spent")):
+        return None
+
+    amounts = parse_sms_amounts(text)
+    if not amounts:
+        # Also look for plain decimal like 500.45 if Rs keyword missing
+        for m in re.finditer(r"\b(\d{3,5}\.\d{2})\b", text):
+            try:
+                amounts.append(round(float(m.group(1)), 2))
+            except Exception:
+                pass
+    if not amounts:
+        return None
+
+    now = time.time()
+    matched = None
+    with _recharge_lock:
+        for oid, order in list(pending_recharges.items()):
+            if order["status"] != "pending":
+                continue
+            if msg_ts > order["expires_ts"] + 5 or now > order["expires_ts"] + 30:
+                order["status"] = "expired"
+                continue
+            if msg_ts < order["created_ts"] - 30:
+                continue
+            pay_amt = round(float(order["payable_amount"]), 2)
+            for amt in amounts:
+                if abs(amt - pay_amt) < 0.005:
+                    order["status"] = "completed"
+                    order["matched_ts"] = now
+                    matched = dict(order)
+                    break
+            if matched:
+                break
+    return matched
+
+def credit_matched_recharge(order):
+    rec = find_user_by_id(order["user_id"]) or find_user_by_mobile(order["mobile"])
+    if not rec:
+        return False, "User not found"
+    old_wallet = float(rec.get("wallet", 0) or 0)
+    base_amount = float(order["base_amount"])
+    new_wallet = round(old_wallet + base_amount, 2)
+    update_wallet(rec["_row"], new_wallet)
+    log_transaction(
+        user=rec,
+        filename=f"UPI Recharge ({order['order_id']})",
+        pages=0,
+        price_per_page=0,
+        total_cost=base_amount,
+        wallet_before=old_wallet,
+        wallet_after=new_wallet,
+        status="recharge_success",
+        pin=""
+    )
+    return True, new_wallet
+
 @app.route("/telegram/webhook", methods=["POST"])
 def telegram_webhook():
     data = request.json or {}
     msg = data.get("message") or data.get("edited_message") or {}
     chat_id = (msg.get("chat") or {}).get("id")
     text = (msg.get("text") or "").strip()
+    msg_ts = msg.get("date") or int(time.time())
     if not chat_id or not text:
         return "ok", 200
 
-    if TELEGRAM_ADMIN_CHAT_ID and str(chat_id) != str(TELEGRAM_ADMIN_CHAT_ID):
+    # Check if this message looks like a forwarded bank/UPI SMS for auto-recharge
+    # Allow from admin chat or any chat if it strictly matches an active pending order
+    is_admin_chat = (not TELEGRAM_ADMIN_CHAT_ID) or (str(chat_id) == str(TELEGRAM_ADMIN_CHAT_ID))
+
+    if not text.startswith("/"):
+        matched_order = try_auto_match_recharge_sms(text, float(msg_ts))
+        if matched_order:
+            ok, result = credit_matched_recharge(matched_order)
+            if ok:
+                tg_send(chat_id,
+                    f"✅ <b>Auto Wallet Recharge Successful!</b>\n"
+                    f"━━━━━━━━━━━━━━━\n"
+                    f"Order ID: <code>{matched_order['order_id']}</code>\n"
+                    f"User: {matched_order['name']} ({matched_order['user_id']})\n"
+                    f"Mobile: {matched_order['mobile']}\n"
+                    f"Received UPI: <b>₹{matched_order['payable_amount']:.2f}</b>\n"
+                    f"Wallet Added: <b>+₹{matched_order['base_amount']:.2f}</b>\n"
+                    f"New Balance: <b>₹{result:.2f}</b>\n"
+                    f"━━━━━━━━━━━━━━━"
+                )
+            else:
+                tg_send(chat_id, f"⚠️ Payment matched for {matched_order['order_id']} but credit failed: {result}")
+            return "ok", 200
+
+    if not is_admin_chat:
         return "ok", 200
 
     if text == "/id":
@@ -993,14 +1105,14 @@ def telegram_webhook():
     if text == "/start":
         tg_send(chat_id,
             "Fard Portal Admin Bot\n\n"
-            "Tareeqa:\n"
+            "Auto-Recharge: Bank/UPI SMS forward hone par exact amount match karke wallet auto-recharge ho jayega.\n\n"
+            "Manual Recharge:\n"
             "1) Mobile number bhejo (10 digits)\n"
             "2) Bot user details dikhayega\n"
-            "3) Amount bhejo (jaise 1000)\n"
+            "3) Amount bhejo (jaise 500)\n"
             "4) Admin PIN bhejo\n\n"
             "History:\n"
-            "/history &lt;mobile&gt; — aaj di history\n"
-            "/history &lt;mobile&gt; &lt;dd-mm-yyyy&gt; — kisi din di history\n\n"
+            "/history &lt;mobile&gt; [dd-mm-yyyy]\n\n"
             "Commands: /id, /cancel"
         )
         return "ok", 200
@@ -1015,8 +1127,7 @@ def telegram_webhook():
         if len(parts) < 2 or not re.fullmatch(r"[6-9]\d{9}", parts[1]):
             tg_send(chat_id,
                 "Format: /history &lt;mobile&gt; [dd-mm-yyyy]\n"
-                "Example: /history 9876543210\n"
-                "Example: /history 9876543210 25-12-2026"
+                "Example: /history 9876543210"
             )
             return "ok", 200
 
@@ -1063,7 +1174,6 @@ def telegram_webhook():
             f"📱 {mobile}\n"
             f"━━━━━━━━━━━━━━━\n"
         )
-
         if not user_txs:
             tg_send(chat_id, header + "\nਇਸ ਦਿਨ ਕੋਈ ਟ੍ਰਾਂਜੈਕਸ਼ਨ ਨਹੀਂ")
             return "ok", 200
@@ -1082,14 +1192,14 @@ def telegram_webhook():
             wa = tx.get("wallet_after", "")
             pin = tx.get("pin", "")
             status = tx.get("status", "")
-            status_icon = "✅" if status == "success" else "❌"
-            status_pa = "ਸਫਲ" if status == "success" else status
-            total_spent += cost if status == "success" else 0
-
+            status_icon = "✅" if status in ("success", "recharge_success") else "❌"
+            status_pa = "ਸਫਲ" if status in ("success", "recharge_success") else status
+            if status == "success":
+                total_spent += cost
             lines.append(
                 f"\n📄 <b>{fname}</b>\n"
                 f"   🕐 {dt.strftime('%H:%M')}\n"
-                f"   📑 {pages} ਪੇਜ | ₹{cost} ਕੱਟੇ\n"
+                f"   📑 {pages} ਪੇਜ | ₹{cost}\n"
                 f"   💰 ਬਾਲੰਸ: ₹{wb} → ₹{wa}\n"
                 f"   🔐 PIN: {pin}\n"
                 f"   {status_icon} {status_pa}"
@@ -1101,7 +1211,6 @@ def telegram_webhook():
             f"ਕੁੱਲ ਖਰਚ: ₹{total_spent}\n"
             f"ਮੌਜੂਦਾ ਬਾਲੰਸ: ₹{wallet}"
         )
-
         full_text = header + "".join(lines) + footer
         if len(full_text) > 3800:
             tg_send(chat_id, header + "".join(lines))
@@ -1110,15 +1219,14 @@ def telegram_webhook():
             tg_send(chat_id, full_text)
         return "ok", 200
 
+    # Manual Admin Recharge Flow
     state = tg_pending.get(chat_id)
-
     if not state:
         if re.fullmatch(r"[6-9]\d{9}", text):
             rec = find_user_by_mobile(text)
             if not rec:
                 tg_send(chat_id, f"❌ Mobile {text} koi user nahi mila")
                 return "ok", 200
-
             wallet = float(rec.get("wallet", 0) or 0)
             tg_send(chat_id,
                 f"👤 <b>User Details</b>\n"
@@ -1148,7 +1256,6 @@ def telegram_webhook():
         except Exception:
             tg_send(chat_id, "❌ Amount sahi nahi hai. Number bhejo (jaise 1000)")
             return "ok", 200
-
         rec = find_user_by_mobile(state["mobile"])
         tg_send(chat_id,
             f"Amount: <b>₹{amount}</b>\n"
@@ -1164,18 +1271,15 @@ def telegram_webhook():
         if text != ADMIN_PIN:
             tg_send(chat_id, "❌ PIN galat hai. Dobara bhejo ya /cancel likho")
             return "ok", 200
-
         info = tg_pending.pop(chat_id)
         rec = find_user_by_mobile(info["mobile"])
         if not rec:
             tg_send(chat_id, "❌ User ab nahi mila")
             return "ok", 200
-
         try:
             old = float(rec.get("wallet", 0) or 0)
             new = round(old + info["amount"], 2)
             update_wallet(rec["_row"], new)
-
             tg_send(chat_id,
                 f"✅ <b>Wallet Recharge Successful</b>\n"
                 f"━━━━━━━━━━━━━━━\n"
@@ -1196,15 +1300,82 @@ def telegram_webhook():
 def home():
     return render_template("index.html")
 
+@app.route("/qr.png")
+def serve_qr():
+    if QR_IMAGE_PATH.is_file():
+        return send_file(str(QR_IMAGE_PATH), mimetype="image/png")
+    return jsonify({"ok": False, "error": "qr.png not found"}), 404
+
 @app.route("/healthz")
 def healthz():
     return {
         "ok": True,
         "fard_ready": FARD_PATH.is_file(),
         "receipt_template_ready": RECEIPT_TEMPLATE_PATH.is_file(),
+        "qr_png_ready": QR_IMAGE_PATH.is_file(),
         "apps_script": bool(APPS_SCRIPT_URL),
         "telegram": bool(TELEGRAM_BOT_TOKEN)
     }
+
+@app.route("/api/recharge/create", methods=["POST"])
+def recharge_create():
+    uid = session.get("user_id")
+    if not uid:
+        return jsonify({"ok": False, "error": "ਲੌਗਇਨ ਕਰੋ"}), 401
+    rec = find_user_by_id(uid)
+    if not rec:
+        return jsonify({"ok": False, "error": "ਯੂਜ਼ਰ ਨਹੀਂ ਮਿਲਿਆ"}), 404
+
+    d = request.json or {}
+    try:
+        amount = float(d.get("amount", 0))
+    except Exception:
+        return jsonify({"ok": False, "error": "ਸਹੀ ਰਕਮ ਭਰੋ"}), 400
+
+    try:
+        order, upi_uri = create_recharge_order(rec, amount)
+        return jsonify({
+            "ok": True,
+            "order_id": order["order_id"],
+            "base_amount": order["base_amount"],
+            "payable_amount": f"{order['payable_amount']:.2f}",
+            "expires_in": RECHARGE_EXPIRY_SECONDS,
+            "upi_uri": upi_uri,
+            "has_qr_png": QR_IMAGE_PATH.is_file()
+        })
+    except ValueError as ve:
+        return jsonify({"ok": False, "error": str(ve)}), 400
+    except Exception as e:
+        traceback.print_exc()
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+@app.route("/api/recharge/status", methods=["GET"])
+def recharge_status():
+    uid = session.get("user_id")
+    if not uid:
+        return jsonify({"ok": False, "error": "login required"}), 401
+    order_id = (request.args.get("order_id") or "").strip()
+    _cleanup_expired_orders()
+    with _recharge_lock:
+        order = pending_recharges.get(order_id)
+        if not order or str(order.get("user_id")) != str(uid):
+            return jsonify({"ok": False, "error": "Order not found"}), 404
+        order_copy = dict(order)
+
+    now = time.time()
+    seconds_left = max(0, int(order_copy["expires_ts"] - now))
+    rec = find_user_by_id(uid)
+    wallet = float(rec.get("wallet", 0) or 0) if rec else 0.0
+
+    return jsonify({
+        "ok": True,
+        "order_id": order_copy["order_id"],
+        "base_amount": order_copy["base_amount"],
+        "payable_amount": f"{order_copy['payable_amount']:.2f}",
+        "status": order_copy["status"],
+        "seconds_left": seconds_left,
+        "wallet": wallet
+    })
 
 @app.route("/api/register", methods=["POST"])
 def register():
@@ -1239,7 +1410,6 @@ def register():
             "name": name, "father_name": father, "mobile": mobile,
             "gmail": gmail, "address": address, "password": password
         })
-
         try:
             send_otp_email(gmail, otp, purpose="verify")
         except Exception as mail_err:
@@ -1383,12 +1553,10 @@ def setup_pin():
 
     if not re.fullmatch(r"\d{6}", pin):
         return jsonify({"ok": False, "error": "PIN 6 ਅੰਕਾਂ ਦਾ ਹੋਵੇ"}), 400
-
     try:
         rec = find_user_by_id(uid)
         if not rec:
             return jsonify({"ok": False, "error": "user not found"}), 404
-
         stored_pin = rec.get("payment_pin", "")
         if stored_pin:
             if not re.fullmatch(r"\d{6}", old_pin):
@@ -1575,7 +1743,6 @@ def upload():
         now = datetime.now()
         dt_str = now.strftime("%m/%d/%Y %I:%M:%S %p")
         dt_str = re.sub(r"(\d{2}/\d{2}/\d{4}) 0(\d):", r"\1 \2:", dt_str)
-
         receipt_fees = f"{pages * RECEIPT_PRICE_PER_PAGE:.2f}"
 
         receipt_bytes = generate_receipt_pdf(
