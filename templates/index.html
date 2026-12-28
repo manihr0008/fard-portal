@@ -440,7 +440,7 @@
   </main>
 </div>
 
-<!-- WALLET RECHARGE MODAL (100% Dynamic QR, no static qr.png) -->
+<!-- WALLET RECHARGE MODAL -->
 <div id="walletModal" class="modal-bg">
   <div class="modal-box">
     <h3>💰 Wallet Recharge</h3>
@@ -762,6 +762,9 @@ async function doAuth(){
   }
 }
 
+/* ==== PIN-SETUP GUARD (prevents modal reopening while refresh is in flight) ==== */
+let pinSetupJustSaved = false;
+
 async function refreshMe(){
   try {
     const r = await fetch('/api/me', { credentials: 'include' });
@@ -773,7 +776,8 @@ async function refreshMe(){
         j.user.name + '<br><span style="font-size:9px;opacity:.75;">' + j.user.user_id + '</span>';
       document.getElementById('walletBox').textContent = '₹' + j.user.wallet;
       document.getElementById('wmCurrentWallet').textContent = '₹' + j.user.wallet;
-      if (!j.user.has_pin) {
+      // Only auto-open PIN setup if the user has NOT just saved a PIN
+      if (!j.user.has_pin && !pinSetupJustSaved) {
         setTimeout(openPinSetup, 800);
       }
     } else {
@@ -792,7 +796,7 @@ async function doLogout(){
 }
 refreshMe();
 
-/* ================= WALLET RECHARGE FLOW (Dynamic QR only) ================= */
+/* ================= WALLET RECHARGE FLOW ================= */
 let rechargeTimerInt = null;
 let rechargePollInt = null;
 let activeOrderId = null;
@@ -1037,6 +1041,7 @@ async function fpResetPw(){
 
 const pinModal = document.getElementById('pinModal');
 function openPinSetup(){
+  if (pinModal.style.display === 'flex') return;  // already open — don't reset
   pinModal.style.display = 'flex';
   document.getElementById('pinMsg').textContent = '';
   document.getElementById('pinMsg').className = 'err';
@@ -1046,6 +1051,7 @@ function openPinSetup(){
 }
 function closePinSetup(){ pinModal.style.display = 'none'; }
 
+/* ==== FIXED savePin(): sets guard flag + refreshes user state ==== */
 async function savePin(){
   const p1 = getOtpValue(PIN1_IDS);
   const p2 = getOtpValue(PIN2_IDS);
@@ -1059,10 +1065,15 @@ async function savePin(){
       body: JSON.stringify({ pin: p1 })
     });
     const j = await r.json();
-    if (!j.ok) { msg.textContent = j.error; return; }
+    if (!j.ok) { msg.textContent = j.error || 'Error'; return; }
     msg.className = 'ok';
     msg.textContent = '✅ PIN ਸੈੱਟ ਹੋ ਗਿਆ!';
-    setTimeout(closePinSetup, 900);
+    pinSetupJustSaved = true;                 // block the guard so modal can't reopen
+    setTimeout(() => {
+      closePinSetup();
+      refreshMe();                             // re-fetch /api/me to update has_pin
+      setTimeout(() => { pinSetupJustSaved = false; }, 3000);
+    }, 900);
   } catch (e) {
     msg.textContent = 'Network error: ' + e.message;
   }
@@ -1219,8 +1230,6 @@ async function submitFinalRequest(){
     await refreshMe();
   } catch (err) {
     errEl.textContent = err.message;
-    btn.disabled = false;
-    btn.textContent = 'ਮੁੱਕਾ ਕਰੋ / Submit';
   } finally {
     btn.disabled = false;
     btn.textContent = 'ਮੁੱਕਾ ਕਰੋ / Submit';
