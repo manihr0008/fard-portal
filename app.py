@@ -4,7 +4,7 @@ Fard PDF Portal - Final Backend
 - Extract transaction number (LRF26-xxxx) from uploaded PDF and name output Fard_<TX>.pdf
 - Replace date inside Fard.pdf signature text box (annotation AP stream / content stream)
 - Bake Fard.pdf annotations + show_pdf_page copy (Tick + text box with new date)
-- Fallback visual date patch on output page
+- Clean erase old signature block without touching 'This fard...' line above
 - Watermark removal
 - QR on every page
 - Reject unverified fard (no QR)
@@ -294,15 +294,12 @@ def extract_upper_date_from_text(txt):
 def extract_tx_no_from_text(txt):
     if not txt:
         return None
-    # Normalize spaces around dashes
     norm = re.sub(r"\s*[-–—]\s*", "-", txt)
 
-    # 1) Direct LRF26-06351149 pattern
     m = re.search(r"\b(LRF\d{2}-\d{4,})\b", norm, re.IGNORECASE)
     if m:
         return m.group(1).upper()
 
-    # 2) After 'ਟ੍ਰਾਂਜੈਕਸ਼ਨ ਨੰ:' / 'ਟ੍ਰਾਂਸੈਕਸ਼ਨ ਨੰ:' / 'Transaction No'
     m = re.search(
         r"(?:ਟ੍ਰਾਂਜੈਕਸ਼ਨ\s*ਨੰ\.?|ਟ੍ਰਾਂਸੈਕਸ਼ਨ\s*ਨੰ\.?|Transaction\s*(?:No|Number|ID)?\.?)\s*[:：\-]?\s*([A-Za-z0-9]+-[A-Za-z0-9]+)",
         norm, re.IGNORECASE
@@ -310,12 +307,26 @@ def extract_tx_no_from_text(txt):
     if m:
         return m.group(1).upper()
 
-    # 3) Generic ABC26-123456 pattern
     m = re.search(r"\b([A-Z]{2,5}\d{0,2}-\d{5,})\b", norm)
     if m:
         return m.group(1).upper()
 
     return None
+
+def find_this_fard_bottom(page, ref_h):
+    """Find bottom y of 'This fard... / halka patwari' line."""
+    bottom = None
+    for b in page.get_text("dict")["blocks"]:
+        for l in b.get("lines", []):
+            for s in l.get("spans", []):
+                t = s.get("text", "")
+                low = t.lower()
+                if ("halka patwari" in low or "upto date" in low or
+                    "record updated" in low or "is as per record" in low):
+                    r = fitz.Rect(s["bbox"])
+                    if r.y0 > ref_h * 0.3:
+                        bottom = r.y1 if bottom is None else max(bottom, r.y1)
+    return bottom
 
 # ================= QR/TICK/SIGNATURE EXTRACTION =================
 def extract_reference():
@@ -364,14 +375,20 @@ def extract_reference():
                     break
 
         sig_rect = fitz.Rect(tick_bbox) if tick_bbox is not None else None
+        sig_valid_rect = None
         kw = ("Signature valid", "Digitally signed", "Date:", "Reason:", "Location:", "Directorate of Land Records")
         for b in page.get_text("dict")["blocks"]:
             for l in b.get("lines", []):
                 for s in l.get("spans", []):
                     t = s.get("text", "")
+                    if "Signature valid" in t:
+                        sig_valid_rect = fitz.Rect(s["bbox"])
                     if any(k.lower() in t.lower() for k in kw):
                         r = fitz.Rect(s["bbox"])
                         sig_rect = r if sig_rect is None else (sig_rect | r)
+
+        # Find bottom of 'This fard...' line so we NEVER include its descenders
+        this_fard_bottom = find_this_fard_bottom(page, ref_h)
 
         # Annotations (FreeText/Text Box)
         fallback_date_rect = None
@@ -451,11 +468,22 @@ def extract_reference():
     if sig_rect is None:
         sig_rect = fitz.Rect(600, 760, 960, 860)
 
+    # Tight top clamp: do NOT include 'This fard / halka patwari' line above
+    min_top = None
+    if this_fard_bottom is not None:
+        min_top = this_fard_bottom + 0.5
+    if sig_valid_rect is not None:
+        sv_top = sig_valid_rect.y0 - 0.3
+        min_top = sv_top if min_top is None else max(min_top, sv_top)
+
+    if min_top is not None:
+        sig_rect.y0 = max(sig_rect.y0, min_top)
+
     sig_rect = fitz.Rect(
-        max(0, sig_rect.x0 - 3),
-        max(0, sig_rect.y0 - 3),
-        min(ref_w, sig_rect.x1 + 3),
-        min(ref_h, sig_rect.y1 + 3)
+        max(0, sig_rect.x0 - 2),
+        max(0, sig_rect.y0),
+        min(ref_w, sig_rect.x1 + 2),
+        min(ref_h, sig_rect.y1 + 2)
     )
 
     return (qr_bytes, qr_bbox, ref_w, ref_h, upper_date, sig_rect,
@@ -677,19 +705,38 @@ def process_pdf(data):
                 page.insert_image(qr_rect, stream=qr_bytes, overlay=True, keep_proportion=True)
 
                 if pno == 0:
+                    # Dynamic clamp below 'This fard / halka patwari' line on output page
+                    out_fard_bottom = find_this_fard_bottom(page, ph)
+                    clip_sig = fitz.Rect(sig_rect)
+
+                    if out_fard_bottom is not None:
+                        min_y0_out = out_fard_bottom + 0.5
+                        min_y0_ref = sig_rect.y0 + (min_y0_out - min_y0_out) / max(sy, 1e-6)
+                        # Calculate target y0 from sig_rect first
+                        cand_y0 = sig_rect.y0 * sy
+                        if cand_y0 < min_y0_out:
+                            delta_ref = (min_y0_out - cand_y0) / max(sy, 1e-6)
+                            clip_sig.y0 = min(clip_sig.y1 - 1.0, clip_sig.y0 + delta_ref)
+
                     target_sig = fitz.Rect(
-                        sig_rect.x0 * sx, sig_rect.y0 * sy,
-                        sig_rect.x1 * sx, sig_rect.y1 * sy
+                        clip_sig.x0 * sx, clip_sig.y0 * sy,
+                        clip_sig.x1 * sx, clip_sig.y1 * sy
                     ) & page.rect
+
                     if target_sig.width > 1 and target_sig.height > 1:
+                        # White erase old signature block (safe now since top is below 'This fard')
+                        page.draw_rect(target_sig, color=None, fill=(1, 1, 1), overlay=True)
+
+                        # Paste fresh signature block from Fard.pdf
                         page.show_pdf_page(
                             target_sig, ref_doc2, 0,
-                            clip=sig_rect,
+                            clip=clip_sig,
                             overlay=True
                         )
+
                         if (not replaced_in_ref) and date_tuple:
                             write_date_fallback_on_output(
-                                page, target_sig, sig_rect,
+                                page, target_sig, clip_sig,
                                 fallback_date_rect, fallback_baseline_y, fallback_fs,
                                 date_tuple
                             )
@@ -1114,7 +1161,6 @@ def logout():
     session.pop("user_id", None)
     return jsonify({"ok": True})
 
-# ================= UPDATED PIN SETUP / CHANGE =================
 @app.route("/api/setup-pin", methods=["POST"])
 def setup_pin():
     uid = session.get("user_id")
@@ -1311,7 +1357,6 @@ def upload():
         tx_id = log_transaction(rec, filename, pages, PRICE_PER_PAGE, total,
                                 wallet, new_bal, status="success", pin=pin)
 
-        # Output filename: Fard_<TX>.pdf agar tx_no mile
         if tx_no:
             safe_tx = re.sub(r"[^A-Za-z0-9\-_]", "", tx_no)
             download_name = f"Fard_{safe_tx}.pdf"
