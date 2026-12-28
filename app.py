@@ -1,12 +1,11 @@
 # -*- coding: utf-8 -*-
 """
 Fard PDF Portal - Final Backend
-- Stamp uploaded Fard's date (YYYY.MM.DD from PDF) + LIVE upload time (HH:MM:SS +05:30)
-- Patch FreeText Annotation AP stream (/AP/N) + /Contents BEFORE bake() so text box is edited
+- Fix: Removed invalid 'annots=True' from show_pdf_page
+- Bake Fard.pdf annotations first, then stamp date (YYYY.MM.DD from PDF) + LIVE upload time (HH:MM:SS +05:30)
 - Extract transaction number (LRF26-xxxx) from uploaded PDF and name output Fard_<TX>.pdf
-- Bake Fard.pdf annotations + show_pdf_page copy (Tick + text box) without touching line above
-- Watermark removal
-- QR on every page
+- Clean clamp below 'This fard / halka patwari' line (no descender dots)
+- Watermark removal, QR on every page
 - Reject unverified fard (no QR)
 - Render keep-alive background thread (ping /healthz every 10 min)
 - Telegram bot: wallet recharge + history
@@ -425,7 +424,7 @@ def extract_reference():
     sig_rect = fitz.Rect(
         max(0, sig_rect.x0 - 2),
         max(0, sig_rect.y0),
-        min(ref_w - 2, max(sig_rect.x1 + 2, ref_w - 25)),
+        min(ref_w - 2, max(sig_rect.x1 + 2, ref_w - 20)),
         min(ref_h - 1, sig_rect.y1 + 15)
     )
 
@@ -470,233 +469,104 @@ def count_pages(data):
     finally:
         doc.close()
 
-# ================= STAMP DATE+TIME (ANNOTATION AP + CONTENT + FALLBACK) =================
-def stamp_datetime_on_ref_page(page, stamp_str, ref_w, ref_h, sig_rect=None, tick_bbox=None):
-    patched = False
-    stamp_b = stamp_str.encode("ascii", "ignore")
+# ================= STAMP DATE+TIME AFTER BAKE =================
+def stamp_datetime_on_ref_page(page, stamp_str, ref_w, ref_h):
+    x_start = None
+    y_base = None
+    fs = None
 
-    # 1. Annotations (FreeText Text Box)
-    try:
-        annots = list(page.annots() or [])
-    except Exception:
-        annots = []
+    # 1. rawdict search for "Date:"
+    raw = page.get_text("rawdict")
+    for b in raw.get("blocks", []):
+        for l in b.get("lines", []):
+            chars = []
+            for s in l.get("spans", []):
+                sp_fs = s.get("size", 7.0)
+                for ch in s.get("chars", []):
+                    chars.append((ch["c"], fitz.Rect(ch["bbox"]), ch["origin"], sp_fs))
+            if not chars:
+                continue
+            line_str = "".join(c[0] for c in chars)
+            low = line_str.lower()
+            if "date" in low and chars[0][1].y0 > ref_h * 0.35:
+                idx = low.find("date")
+                j = idx + 4
+                while j < len(chars) and chars[j][0].isspace():
+                    j += 1
+                if j < len(chars) and chars[j][0] == ":":
+                    j += 1
+                last_c = chars[min(j - 1, len(chars) - 1)]
+                x_start = last_c[1].x1 + 2.0
+                y_base = last_c[2][1]
+                fs = max(5.0, min(10.0, float(last_c[3])))
+                break
+        if x_start is not None:
+            break
 
-    for annot in annots:
-        try:
-            content = annot.info.get("content", "") or ""
-            low = content.lower()
-            is_target = ("date" in low or "signature valid" in low or "digitally signed" in low or "reason" in low)
-
-            ap_patched = False
-            try:
-                ap_type, ap_val = page.parent.xref_get_key(annot.xref, "AP/N")
-                ap_xref = None
-                if ap_type == "xref":
-                    ap_xref = int(ap_val.split()[0])
-                elif ap_type == "dict":
-                    m = re.search(r"/N\s+(\d+)\s+0\s+R", ap_val)
-                    if m:
-                        ap_xref = int(m.group(1))
-                if ap_xref:
-                    stream = page.parent.xref_stream(ap_xref)
-                    if stream:
-                        ns = re.sub(
-                            rb"\(\s*(?:\d{4}\.\d{1,2}\.\d{1,2}|\d{1,2}:\d{2}:\d{2})[^)]*\)",
-                            b"()",
-                            stream
-                        )
-                        ns2 = re.sub(
-                            rb"\(\s*Date\s*:[^)]*\)",
-                            lambda m: b"(Date: " + stamp_b + b")",
-                            ns
-                        )
-                        if ns2 != stream:
-                            page.parent.update_stream(ap_xref, ns2)
-                            ap_patched = True
-            except Exception:
-                traceback.print_exc()
-
-            if ap_patched:
-                patched = True
-                if is_target:
-                    if re.search(r"(?i)date\s*:", content):
-                        new_content = re.sub(
-                            r"(?i)date\s*:[^\n]*",
-                            f"Date: {stamp_str}",
-                            content
-                        )
-                    else:
-                        new_content = content + f"\nDate: {stamp_str}"
-                    annot.set_info(content=new_content)
-            elif is_target:
-                if re.search(r"(?i)date\s*:", content):
-                    new_content = re.sub(
-                        r"(?i)date\s*:[^\n]*",
-                        f"Date: {stamp_str}",
-                        content
-                    )
-                else:
-                    new_content = content + f"\nDate: {stamp_str}"
-                annot.set_info(content=new_content)
-
-                try:
-                    rc_type, rc_val = page.parent.xref_get_key(annot.xref, "RC")
-                    if rc_type != "null" and rc_val:
-                        nv = re.sub(
-                            r"(?i)(Date\s*:).*?(?=<|$)",
-                            lambda m: f"{m.group(1)} {stamp_str}",
-                            rc_val
-                        )
-                        page.parent.xref_set_key(annot.xref, "RC", nv)
-                except Exception:
-                    pass
-                try:
-                    page.parent.xref_set_key(annot.xref, "AP", "null")
-                except Exception:
-                    pass
-                try:
-                    annot.update()
-                    patched = True
-                except Exception:
-                    traceback.print_exc()
-        except Exception:
-            traceback.print_exc()
-
-    # 2. Page content streams
-    if not patched:
-        for xref in page.get_contents():
-            try:
-                stream = page.parent.xref_stream(xref)
-                if not stream:
-                    continue
-                ns = re.sub(
-                    rb"\(\s*(?:\d{4}\.\d{1,2}\.\d{1,2}|\d{1,2}:\d{2}:\d{2})[^)]*\)",
-                    b"()",
-                    stream
-                )
-                ns2 = re.sub(
-                    rb"\(\s*Date\s*:[^)]*\)",
-                    lambda m: b"(Date: " + stamp_b + b")",
-                    ns
-                )
-                if ns2 != stream:
-                    page.parent.update_stream(xref, ns2)
-                    patched = True
-            except Exception:
-                pass
-
-    # 3. Text span / search_for fallback
-    if not patched:
-        dr = None
-        fs = None
-        y_base = None
-        x_start = None
-
-        rects = []
-        try:
-            rects = page.search_for("Date:")
-        except Exception:
-            rects = []
+    # 2. search_for fallback
+    if x_start is None:
+        rects = page.search_for("Date:")
         if not rects:
-            try:
-                rects = page.search_for("Date")
-            except Exception:
-                rects = []
+            rects = page.search_for("Date")
+        rects = [r for r in (rects or []) if r.y0 > ref_h * 0.35]
         if rects:
-            dr = max([r for r in rects if r.y0 > ref_h * 0.35] or rects, key=lambda r: r.y0)
-            fs = max(5.0, min(9.0, dr.height * 0.85))
-            y_base = dr.y1 - fs * 0.2
+            dr = max(rects, key=lambda r: r.y0)
+            fs = max(5.0, min(10.0, dr.height * 0.85))
+            y_base = dr.y1 - fs * 0.18
             x_start = dr.x1 + 2.0
 
-        if dr is None:
-            best = None
-            for b in page.get_text("dict")["blocks"]:
-                for l in b.get("lines", []):
-                    for s in l.get("spans", []):
-                        t = s.get("text", "")
-                        if "date" in t.lower() and s["bbox"][1] > ref_h * 0.35:
-                            best = s
-            if best is not None:
-                dr = fitz.Rect(best["bbox"])
-                fs = max(5.0, min(9.0, float(best.get("size", 7.0))))
-                try:
-                    y_base = float(best["origin"][1])
-                except Exception:
-                    y_base = dr.y1 - fs * 0.2
-                txt = best.get("text", "")
-                idx = txt.lower().find("date")
-                if idx >= 0:
-                    prefix_w = fitz.get_text_length(txt[:idx + 4], fontname="helv", fontsize=fs)
-                    x_start = dr.x0 + prefix_w + 2.0
-                else:
-                    x_start = dr.x1 + 2.0
+    # 3. Reason: line fallback (Date is above Reason)
+    if x_start is None:
+        rrects = page.search_for("Reason:")
+        if not rrects:
+            rrects = page.search_for("Reason")
+        rrects = [r for r in (rrects or []) if r.y0 > ref_h * 0.35]
+        if rrects:
+            rr = max(rrects, key=lambda r: r.y0)
+            fs = max(5.0, min(9.0, rr.height * 0.85))
+            line_h = rr.height * 1.15
+            y_base = rr.y0 - line_h + fs * 0.8
+            x_start = rr.x0 + fs * 2.4
 
-        if dr is not None and x_start is not None and fs is not None:
-            erase_rect = fitz.Rect(
-                x_start - 0.5,
-                dr.y0 - 0.6,
-                min(ref_w - 2.0, x_start + 220.0),
-                dr.y1 + 0.6
-            )
-            try:
-                page.add_redact_annot(erase_rect, fill=False)
-                try:
-                    page.apply_redactions(
-                        images=fitz.PDF_REDACT_IMAGE_NONE,
-                        graphics=fitz.PDF_REDACT_LINE_ART_NONE
-                    )
-                except TypeError:
-                    try:
-                        page.apply_redactions(images=fitz.PDF_REDACT_IMAGE_NONE)
-                    except TypeError:
-                        page.apply_redactions()
-            except Exception:
-                traceback.print_exc()
+    if x_start is None:
+        return False
 
-            try:
-                page.insert_text(
-                    fitz.Point(x_start + 0.5, y_base),
-                    stamp_str,
-                    fontsize=fs,
-                    fontname="helv",
-                    color=(0, 0, 0),
-                    overlay=True
-                )
-                patched = True
-            except Exception:
-                traceback.print_exc()
-
-    # 4. Tick-relative fallback
-    if not patched and tick_bbox is not None:
+    # Erase any old text after Date: (text-only redaction, keep Tick image)
+    erase_rect = fitz.Rect(
+        x_start - 0.5,
+        y_base - fs * 1.15,
+        min(ref_w - 2.0, x_start + 240.0),
+        y_base + fs * 0.45
+    )
+    try:
+        page.add_redact_annot(erase_rect, fill=False)
         try:
-            tx0, ty0, tx1, ty1 = tick_bbox.x0, tick_bbox.y0, tick_bbox.x1, tick_bbox.y1
-            th = max(10.0, ty1 - ty0)
-            fs = max(5.0, min(8.5, th * 0.16))
-            y_base = ty0 + th * 0.44
-            x_start = tx0 - (th * 1.35)
-            x_end = tx0 - 2.0
-            avail_w = max(20.0, x_end - x_start)
-            txt_w = fitz.get_text_length(stamp_str, fontname="helv", fontsize=fs)
-            if txt_w > avail_w:
-                fs = max(4.0, fs * (avail_w / txt_w))
-
-            page.draw_rect(
-                fitz.Rect(x_start, y_base - fs, x_end, y_base + fs * 0.3),
-                color=None, fill=(1, 1, 1), overlay=True
+            page.apply_redactions(
+                images=fitz.PDF_REDACT_IMAGE_NONE,
+                graphics=fitz.PDF_REDACT_LINE_ART_NONE
             )
-            page.insert_text(
-                fitz.Point(x_start, y_base),
-                stamp_str,
-                fontsize=fs,
-                fontname="helv",
-                color=(0, 0, 0),
-                overlay=True
-            )
-            patched = True
-        except Exception:
-            traceback.print_exc()
+        except TypeError:
+            try:
+                page.apply_redactions(images=fitz.PDF_REDACT_IMAGE_NONE)
+            except TypeError:
+                page.apply_redactions()
+    except Exception:
+        traceback.print_exc()
 
-    return patched
+    # Write new date + live time
+    try:
+        page.insert_text(
+            fitz.Point(x_start, y_base),
+            stamp_str,
+            fontsize=fs,
+            fontname="helv",
+            color=(0, 0, 0),
+            overlay=True
+        )
+        return True
+    except Exception:
+        traceback.print_exc()
+        return False
 
 # ================= PROCESS PDF =================
 def process_pdf(data):
@@ -727,11 +597,9 @@ def process_pdf(data):
 
         remove_watermark(doc)
 
-        # Open Fard.pdf, patch annotation/text FIRST, then bake
+        # Open Fard.pdf -> bake annotations into page content FIRST -> stamp date/time
         ref_doc = fitz.open(str(FARD_PATH))
         try:
-            stamp_datetime_on_ref_page(ref_doc[0], stamp_str, ref_w, ref_h, sig_rect, tick_bbox_ref)
-
             try:
                 ref_doc.bake()
             except Exception:
@@ -740,6 +608,8 @@ def process_pdf(data):
                 ref_doc.reload_page(ref_doc[0])
             except Exception:
                 pass
+
+            stamp_datetime_on_ref_page(ref_doc[0], stamp_str, ref_w, ref_h)
 
             ref_buf = io.BytesIO()
             ref_doc.save(ref_buf, garbage=3, deflate=True)
@@ -779,8 +649,7 @@ def process_pdf(data):
                         page.show_pdf_page(
                             target_sig, ref_doc2, 0,
                             clip=clip_sig,
-                            overlay=True,
-                            annots=True
+                            overlay=True
                         )
         finally:
             ref_doc2.close()
