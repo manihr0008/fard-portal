@@ -1,12 +1,9 @@
 # -*- coding: utf-8 -*-
 """
-Fard PDF Portal - Final Backend
-- Extract tx no (LRF26-xxxx), name Fard_<TX>.pdf
-- Bake Fard.pdf, paste signature block, sync date (whiteout + redraw)
-- Generate matching Receipt_<TX>.pdf by editing uploaded Receipt.pdf template
-- Preview endpoint + applicant form flow
-- Watermark removal, QR every page, reject unverified fard
-- Render keep-alive, Telegram bot, PIN, OTP, PLRS IDs
+Fard PDF Portal - Final Backend (Updated)
+- Receipt.pdf template based receipt generation
+- Register/Login/OTP fixes
+- Column mapping flexible
 """
 
 import io
@@ -26,7 +23,7 @@ from datetime import datetime, timedelta
 
 import gspread
 from google.oauth2.service_account import Credentials
-from flask import Flask, render_template, request, jsonify, session, send_file
+from flask import Flask, render_template, request, jsonify, session
 
 try:
     import pymupdf as fitz
@@ -59,8 +56,9 @@ SCOPES = ["https://www.googleapis.com/auth/spreadsheets"]
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "change-me-in-production")
 app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD
-app.config["SESSION_COOKIE_SECURE"] = True
-app.config["SESSION_COOKIE_SAMESITE"] = "None"
+# Localhost pe testing ke liye Secure cookie hata diya; production me env se set karo
+app.config["SESSION_COOKIE_SECURE"] = os.environ.get("COOKIE_SECURE", "0") == "1"
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=30)
 
@@ -91,7 +89,7 @@ def start_keep_alive():
 
 start_keep_alive()
 
-# ================= SHEET CACHE =================
+# ================= SHEET HELPERS =================
 _sheet_cache = {"data": None, "ts": 0}
 CACHE_TTL = 10
 
@@ -126,26 +124,42 @@ def invalidate_cache():
     _sheet_cache["data"] = None
     _sheet_cache["ts"] = 0
 
+def _norm(s):
+    return str(s or "").strip().lower().replace(" ", "_")
+
+def _get(rec, *keys, default=""):
+    """Flexible column getter - handles different header spellings."""
+    for k in keys:
+        if k in rec:
+            return rec[k]
+    # try normalized
+    norm_rec = {_norm(k): v for k, v in rec.items()}
+    for k in keys:
+        nk = _norm(k)
+        if nk in norm_rec:
+            return norm_rec[nk]
+    return default
+
 def hash_password(pw):
-    return hashlib.sha256(pw.encode("utf-8")).hexdigest()
+    return hashlib.sha256(str(pw).encode("utf-8")).hexdigest()
 
 def find_user_by_mobile(mobile):
     for i, rec in enumerate(get_all_users(), start=2):
-        if str(rec.get("mobile", "")).strip() == str(mobile).strip():
+        if str(_get(rec, "mobile", "phone")).strip() == str(mobile).strip():
             rec["_row"] = i
             return rec
     return None
 
 def find_user_by_id(uid):
     for i, rec in enumerate(get_all_users(), start=2):
-        if str(rec.get("user_id", "")) == str(uid):
+        if str(_get(rec, "user_id", "id")).strip() == str(uid).strip():
             rec["_row"] = i
             return rec
     return None
 
 def find_user_by_email(email):
     for i, rec in enumerate(get_all_users(), start=2):
-        if str(rec.get("gmail", "")).strip().lower() == str(email).strip().lower():
+        if str(_get(rec, "gmail", "email")).strip().lower() == str(email).strip().lower():
             rec["_row"] = i
             return rec
     return None
@@ -158,7 +172,7 @@ def generate_user_id():
     users = get_all_users(force=True)
     max_num = 0
     for rec in users:
-        uid = str(rec.get("user_id", ""))
+        uid = str(_get(rec, "user_id", "id"))
         m = re.match(r"PLRS(\d+)", uid)
         if m:
             num = int(m.group(1))
@@ -172,20 +186,70 @@ def create_user(d):
     otp_hash = hashlib.sha256(otp.encode()).hexdigest()
     expiry = (datetime.now() + timedelta(minutes=10)).strftime("%Y-%m-%d %H:%M:%S")
 
-    get_gsheet().append_row([
-        uid, d["name"], d["father_name"], d["mobile"], d["gmail"],
-        d["address"], hash_password(d["password"]), 0,
-        datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-        "", "", otp_hash, expiry, 0, ""
-    ])
+    sh = get_gsheet()
+    headers = sh.row_values(1)
+
+    row_dict = {
+        "user_id": uid,
+        "name": d["name"],
+        "father_name": d["father_name"],
+        "mobile": d["mobile"],
+        "gmail": d["gmail"],
+        "address": d["address"],
+        "password_hash": hash_password(d["password"]),
+        "wallet": 0,
+        "created_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "otp_hash": otp_hash,
+        "otp_expiry": expiry,
+        "is_verified": 0,
+        "pin_hash": "",
+    }
+
+    # Build row in header order
+    norm_headers = [_norm(h) for h in headers]
+    row = []
+    for h in norm_headers:
+        found = ""
+        for k, v in row_dict.items():
+            if _norm(k) == h:
+                found = v
+                break
+        row.append(found)
+
+    # If headers empty/unrecognized, fallback to default order
+    if not row or all(r == "" for r in row):
+        row = [
+            uid, d["name"], d["father_name"], d["mobile"], d["gmail"],
+            d["address"], hash_password(d["password"]), 0,
+            datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            "", "", otp_hash, expiry, 0, ""
+        ]
+
+    sh.append_row(row)
     invalidate_cache()
     return uid, otp
 
 def mark_verified(row):
     sh = get_gsheet()
-    sh.update_cell(row, 14, 1)
-    sh.update_cell(row, 12, "")
-    sh.update_cell(row, 13, "")
+    headers = sh.row_values(1)
+    norm_headers = [_norm(h) for h in headers]
+
+    def col_idx(name):
+        for i, h in enumerate(norm_headers, start=1):
+            if h == _norm(name):
+                return i
+        return None
+
+    idx_ver = col_idx("is_verified")
+    idx_otph = col_idx("otp_hash")
+    idx_otpe = col_idx("otp_expiry")
+
+    if idx_ver:
+        sh.update_cell(row, idx_ver, 1)
+    if idx_otph:
+        sh.update_cell(row, idx_otph, "")
+    if idx_otpe:
+        sh.update_cell(row, idx_otpe, "")
     invalidate_cache()
 
 def log_transaction(user, filename, pages, price_per_page, total_cost,
@@ -194,8 +258,8 @@ def log_transaction(user, filename, pages, price_per_page, total_cost,
         tx_sheet = get_transactions_sheet()
         tx_id = str(uuid.uuid4())[:10]
         tx_sheet.append_row([
-            tx_id, user.get("user_id", ""), user.get("name", ""),
-            user.get("mobile", ""), user.get("gmail", ""),
+            tx_id, _get(user, "user_id", "id"), _get(user, "name"),
+            _get(user, "mobile"), _get(user, "gmail"),
             datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             filename, pages, price_per_page, total_cost,
             wallet_before, wallet_after, status, pin or ""
@@ -223,7 +287,7 @@ def validate_password(pw):
         return False, "ਪਾਸਵਰਡ ਵਿੱਚ ਨੰਬਰ ਹੋਣਾ ਚਾਹੀਦਾ ਹੈ"
     return True, ""
 
-# ================= OTP VIA APPS SCRIPT =================
+# ================= OTP =================
 def send_otp_email(to_email, otp_code, purpose="verify"):
     if not APPS_SCRIPT_URL:
         raise RuntimeError("APPS_SCRIPT_URL not configured")
@@ -235,7 +299,7 @@ def send_otp_email(to_email, otp_code, purpose="verify"):
     if r.status_code >= 400:
         raise RuntimeError(f"Apps Script error {r.status_code}: {r.text[:200]}")
 
-# ================= UNVERIFIED FARD CHECK =================
+# ================= FARD PROCESSING (same as before) =================
 def is_unverified_fard(doc):
     for pno in range(doc.page_count):
         page = doc[pno]
@@ -257,7 +321,6 @@ def is_unverified_fard(doc):
         return True
     return False
 
-# ================= WATERMARK =================
 def remove_watermark(doc):
     for pno in range(doc.page_count):
         page = doc[pno]
@@ -280,7 +343,6 @@ def remove_watermark(doc):
         except Exception:
             pass
 
-# ================= DATE & TX EXTRACTION =================
 def extract_upper_date_from_text(txt):
     m = re.search(r"upto date\s*(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})", txt, re.IGNORECASE)
     if not m:
@@ -293,22 +355,18 @@ def extract_tx_no_from_text(txt):
     if not txt:
         return None
     norm = re.sub(r"\s*[-–—]\s*", "-", txt)
-
     m = re.search(r"\b(LRF\d{2}-\d{4,})\b", norm, re.IGNORECASE)
     if m:
         return m.group(1).upper()
-
     m = re.search(
         r"(?:ਟ੍ਰਾਂਜੈਕਸ਼ਨ\s*ਨੰ\.?|ਟ੍ਰਾਂਸੈਕਸ਼ਨ\s*ਨੰ\.?|Transaction\s*(?:No|Number|ID)?\.?)\s*[:：\-]?\s*([A-Za-z0-9]+-[A-Za-z0-9]+)",
         norm, re.IGNORECASE
     )
     if m:
         return m.group(1).upper()
-
     m = re.search(r"\b([A-Z]{2,5}\d{0,2}-\d{5,})\b", norm)
     if m:
         return m.group(1).upper()
-
     return None
 
 def find_this_fard_bottom(page, ref_h, limit_y=None):
@@ -328,7 +386,6 @@ def find_this_fard_bottom(page, ref_h, limit_y=None):
                         bottom = r.y1 if bottom is None else max(bottom, r.y1)
     return bottom
 
-# ================= QR/SIGNATURE EXTRACTION =================
 def extract_reference():
     if not FARD_PATH.is_file():
         raise RuntimeError("Fard.pdf missing on server")
@@ -471,7 +528,6 @@ def extract_reference():
                 pass
 
         upper_date = extract_upper_date_from_text(page.get_text())
-
         limit_y = sig_valid_rect.y0 if sig_valid_rect is not None else (sig_rect.y0 if sig_rect else None)
         this_fard_bottom = find_this_fard_bottom(page, ref_h, limit_y=limit_y)
     finally:
@@ -487,7 +543,6 @@ def extract_reference():
     x0 = max(0.0, sig_rect.x0 - 15.0)
     x1 = min(ref_w, sig_rect.x1 + 25.0)
     y1 = min(ref_h, sig_rect.y1 + 15.0)
-
     desired_y0 = sig_rect.y0 - 8.0
     if sig_valid_rect is not None:
         desired_y0 = min(desired_y0, sig_valid_rect.y0 - 8.0)
@@ -497,7 +552,6 @@ def extract_reference():
         y0 = max(0.0, sig_rect.y0 - 2.0)
 
     sig_rect = fitz.Rect(x0, y0, x1, y1)
-
     return (qr_bytes, qr_bbox, ref_w, ref_h, upper_date, sig_rect,
             date_rect, date_baseline, date_fs)
 
@@ -540,14 +594,12 @@ def count_pages(data):
     finally:
         doc.close()
 
-# ================= FALLBACK DATE REDRAW =================
 def write_date_fallback_on_output(page, target_sig, sig_rect,
                                   date_rect, baseline_y, fs, date_tuple):
     if not date_tuple:
         return
     dd, mm, yyyy = date_tuple
     new_date_str = f"{int(yyyy):04d}.{int(mm):02d}.{int(dd):02d}"
-
     kx = target_sig.width / max(sig_rect.width, 1e-6)
     ky = target_sig.height / max(sig_rect.height, 1e-6)
 
@@ -578,7 +630,6 @@ def write_date_fallback_on_output(page, target_sig, sig_rect,
 
     erase = d_out + (-0.8, -0.8, 0.8, 0.8)
     page.draw_rect(erase, color=None, fill=(1, 1, 1), overlay=True)
-
     page.insert_text(
         fitz.Point(d_out.x0 + 0.3, out_base_y),
         new_date_str,
@@ -588,55 +639,36 @@ def write_date_fallback_on_output(page, target_sig, sig_rect,
         overlay=True
     )
 
-# ================= RECEIPT GENERATOR (TEMPLATE-BASED) =================
-def _replace_text_in_pdf(page, old_text, new_text, fontname="tiro", fontsize=None):
-    """
-    Find old_text on page, erase it (whiteout), and write new_text
-    at the same position. Returns True if replaced.
-    """
-    if not old_text:
+# ================= RECEIPT TEMPLATE EDIT =================
+def _replace_value_right_of_label(page, label_text, new_value):
+    label_rects = page.search_for(label_text)
+    if not label_rects:
         return False
-    rects = page.search_for(old_text)
-    if not rects:
-        return False
-    replaced = False
-    for r in rects:
-        # erase old text
-        page.draw_rect(
-            fitz.Rect(r.x0 - 0.5, r.y0 - 0.5, r.x1 + 0.5, r.y1 + 0.5),
-            color=None, fill=(1, 1, 1), overlay=True
-        )
-        # determine font size
-        if fontsize is None:
-            fs = max(6.0, min(12.0, r.height * 0.75))
-        else:
-            fs = fontsize
-        # write new text at baseline
-        baseline_y = r.y1 - fs * 0.18
-        page.insert_text(
-            fitz.Point(r.x0 + 0.3, baseline_y),
-            str(new_text),
-            fontsize=fs,
-            fontname=fontname,
-            color=(0, 0, 0),
-            overlay=True
-        )
-        replaced = True
-    return replaced
+    lr = label_rects[0]
+    for b in page.get_text("dict")["blocks"]:
+        for l in b.get("lines", []):
+            for s in l.get("spans", []):
+                r = fitz.Rect(s["bbox"])
+                if (abs(r.y0 - lr.y0) < 14 and
+                        r.x0 >= lr.x1 - 5 and r.x0 < lr.x1 + 250):
+                    page.draw_rect(
+                        fitz.Rect(r.x0 - 0.5, r.y0 - 0.5, r.x1 + 0.5, r.y1 + 0.5),
+                        color=None, fill=(1, 1, 1), overlay=True
+                    )
+                    fs = max(6.0, min(11.0, r.height * 0.75))
+                    baseline_y = r.y1 - fs * 0.18
+                    page.insert_text(
+                        fitz.Point(r.x0 + 0.3, baseline_y),
+                        str(new_value),
+                        fontsize=fs,
+                        fontname="tiro",
+                        color=(0, 0, 0),
+                        overlay=True
+                    )
+                    return True
+    return False
 
 def generate_receipt_pdf(tx_no, applicant_name, mobile, dt_str, fees=RECEIPT_FEES):
-    """
-    Load Receipt.pdf template, replace dynamic fields, return new PDF bytes.
-    Fields replaced:
-      - Request ID (7 digit random)
-      - Bank Transaction ID (12 digit random)
-      - Receipt Number (7 digit random)
-      - Receipt Date (live time, MM/DD/YYYY H:MM:SS AM/PM)
-      - Fard Transaction No (tx_no from uploaded fard)
-      - Applicant Name (from form)
-      - Mobile Number (91 + mobile)
-      - Total Fees (fixed 25.00)
-    """
     if not RECEIPT_TEMPLATE_PATH.is_file():
         raise RuntimeError("Receipt.pdf template missing on server")
 
@@ -648,52 +680,14 @@ def generate_receipt_pdf(tx_no, applicant_name, mobile, dt_str, fees=RECEIPT_FEE
     doc = fitz.open(str(RECEIPT_TEMPLATE_PATH))
     try:
         page = doc[0]
-
-        # Replace each field by searching for its label and then the value next to it.
-        # We search for known sample values / labels from the template.
-
-        # Request ID: label "Request ID:" then value
-        # The template has "Request ID:" and "1726865" nearby.
-        # We find the label rect, then find the value to its right.
-        def replace_value_right_of_label(label_text, new_value):
-            label_rects = page.search_for(label_text)
-            if not label_rects:
-                return False
-            lr = label_rects[0]
-            # search for any text on same line to the right
-            # get text blocks
-            for b in page.get_text("dict")["blocks"]:
-                for l in b.get("lines", []):
-                    for s in l.get("spans", []):
-                        r = fitz.Rect(s["bbox"])
-                        if (abs(r.y0 - lr.y0) < 12 and
-                                r.x0 >= lr.x1 - 5 and r.x0 < lr.x1 + 200):
-                            # this is the value span
-                            page.draw_rect(
-                                fitz.Rect(r.x0 - 0.5, r.y0 - 0.5, r.x1 + 0.5, r.y1 + 0.5),
-                                color=None, fill=(1, 1, 1), overlay=True
-                            )
-                            fs = max(6.0, min(11.0, r.height * 0.75))
-                            baseline_y = r.y1 - fs * 0.18
-                            page.insert_text(
-                                fitz.Point(r.x0 + 0.3, baseline_y),
-                                str(new_value),
-                                fontsize=fs,
-                                fontname="tiro",
-                                color=(0, 0, 0),
-                                overlay=True
-                            )
-                            return True
-            return False
-
-        replace_value_right_of_label("Request ID:", req_id)
-        replace_value_right_of_label("Bank Transaction ID:", bank_txn)
-        replace_value_right_of_label("Receipt Number:", rcpt_no)
-        replace_value_right_of_label("Receipt Date:", dt_str)
-        replace_value_right_of_label("Fard Transaction No:", tx_no)
-        replace_value_right_of_label("Applicant Name:", applicant_name)
-        replace_value_right_of_label("Mobile Number:", mobile_display)
-        replace_value_right_of_label("Total Fees", fees)
+        _replace_value_right_of_label(page, "Request ID:", req_id)
+        _replace_value_right_of_label(page, "Bank Transaction ID:", bank_txn)
+        _replace_value_right_of_label(page, "Receipt Number:", rcpt_no)
+        _replace_value_right_of_label(page, "Receipt Date:", dt_str)
+        _replace_value_right_of_label(page, "Fard Transaction No:", tx_no)
+        _replace_value_right_of_label(page, "Applicant Name:", applicant_name)
+        _replace_value_right_of_label(page, "Mobile Number:", mobile_display)
+        _replace_value_right_of_label(page, "Total Fees", fees)
 
         out = io.BytesIO()
         doc.save(out, garbage=3, deflate=True)
@@ -710,14 +704,12 @@ def process_pdf(data):
     try:
         if doc.needs_pass:
             raise RuntimeError("Password protected PDF")
-
         if is_unverified_fard(doc):
             raise RuntimeError("ਇਹ ਗੈਰ ਪ੍ਰਮਾਣਿਤ ਫਰਦ ਹੈ (QR ਕੋਡ ਨਹੀਂ ਮਿਲਿਆ)। ਕਿਰਪਾ ਕਰਕੇ ਪ੍ਰਮਾਣਿਤ ਫਰਦ ਅੱਪਲੋਡ ਕਰੋ।")
 
         all_text = "\n".join(doc[p].get_text() for p in range(doc.page_count))
         date_tuple = extract_upper_date_from_text(all_text) or upper_date_ref
         tx_no = extract_tx_no_from_text(all_text)
-
         remove_watermark(doc)
 
         ref_doc = fitz.open(str(FARD_PATH))
@@ -741,7 +733,6 @@ def process_pdf(data):
                 page = doc[pno]
                 pw, ph = page.rect.width, page.rect.height
                 sx, sy = pw / ref_w, ph / ref_h
-
                 qr_rect, erase_rect = compute_qr_placement(page, qr_bbox_ref, ref_w, ref_h)
                 if erase_rect:
                     page.draw_rect(erase_rect, color=None, fill=(1, 1, 1), overlay=True)
@@ -752,19 +743,13 @@ def process_pdf(data):
                         sig_rect.x0 * sx, sig_rect.y0 * sy,
                         sig_rect.x1 * sx, sig_rect.y1 * sy
                     ) & page.rect
-
                     if target_sig.width > 1 and target_sig.height > 1:
                         page.draw_rect(target_sig, color=None, fill=(1, 1, 1), overlay=True)
-                        page.show_pdf_page(
-                            target_sig, ref_doc2, 0,
-                            clip=sig_rect,
-                            overlay=True
-                        )
+                        page.show_pdf_page(target_sig, ref_doc2, 0, clip=sig_rect, overlay=True)
                         if date_tuple:
                             write_date_fallback_on_output(
                                 page, target_sig, sig_rect,
-                                date_rect, date_baseline, date_fs,
-                                date_tuple
+                                date_rect, date_baseline, date_fs, date_tuple
                             )
         finally:
             ref_doc2.close()
@@ -840,8 +825,7 @@ def telegram_webhook():
         if len(parts) < 2 or not re.fullmatch(r"[6-9]\d{9}", parts[1]):
             tg_send(chat_id,
                 "Format: /history &lt;mobile&gt; [dd-mm-yyyy]\n"
-                "Example: /history 9876543210\n"
-                "Example: /history 9876543210 25-12-2026"
+                "Example: /history 9876543210"
             )
             return "ok", 200
 
@@ -879,12 +863,12 @@ def telegram_webhook():
                 user_txs.append((dt, tx))
 
         user_txs.sort(key=lambda x: x[0], reverse=True)
-        wallet = float(rec.get("wallet", 0) or 0)
+        wallet = float(_get(rec, "wallet", default=0) or 0)
         date_str = target_date.strftime("%d-%m-%Y")
 
         header = (
             f"📋 <b>{date_str} ਦੀ ਹਿਸਟਰੀ</b>\n"
-            f"👤 {rec.get('name','')} ({rec.get('user_id','')})\n"
+            f"👤 {_get(rec, 'name')} ({_get(rec, 'user_id', 'id')})\n"
             f"📱 {mobile}\n"
             f"━━━━━━━━━━━━━━━\n"
         )
@@ -944,18 +928,18 @@ def telegram_webhook():
                 tg_send(chat_id, f"❌ Mobile {text} koi user nahi mila")
                 return "ok", 200
 
-            wallet = float(rec.get("wallet", 0) or 0)
+            wallet = float(_get(rec, "wallet", default=0) or 0)
             tg_send(chat_id,
                 f"👤 <b>User Details</b>\n"
                 f"━━━━━━━━━━━━━━━\n"
-                f"ID: <b>{rec.get('user_id','')}</b>\n"
-                f"Name: {rec.get('name','')}\n"
-                f"Father: {rec.get('father_name','')}\n"
-                f"Mobile: {rec.get('mobile','')}\n"
-                f"Gmail: {rec.get('gmail','')}\n"
-                f"Address: {rec.get('address','')}\n"
+                f"ID: <b>{_get(rec, 'user_id', 'id')}</b>\n"
+                f"Name: {_get(rec, 'name')}\n"
+                f"Father: {_get(rec, 'father_name')}\n"
+                f"Mobile: {_get(rec, 'mobile')}\n"
+                f"Gmail: {_get(rec, 'gmail', 'email')}\n"
+                f"Address: {_get(rec, 'address')}\n"
                 f"Wallet: <b>₹{wallet}</b>\n"
-                f"Verified: {'✅' if int(rec.get('is_verified',0) or 0)==1 else '❌'}\n"
+                f"Verified: {'✅' if int(_get(rec, 'is_verified', default=0) or 0)==1 else '❌'}\n"
                 f"━━━━━━━━━━━━━━━\n"
                 f"Ab amount bhejo (jaise 1000)"
             )
@@ -977,7 +961,7 @@ def telegram_webhook():
         rec = find_user_by_mobile(state["mobile"])
         tg_send(chat_id,
             f"Amount: <b>₹{amount}</b>\n"
-            f"User: {rec.get('name','')} ({rec.get('user_id','')})\n\n"
+            f"User: {_get(rec, 'name')} ({_get(rec, 'user_id', 'id')})\n\n"
             f"Ab apna <b>Admin PIN</b> bhejo:"
         )
         state["step"] = "awaiting_pin"
@@ -997,14 +981,13 @@ def telegram_webhook():
             return "ok", 200
 
         try:
-            old = float(rec.get("wallet", 0) or 0)
+            old = float(_get(rec, "wallet", default=0) or 0)
             new = round(old + info["amount"], 2)
             update_wallet(rec["_row"], new)
-
             tg_send(chat_id,
                 f"✅ <b>Wallet Recharge Successful</b>\n"
                 f"━━━━━━━━━━━━━━━\n"
-                f"User: {rec.get('name','')} ({rec.get('user_id','')})\n"
+                f"User: {_get(rec, 'name')} ({_get(rec, 'user_id', 'id')})\n"
                 f"Added: <b>₹{info['amount']}</b>\n"
                 f"Old Balance: ₹{old}\n"
                 f"New Balance: <b>₹{new}</b>\n"
@@ -1071,11 +1054,10 @@ def register():
             traceback.print_exc()
             return jsonify({"ok": False, "error": f"OTP ਭੇਜਣ ਵਿੱਚ ਸਮੱਸਿਆ: {mail_err}"}), 500
 
-        session["pending_email"] = gmail
-        return jsonify({"ok": True, "user_id": uid})
+        return jsonify({"ok": True, "user_id": uid, "email": gmail})
     except Exception as e:
         traceback.print_exc()
-        return jsonify({"ok": False, "error": str(e)}), 500
+        return jsonify({"ok": False, "error": f"Server error: {e}"}), 500
 
 @app.route("/api/login", methods=["POST"])
 def login():
@@ -1095,13 +1077,14 @@ def login():
     if not rec:
         return jsonify({"ok": False, "error": "ਯੂਜ਼ਰ ਨਹੀਂ ਮਿਲਿਆ"}), 401
 
-    if str(rec.get("password_hash", "")) != hash_password(password):
+    stored_pw = str(_get(rec, "password_hash", "password"))
+    if stored_pw != hash_password(password):
         return jsonify({"ok": False, "error": "ਪਾਸਵਰਡ ਗਲਤ ਹੈ"}), 401
 
-    if int(rec.get("is_verified", 0) or 0) != 1:
-        return jsonify({"ok": False, "need_verify": True, "email": rec.get("gmail", "")}), 200
+    if int(_get(rec, "is_verified", default=0) or 0) != 1:
+        return jsonify({"ok": False, "need_verify": True, "email": _get(rec, "gmail", "email")}), 200
 
-    session["user_id"] = rec.get("user_id")
+    session["user_id"] = _get(rec, "user_id", "id")
     session.permanent = True
     return jsonify({"ok": True})
 
@@ -1117,12 +1100,12 @@ def me():
     return jsonify({
         "ok": True,
         "user": {
-            "user_id": rec.get("user_id"),
-            "name": rec.get("name"),
-            "mobile": rec.get("mobile"),
-            "gmail": rec.get("gmail"),
-            "wallet": float(rec.get("wallet", 0) or 0),
-            "has_pin": bool(str(rec.get("pin_hash", "")).strip()),
+            "user_id": _get(rec, "user_id", "id"),
+            "name": _get(rec, "name"),
+            "mobile": _get(rec, "mobile"),
+            "gmail": _get(rec, "gmail", "email"),
+            "wallet": float(_get(rec, "wallet", default=0) or 0),
+            "has_pin": bool(str(_get(rec, "pin_hash", "pin")).strip()),
         }
     })
 
@@ -1140,13 +1123,14 @@ def verify_email():
     rec = find_user_by_email(email)
     if not rec:
         return jsonify({"ok": False, "error": "ਈਮੇਲ ਨਹੀਂ ਮਿਲੀ"}), 400
-    if int(rec.get("is_verified", 0) or 0) == 1:
+    if int(_get(rec, "is_verified", default=0) or 0) == 1:
         return jsonify({"ok": True})
 
-    if str(rec.get("otp_hash", "")) != hashlib.sha256(otp.encode()).hexdigest():
+    stored_otp = str(_get(rec, "otp_hash", "otp"))
+    if stored_otp != hashlib.sha256(otp.encode()).hexdigest():
         return jsonify({"ok": False, "error": "OTP ਗਲਤ ਹੈ"}), 400
 
-    exp = str(rec.get("otp_expiry", "")).strip()
+    exp = str(_get(rec, "otp_expiry", "expiry")).strip()
     try:
         exp_dt = datetime.strptime(exp, "%Y-%m-%d %H:%M:%S")
         if datetime.now() > exp_dt:
@@ -1155,7 +1139,7 @@ def verify_email():
         pass
 
     mark_verified(rec["_row"])
-    session["user_id"] = rec.get("user_id")
+    session["user_id"] = _get(rec, "user_id", "id")
     session.permanent = True
     return jsonify({"ok": True})
 
@@ -1166,15 +1150,26 @@ def resend_verify():
     rec = find_user_by_email(email)
     if not rec:
         return jsonify({"ok": False, "error": "ਈਮੇਲ ਨਹੀਂ ਮਿਲੀ"}), 400
-    if int(rec.get("is_verified", 0) or 0) == 1:
+    if int(_get(rec, "is_verified", default=0) or 0) == 1:
         return jsonify({"ok": True, "message": "ਪਹਿਲਾਂ ਹੀ ਵੈਰੀਫਾਈ ਹੈ"})
 
     otp = str(random.randint(100000, 999999))
     otp_hash = hashlib.sha256(otp.encode()).hexdigest()
     expiry = (datetime.now() + timedelta(minutes=10)).strftime("%Y-%m-%d %H:%M:%S")
     sh = get_gsheet()
-    sh.update_cell(rec["_row"], 12, otp_hash)
-    sh.update_cell(rec["_row"], 13, expiry)
+    headers = sh.row_values(1)
+    norm_headers = [_norm(h) for h in headers]
+    def col_idx(name):
+        for i, h in enumerate(norm_headers, start=1):
+            if h == _norm(name):
+                return i
+        return None
+    idx_otph = col_idx("otp_hash")
+    idx_otpe = col_idx("otp_expiry")
+    if idx_otph:
+        sh.update_cell(rec["_row"], idx_otph, otp_hash)
+    if idx_otpe:
+        sh.update_cell(rec["_row"], idx_otpe, expiry)
     invalidate_cache()
 
     try:
@@ -1196,8 +1191,19 @@ def forgot_password():
     otp_hash = hashlib.sha256(otp.encode()).hexdigest()
     expiry = (datetime.now() + timedelta(minutes=10)).strftime("%Y-%m-%d %H:%M:%S")
     sh = get_gsheet()
-    sh.update_cell(rec["_row"], 12, otp_hash)
-    sh.update_cell(rec["_row"], 13, expiry)
+    headers = sh.row_values(1)
+    norm_headers = [_norm(h) for h in headers]
+    def col_idx(name):
+        for i, h in enumerate(norm_headers, start=1):
+            if h == _norm(name):
+                return i
+        return None
+    idx_otph = col_idx("otp_hash")
+    idx_otpe = col_idx("otp_expiry")
+    if idx_otph:
+        sh.update_cell(rec["_row"], idx_otph, otp_hash)
+    if idx_otpe:
+        sh.update_cell(rec["_row"], idx_otpe, expiry)
     invalidate_cache()
 
     try:
@@ -1215,9 +1221,10 @@ def verify_otp():
     rec = find_user_by_email(email)
     if not rec:
         return jsonify({"ok": False, "error": "ਈਮੇਲ ਨਹੀਂ ਮਿਲੀ"}), 400
-    if str(rec.get("otp_hash", "")) != hashlib.sha256(otp.encode()).hexdigest():
+    stored_otp = str(_get(rec, "otp_hash", "otp"))
+    if stored_otp != hashlib.sha256(otp.encode()).hexdigest():
         return jsonify({"ok": False, "error": "OTP ਗਲਤ ਹੈ"}), 400
-    exp = str(rec.get("otp_expiry", "")).strip()
+    exp = str(_get(rec, "otp_expiry", "expiry")).strip()
     try:
         exp_dt = datetime.strptime(exp, "%Y-%m-%d %H:%M:%S")
         if datetime.now() > exp_dt:
@@ -1235,15 +1242,30 @@ def reset_password():
     rec = find_user_by_email(email)
     if not rec:
         return jsonify({"ok": False, "error": "ਈਮੇਲ ਨਹੀਂ ਮਿਲੀ"}), 400
-    if str(rec.get("otp_hash", "")) != hashlib.sha256(otp.encode()).hexdigest():
+    stored_otp = str(_get(rec, "otp_hash", "otp"))
+    if stored_otp != hashlib.sha256(otp.encode()).hexdigest():
         return jsonify({"ok": False, "error": "OTP ਗਲਤ ਹੈ"}), 400
     ok, msg = validate_password(password)
     if not ok:
         return jsonify({"ok": False, "error": msg}), 400
+
     sh = get_gsheet()
-    sh.update_cell(rec["_row"], 7, hash_password(password))
-    sh.update_cell(rec["_row"], 12, "")
-    sh.update_cell(rec["_row"], 13, "")
+    headers = sh.row_values(1)
+    norm_headers = [_norm(h) for h in headers]
+    def col_idx(name):
+        for i, h in enumerate(norm_headers, start=1):
+            if h == _norm(name):
+                return i
+        return None
+    idx_pw = col_idx("password_hash")
+    idx_otph = col_idx("otp_hash")
+    idx_otpe = col_idx("otp_expiry")
+    if idx_pw:
+        sh.update_cell(rec["_row"], idx_pw, hash_password(password))
+    if idx_otph:
+        sh.update_cell(rec["_row"], idx_otph, "")
+    if idx_otpe:
+        sh.update_cell(rec["_row"], idx_otpe, "")
     invalidate_cache()
     return jsonify({"ok": True})
 
@@ -1260,7 +1282,17 @@ def setup_pin():
     if not rec:
         return jsonify({"ok": False, "error": "ਯੂਜ਼ਰ ਨਹੀਂ ਮਿਲਿਆ"}), 404
     sh = get_gsheet()
-    sh.update_cell(rec["_row"], 15, hashlib.sha256(pin.encode()).hexdigest())
+    headers = sh.row_values(1)
+    norm_headers = [_norm(h) for h in headers]
+    def col_idx(name):
+        for i, h in enumerate(norm_headers, start=1):
+            if h == _norm(name):
+                return i
+        return None
+    idx_pin = col_idx("pin_hash")
+    if not idx_pin:
+        idx_pin = 15
+    sh.update_cell(rec["_row"], idx_pin, hashlib.sha256(pin.encode()).hexdigest())
     invalidate_cache()
     return jsonify({"ok": True})
 
@@ -1274,7 +1306,7 @@ def preview():
         return jsonify({"ok": False, "error": "ਯੂਜ਼ਰ ਨਹੀਂ ਮਿਲਿਆ"}), 404
 
     pin = str(request.form.get("pin", "")).strip()
-    pin_hash = str(rec.get("pin_hash", "")).strip()
+    pin_hash = str(_get(rec, "pin_hash", "pin")).strip()
     if not pin_hash:
         return jsonify({"ok": False, "error": "ਪਹਿਲਾਂ PIN ਸੈੱਟ ਕਰੋ"}), 400
     if hashlib.sha256(pin.encode()).hexdigest() != pin_hash:
@@ -1311,7 +1343,7 @@ def upload():
         return jsonify({"ok": False, "error": "ਯੂਜ਼ਰ ਨਹੀਂ ਮਿਲਿਆ"}), 404
 
     pin = str(request.form.get("pin", "")).strip()
-    pin_hash = str(rec.get("pin_hash", "")).strip()
+    pin_hash = str(_get(rec, "pin_hash", "pin")).strip()
     if not pin_hash:
         return jsonify({"ok": False, "error": "ਪਹਿਲਾਂ PIN ਸੈੱਟ ਕਰੋ"}), 400
     if hashlib.sha256(pin.encode()).hexdigest() != pin_hash:
@@ -1334,7 +1366,7 @@ def upload():
     try:
         pages = count_pages(data)
         total_cost = pages * PRICE_PER_PAGE
-        wallet_before = float(rec.get("wallet", 0) or 0)
+        wallet_before = float(_get(rec, "wallet", default=0) or 0)
         if wallet_before < total_cost:
             return jsonify({"ok": False, "error": f"ਬਾਲੰਸ ਘੱਟ ਹੈ। ਲੋੜ: ₹{total_cost}"}), 400
 
@@ -1345,10 +1377,8 @@ def upload():
         wallet_after = round(wallet_before - total_cost, 2)
         update_wallet(rec["_row"], wallet_after)
 
-        # Live time for receipt date in MM/DD/YYYY H:MM:SS AM/PM format
         now = datetime.now()
         dt_str = now.strftime("%m/%d/%Y %I:%M:%S %p")
-        # Remove leading zero from hour if present
         dt_str = re.sub(r"(\d{2}/\d{2}/\d{4}) 0(\d):", r"\1 \2:", dt_str)
 
         receipt_bytes = generate_receipt_pdf(
