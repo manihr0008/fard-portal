@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Fard PDF Portal - Backend (PIN persistence fixed + QR restored)
+Fard PDF Portal - Backend (PIN persistence fixed + QR restored + Dynamic UPI QR)
 """
 
 import io, os, re, json, uuid, time, base64, random, hashlib, traceback, threading, requests
@@ -220,15 +220,12 @@ def log_transaction(user, filename, pages, price_per_page, total_cost,
 def _check_has_pin_row(row_num):
     """Read raw row from sheet — check COL_PIN_HASH (10) and COL_HAS_PIN (11)."""
     try:
-        # Fresh worksheet instance to bypass any gspread caching
         sh = _client().open_by_key(SHEET_ID).sheet1
         vals = sh.row_values(row_num)
-        # Check has_pin flag (col 11 → index 10)
         if len(vals) > (COL_HAS_PIN - 1):
             v10 = str(vals[COL_HAS_PIN - 1]).strip().lower()
             if v10 in ("1", "true", "yes", "y", "set", "on"):
                 return True
-        # Check pin_hash presence (col 10 → index 9)
         if len(vals) > (COL_PIN_HASH - 1):
             v9 = str(vals[COL_PIN_HASH - 1]).strip()
             if v9 and v9.lower() not in ("0", "false", "no", "none", "-", "n/a"):
@@ -247,7 +244,6 @@ def save_user_pin(user_rec, pin_plain):
     sh.update_cell(row, COL_HAS_PIN, 1)
     invalidate_cache()
 
-    # Log what actually got written — helps debug
     try:
         vals = sh.row_values(row)
         c10 = vals[COL_PIN_HASH - 1] if len(vals) >= COL_PIN_HASH else "N/A"
@@ -273,7 +269,6 @@ def verify_user_pin(user_rec, pin_plain):
     return False
 
 def user_has_pin(rec):
-    """Fallback header-based check (kept for compatibility)."""
     if not rec:
         return False
     for k, v in rec.items():
@@ -635,6 +630,30 @@ def generate_tx_no():
     now = datetime.now()
     return f"LRF{now.strftime('%y')}-{random.randint(10000000, 99999999)}"
 
+
+# ================= ★★★ DYNAMIC UPI QR GENERATION ★★★ =================
+def make_qr_png_b64(uri):
+    """Generate dynamic QR PNG base64 from UPI URI using segno/qrcode."""
+    # 1) Try segno (pure python, recommended)
+    try:
+        import segno
+        buf = io.BytesIO()
+        segno.make(uri, error="m").save(buf, kind="png", scale=4, border=1)
+        return base64.b64encode(buf.getvalue()).decode("ascii")
+    except Exception:
+        pass
+    # 2) Try qrcode library if installed
+    try:
+        import qrcode
+        img = qrcode.make(uri)
+        buf = io.BytesIO()
+        img.save(buf, format="PNG")
+        return base64.b64encode(buf.getvalue()).decode("ascii")
+    except Exception:
+        pass
+    return None
+
+
 # ================= SESSION =================
 def current_user():
     uid = session.get("user_id")
@@ -720,7 +739,6 @@ def api_me():
     u = current_user()
     if not u:
         return jsonify({"ok": False})
-    # ★ Use raw-row check — reads columns 10/11 directly ★
     has_pin = _check_has_pin_row(u["_row"])
     print(f"[/api/me] user={u.get('user_id')} row={u['_row']} has_pin={has_pin}")
     return jsonify({
@@ -844,7 +862,6 @@ def api_setup_pin():
         return jsonify({"ok": False, "error": "PIN 6 ਅੰਕਾਂ ਦਾ ਹੋਵੇ"})
     try:
         save_user_pin(u, pin)
-        # Fresh read-back confirm
         has_pin_now = _check_has_pin_row(u["_row"])
         return jsonify({"ok": True, "has_pin": has_pin_now})
     except Exception as e:
@@ -909,10 +926,16 @@ def api_recharge_create():
         f"&pn={quote(UPI_NAME)}"
         f"&am={payable_amount:.2f}&cu=INR&tn={quote(order_id)}"
     )
+    qr_b64 = make_qr_png_b64(upi_uri)
     return jsonify({
-        "ok": True, "order_id": order_id,
-        "payable_amount": payable_amount, "base_amount": amount,
-        "upi_uri": upi_uri, "expires_in": RECHARGE_EXPIRY_SECONDS,
+        "ok": True,
+        "order_id": order_id,
+        "payable_amount": payable_amount,
+        "base_amount": amount,
+        "upi_uri": upi_uri,
+        "expires_in": RECHARGE_EXPIRY_SECONDS,
+        "qr_b64": qr_b64,                     # <-- dynamic QR image (base64)
+        "qr_fallback_url": "/static/qr.png",  # <-- static fallback if qr_b64 None
     })
 
 @app.route("/api/recharge/status", methods=["GET"])
