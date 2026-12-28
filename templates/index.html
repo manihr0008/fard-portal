@@ -292,12 +292,14 @@
             <div class="new-tag">***** NEW *****</div>
             <h2>ਦਸਤਾਵੇਜ਼ ਅੱਪਲੋਡ ਕਰੋ / Upload Document</h2>
             <div class="sub">ਆਪਣੀ PDF ਫਾਈਲ ਚੁਣੋ ਅਤੇ ਹੇਠਾਂ ਦਿੱਤੇ ਬਟਨ ਨਾਲ ਭੇਜੋ।</div>
-            <form id="uploadForm" enctype="multipart/form-data">
+            <!-- FIX #1: novalidate on form, no `required` on input -->
+            <form id="uploadForm" enctype="multipart/form-data" novalidate>
               <div class="dropzone" id="dropzone">
                 <span class="up-ico">📄</span>
                 <div class="t1">ਫਾਈਲ ਇੱਥੇ ਡ੍ਰੈਗ ਕਰੋ ਜਾਂ ਚੁਣੋ</div>
                 <div class="t2">ਸਿਰਫ਼ .pdf ਫਾਈਲਾਂ ਸਵੀਕਾਰ ਕੀਤੀਆਂ ਜਾਂਦੀਆਂ ਹਨ</div>
-                <input type="file" name="pdf_file" id="pdf_file" accept=".pdf,application/pdf" required hidden />
+                <!-- FIX #2: style=display:none instead of hidden + no required -->
+                <input type="file" name="pdf_file" id="pdf_file" accept=".pdf,application/pdf" style="display:none" />
                 <button type="button" class="btn btn-outline" onclick="document.getElementById('pdf_file').click()">📂 ਫਾਈਲ ਚੁਣੋ</button>
                 <div class="file-pill" id="filePill"></div>
               </div>
@@ -762,12 +764,13 @@ async function doAuth(){
   }
 }
 
-/* ==== PIN-SETUP GUARD (prevents modal reopening while refresh is in flight) ==== */
+/* ==== PIN-SETUP GUARD ==== */
 let pinSetupJustSaved = false;
 
 async function refreshMe(){
   try {
-    const r = await fetch('/api/me', { credentials: 'include' });
+    // FIX #5: cache: 'no-store' so /api/me never returns stale has_pin
+    const r = await fetch('/api/me', { credentials: 'include', cache: 'no-store' });
     const j = await r.json();
     if (j.ok) {
       document.getElementById('guestArea').style.display = 'none';
@@ -776,7 +779,7 @@ async function refreshMe(){
         j.user.name + '<br><span style="font-size:9px;opacity:.75;">' + j.user.user_id + '</span>';
       document.getElementById('walletBox').textContent = '₹' + j.user.wallet;
       document.getElementById('wmCurrentWallet').textContent = '₹' + j.user.wallet;
-      // Only auto-open PIN setup if the user has NOT just saved a PIN
+      console.log('[refreshMe] has_pin =', j.user.has_pin, ' guard =', pinSetupJustSaved);
       if (!j.user.has_pin && !pinSetupJustSaved) {
         setTimeout(openPinSetup, 800);
       }
@@ -863,8 +866,19 @@ async function startRecharge(amount){
       return;
     }
 
+    // FIX #3: QR safety check + try/catch
     const canvas = document.getElementById('wmQrCanvas');
-    await QRCode.toCanvas(canvas, upiUri, { width: 240, margin: 1 });
+    if (typeof QRCode === 'undefined') {
+      document.getElementById('wmError').textContent = 'QR library not loaded — check internet';
+      return;
+    }
+    try {
+      await QRCode.toCanvas(canvas, upiUri, { width: 240, margin: 1 });
+    } catch (qrErr) {
+      document.getElementById('wmError').textContent = 'QR failed: ' + qrErr.message;
+      console.error('QR error:', qrErr);
+      return;
+    }
 
     let left = parseInt(j.expires_in || 300, 10);
     updateRechargeTimer(left);
@@ -1041,7 +1055,8 @@ async function fpResetPw(){
 
 const pinModal = document.getElementById('pinModal');
 function openPinSetup(){
-  if (pinModal.style.display === 'flex') return;  // already open — don't reset
+  // FIX #6: prevent double-open — if already visible, do nothing
+  if (pinModal.style.display === 'flex') return;
   pinModal.style.display = 'flex';
   document.getElementById('pinMsg').textContent = '';
   document.getElementById('pinMsg').className = 'err';
@@ -1051,7 +1066,7 @@ function openPinSetup(){
 }
 function closePinSetup(){ pinModal.style.display = 'none'; }
 
-/* ==== FIXED savePin(): sets guard flag + refreshes user state ==== */
+/* ==== FIXED savePin(): guard + explicit refresh ==== */
 async function savePin(){
   const p1 = getOtpValue(PIN1_IDS);
   const p2 = getOtpValue(PIN2_IDS);
@@ -1068,11 +1083,13 @@ async function savePin(){
     if (!j.ok) { msg.textContent = j.error || 'Error'; return; }
     msg.className = 'ok';
     msg.textContent = '✅ PIN ਸੈੱਟ ਹੋ ਗਿਆ!';
-    pinSetupJustSaved = true;                 // block the guard so modal can't reopen
-    setTimeout(() => {
+    pinSetupJustSaved = true;
+    console.log('[PIN saved response]', j);
+    // FIX #4: longer 5s guard + await refreshMe
+    setTimeout(async () => {
       closePinSetup();
-      refreshMe();                             // re-fetch /api/me to update has_pin
-      setTimeout(() => { pinSetupJustSaved = false; }, 3000);
+      await refreshMe();
+      setTimeout(() => { pinSetupJustSaved = false; }, 5000);
     }, 900);
   } catch (e) {
     msg.textContent = 'Network error: ' + e.message;
@@ -1141,7 +1158,7 @@ form.addEventListener('submit', async (e) => {
     return;
   }
   try {
-    const meR = await fetch('/api/me', { credentials: 'include' });
+    const meR = await fetch('/api/me', { credentials: 'include', cache: 'no-store' });
     const meJ = await meR.json();
     if (!meJ.ok) { openAuth('login'); return; }
     if (!meJ.user.has_pin) { openPinSetup(); return; }
