@@ -1,14 +1,17 @@
 # -*- coding: utf-8 -*-
 """
 Fard PDF Portal - Final Backend
-- Extract transaction number (LRF26-xxxx) and name output Fard_<TX>.pdf
-- Bake Fard.pdf, paste signature block (QR/Tick/date)
-- Date sync: detect date rect in Fard.pdf, whiteout + redraw with upper date
-- Watermark removal, QR every page
+- Extract transaction number (LRF26-xxxx) from uploaded PDF and name output Fard_<TX>.pdf
+- Bake Fard.pdf (incl. annotations) before extracting signature block geometry
+- Generous clip padding so no text/descenders get cut; never touch line above
+- Replace date inside Fard.pdf signature text box (annotation AP stream / content stream)
+- Watermark removal
+- QR on every page
 - Reject unverified fard (no QR)
-- Render keep-alive thread
+- Render keep-alive background thread (ping /healthz every 10 min)
 - Telegram bot: wallet recharge + history
-- PIN setup & change, session fix, OTP, PLRS IDs
+- PIN setup & change (old PIN verification required if already set)
+- Session fix, Payment PIN, OTP, PLRS IDs
 """
 
 import io
@@ -77,7 +80,7 @@ def _keep_alive_loop():
             requests.get(ping_url, timeout=30)
         except Exception:
             pass
-        time.sleep(600)
+        time.sleep(600)  # 10 min
 
 def start_keep_alive():
     global _keep_alive_started
@@ -311,6 +314,7 @@ def extract_tx_no_from_text(txt):
     return None
 
 def find_this_fard_bottom(page, ref_h, limit_y=None):
+    """Find bottom y of 'This fard... / halka patwari' line (above signature block)."""
     bottom = None
     for b in page.get_text("dict")["blocks"]:
         for l in b.get("lines", []):
@@ -327,12 +331,13 @@ def find_this_fard_bottom(page, ref_h, limit_y=None):
                         bottom = r.y1 if bottom is None else max(bottom, r.y1)
     return bottom
 
-# ================= QR/SIGNATURE EXTRACTION =================
+# ================= QR/TICK/SIGNATURE EXTRACTION =================
 def extract_reference():
     if not FARD_PATH.is_file():
         raise RuntimeError("Fard.pdf missing on server")
     ref_doc = fitz.open(str(FARD_PATH))
     try:
+        # BAKE annotations so FreeText text box spans become real page text!
         try:
             ref_doc.bake()
         except Exception:
@@ -384,96 +389,92 @@ def extract_reference():
 
         sig_rect = fitz.Rect(tick_bbox) if tick_bbox is not None else None
         sig_valid_rect = None
-        kw = ("Signature valid", "Digitally signed", "Date:", "Reason:", "Location:",
-              "Directorate of Land Records", "Punjab")
-
+        kw = ("Signature valid", "Digitally signed", "Date:", "Reason:", "Location:", "Directorate of Land Records", "Punjab")
         for b in page.get_text("dict")["blocks"]:
             for l in b.get("lines", []):
                 for s in l.get("spans", []):
                     t = s.get("text", "")
                     if not t.strip():
                         continue
-                    r = fitz.Rect(s["bbox"])
                     if "Signature valid" in t:
-                        sig_valid_rect = r if sig_valid_rect is None else (sig_valid_rect | r)
-                    near_tick = tick_bbox is not None and r.intersects(tick_bbox + (-150, -80, 150, 80))
+                        sig_valid_rect = fitz.Rect(s["bbox"])
+                    near_tick = tick_bbox is not None and fitz.Rect(s["bbox"]).intersects(tick_bbox + (-150, -80, 150, 80))
                     if any(k.lower() in t.lower() for k in kw) or near_tick:
+                        r = fitz.Rect(s["bbox"])
                         if r.y0 > ref_h * 0.4:
-                            if sig_valid_rect is not None and r.y0 < sig_valid_rect.y0 - 10:
-                                continue
                             sig_rect = r if sig_rect is None else (sig_rect | r)
 
-        # date rect from rawdict (exact)
-        date_rect = None
-        date_baseline = None
-        date_fs = None
-        raw = page.get_text("rawdict")
-        for b in raw.get("blocks", []):
-            for l in b.get("lines", []):
-                chars = []
-                for s in l.get("spans", []):
-                    fs0 = s.get("size", 7)
-                    for ch in s.get("chars", []):
-                        chars.append((ch["c"], fitz.Rect(ch["bbox"]), ch["origin"], fs0))
-                if not chars:
-                    continue
-                ls = "".join(c[0] for c in chars)
-                m = re.search(r"\d{4}\.\d{1,2}\.\d{1,2}", ls)
-                if m and chars[m.start()][1].y0 > ref_h * 0.45:
-                    matched = chars[m.start():m.end()]
-                    rect = fitz.Rect(matched[0][1])
-                    for c in matched[1:]:
-                        rect |= c[1]
-                    date_rect = rect
-                    date_baseline = matched[0][2][1]
-                    date_fs = max(4.0, matched[0][3])
-                    sig_rect = rect if sig_rect is None else (sig_rect | rect)
+        # Annotations fallback (if bake failed)
+        fallback_date_rect = None
+        fallback_baseline_y = None
+        fallback_fs = None
+        try:
+            for annot in page.annots():
+                r = fitz.Rect(annot.rect)
+                content = annot.info.get("content", "") or ""
+                if r.y0 > ref_h * 0.45:
+                    near_tick = tick_bbox is not None and r.intersects(tick_bbox + (-150, -80, 150, 80))
+                    if near_tick or any(k.lower() in content.lower() for k in kw):
+                        sig_rect = r if sig_rect is None else (sig_rect | r)
+                        if content and not fallback_date_rect:
+                            lines = content.splitlines()
+                            N = max(len(lines), 1)
+                            has_sig_valid = any("Signature valid" in ln for ln in lines)
+                            first_h = r.height * 0.28 if (has_sig_valid and N > 1) else r.height / N
+                            rest_h = (r.height - first_h) / max(N - 1, 1)
+                            for i, ln in enumerate(lines):
+                                m = re.search(r"\d{4}\.\d{1,2}\.\d{1,2}", ln)
+                                if not m:
+                                    continue
+                                if i == 0:
+                                    ly0 = r.y0
+                                    lh = first_h
+                                else:
+                                    ly0 = r.y0 + first_h + (i - 1) * rest_h
+                                    lh = rest_h
+                                ly1 = ly0 + lh
+                                fs = max(4.0, lh * 0.65)
+                                prefix = ln[:m.start()]
+                                pw = fitz.get_text_length(prefix, fontname="helv", fontsize=fs)
+                                dw = fitz.get_text_length(m.group(0), fontname="helv", fontsize=fs)
+                                x0 = r.x0 + 2 + pw
+                                fallback_date_rect = fitz.Rect(x0, ly0 + lh * 0.12, x0 + dw, ly1 - lh * 0.12)
+                                fallback_baseline_y = ly1 - lh * 0.22
+                                fallback_fs = fs
+                                break
+        except Exception:
+            pass
+
+        if fallback_date_rect is None:
+            raw = page.get_text("rawdict")
+            for b in raw.get("blocks", []):
+                for l in b.get("lines", []):
+                    line_chars = []
+                    for s in l.get("spans", []):
+                        fs = s.get("size", 7)
+                        for ch in s.get("chars", []):
+                            line_chars.append((ch["c"], fitz.Rect(ch["bbox"]), ch["origin"], fs))
+                    if not line_chars:
+                        continue
+                    line_str = "".join(c[0] for c in line_chars)
+                    m = re.search(r"\d{4}\.\d{1,2}\.\d{1,2}", line_str)
+                    if m and line_chars[m.start()][1].y0 > ref_h * 0.45:
+                        matched = line_chars[m.start():m.end()]
+                        rect = fitz.Rect(matched[0][1])
+                        for c in matched[1:]:
+                            rect |= c[1]
+                        fallback_date_rect = rect
+                        fallback_baseline_y = matched[0][2][1]
+                        fallback_fs = max(4.0, matched[0][3])
+                        sig_rect = rect if sig_rect is None else (sig_rect | rect)
+                        break
+                if fallback_date_rect:
                     break
-            if date_rect:
-                break
-
-        # annotation-based fallback for date rect
-        if date_rect is None:
-            try:
-                for annot in page.annots():
-                    content = annot.info.get("content", "") or ""
-                    r = fitz.Rect(annot.rect)
-                    if r.y0 > ref_h * 0.45:
-                        near_tick = tick_bbox is not None and r.intersects(tick_bbox + (-150, -80, 150, 80))
-                        if near_tick or any(k.lower() in content.lower() for k in kw):
-                            sig_rect = r if sig_rect is None else (sig_rect | r)
-                            if content:
-                                lines = content.splitlines()
-                                N = max(len(lines), 1)
-                                has_sv = any("Signature valid" in ln for ln in lines)
-                                first_h = r.height * 0.28 if (has_sv and N > 1) else r.height / N
-                                rest_h = (r.height - first_h) / max(N - 1, 1)
-                                for i, ln in enumerate(lines):
-                                    mm = re.search(r"\d{4}\.\d{1,2}\.\d{1,2}", ln)
-                                    if not mm:
-                                        continue
-                                    if i == 0:
-                                        ly0 = r.y0
-                                        lh = first_h
-                                    else:
-                                        ly0 = r.y0 + first_h + (i - 1) * rest_h
-                                        lh = rest_h
-                                    ly1 = ly0 + lh
-                                    fs = max(4.0, lh * 0.65)
-                                    prefix = ln[:mm.start()]
-                                    pw = fitz.get_text_length(prefix, fontname="helv", fontsize=fs)
-                                    dw = fitz.get_text_length(mm.group(0), fontname="helv", fontsize=fs)
-                                    x0 = r.x0 + 2 + pw
-                                    date_rect = fitz.Rect(x0, ly0 + lh * 0.12, x0 + dw, ly1 - lh * 0.12)
-                                    date_baseline = ly1 - lh * 0.22
-                                    date_fs = fs
-                                    break
-            except Exception:
-                pass
 
         upper_date = extract_upper_date_from_text(page.get_text())
 
-        limit_y = sig_valid_rect.y0 if sig_valid_rect is not None else (sig_rect.y0 if sig_rect else None)
+        # Bottom of 'This fard... / halka patwari' line strictly above signature block
+        limit_y = (sig_valid_rect.y0 if sig_valid_rect is not None else (sig_rect.y0 if sig_rect else None))
         this_fard_bottom = find_this_fard_bottom(page, ref_h, limit_y=limit_y)
     finally:
         ref_doc.close()
@@ -485,10 +486,12 @@ def extract_reference():
     if sig_rect is None:
         sig_rect = fitz.Rect(600, 760, 960, 860)
 
+    # Generous padding to avoid clipping text edges/descenders
     x0 = max(0.0, sig_rect.x0 - 15.0)
     x1 = min(ref_w, sig_rect.x1 + 25.0)
     y1 = min(ref_h, sig_rect.y1 + 15.0)
 
+    # Top: 8pt above 'Signature valid', but NEVER cross the line above
     desired_y0 = sig_rect.y0 - 8.0
     if sig_valid_rect is not None:
         desired_y0 = min(desired_y0, sig_valid_rect.y0 - 8.0)
@@ -500,7 +503,7 @@ def extract_reference():
     sig_rect = fitz.Rect(x0, y0, x1, y1)
 
     return (qr_bytes, qr_bbox, ref_w, ref_h, upper_date, sig_rect,
-            date_rect, date_baseline, date_fs)
+            fallback_date_rect, fallback_baseline_y, fallback_fs)
 
 def find_existing_qr(page):
     ph = page.rect.height
@@ -541,7 +544,85 @@ def count_pages(data):
     finally:
         doc.close()
 
-# ================= FALLBACK DATE REDRAW =================
+# ================= REPLACE DATE IN FARD PDF OBJECTS =================
+def replace_dates_in_pdf_objects(ref_doc, new_date_str):
+    replaced = False
+    old_pat_ascii = re.compile(rb"(?<!\d)\d{4}\.\d{1,2}\.\d{1,2}(?!\d)")
+    new_b = new_date_str.encode("ascii")
+    new_hex_b = new_date_str.encode("ascii").hex().encode("ascii")
+
+    def hex_repl(m):
+        try:
+            hex_str = re.sub(rb"\s+", b"", m.group(1)).decode("ascii")
+            raw = bytes.fromhex(hex_str)
+            if re.fullmatch(rb"\d{4}\.\d{1,2}\.\d{1,2}", raw):
+                return b"<" + new_hex_b + b">"
+        except Exception:
+            pass
+        return m.group(0)
+
+    page = ref_doc[0]
+
+    # 1. Annotations
+    try:
+        for annot in page.annots():
+            content = annot.info.get("content", "") or ""
+            if content and re.search(r"\d{4}\.\d{1,2}\.\d{1,2}", content):
+                new_content = re.sub(r"\d{4}\.\d{1,2}\.\d{1,2}", new_date_str, content)
+                annot.set_info(content=new_content)
+                replaced = True
+
+            try:
+                t, v = ref_doc.xref_get_key(annot.xref, "RC")
+                if t != "null" and v and re.search(r"\d{4}\.\d{1,2}\.\d{1,2}", v):
+                    nv = re.sub(r"\d{4}\.\d{1,2}\.\d{1,2}", new_date_str, v)
+                    ref_doc.xref_set_key(annot.xref, "RC", nv)
+                    replaced = True
+            except Exception:
+                pass
+
+            try:
+                ap_type, ap_val = ref_doc.xref_get_key(annot.xref, "AP/N")
+                ap_xref = None
+                if ap_type == "xref":
+                    ap_xref = int(ap_val.split()[0])
+                elif ap_type == "dict":
+                    m = re.search(r"/N\s+(\d+)\s+0\s+R", ap_val)
+                    if m:
+                        ap_xref = int(m.group(1))
+                if ap_xref:
+                    stream = ref_doc.xref_stream(ap_xref)
+                    if stream:
+                        nstream = old_pat_ascii.sub(new_b, stream)
+                        nstream = re.sub(rb"<([0-9a-fA-F\s]+)>", hex_repl, nstream)
+                        if nstream != stream:
+                            ref_doc.update_stream(ap_xref, nstream)
+                            replaced = True
+            except Exception:
+                pass
+    except Exception:
+        pass
+
+    # 2. Page content streams
+    for xref in page.get_contents():
+        try:
+            stream = ref_doc.xref_stream(xref)
+            if not stream:
+                continue
+            nstream = old_pat_ascii.sub(new_b, stream)
+            nstream = re.sub(rb"<([0-9a-fA-F\s]+)>", hex_repl, nstream)
+            if nstream != stream:
+                ref_doc.update_stream(xref, nstream)
+                replaced = True
+        except Exception:
+            pass
+
+    try:
+        ref_doc.reload_page(page)
+    except Exception:
+        pass
+    return replaced
+
 def write_date_fallback_on_output(page, target_sig, sig_rect,
                                   date_rect, baseline_y, fs, date_tuple):
     if not date_tuple:
@@ -577,10 +658,8 @@ def write_date_fallback_on_output(page, target_sig, sig_rect,
         out_fs = max(4.5, min(7.5, target_sig.height * 0.09))
         out_base_y = d_out.y1 - out_fs * 0.2
 
-    # whiteout old date
-    erase = d_out + (-0.8, -0.8, 0.8, 0.8)
+    erase = d_out + (-0.5, -0.5, 0.5, 0.5)
     page.draw_rect(erase, color=None, fill=(1, 1, 1), overlay=True)
-
     page.insert_text(
         fitz.Point(d_out.x0 + 0.3, out_base_y),
         new_date_str,
@@ -590,11 +669,9 @@ def write_date_fallback_on_output(page, target_sig, sig_rect,
         overlay=True
     )
 
-# ================= MAIN PROCESS =================
 def process_pdf(data):
     (qr_bytes, qr_bbox_ref, ref_w, ref_h, upper_date_ref, sig_rect,
-     date_rect, date_baseline, date_fs) = extract_reference()
-
+     fallback_date_rect, fallback_baseline_y, fallback_fs) = extract_reference()
     doc = fitz.open(stream=data, filetype="pdf")
     try:
         if doc.needs_pass:
@@ -609,9 +686,16 @@ def process_pdf(data):
 
         remove_watermark(doc)
 
-        # Bake Fard.pdf once (annotations -> content)
+        new_date_str = None
+        if date_tuple:
+            dd, mm, yyyy = date_tuple
+            new_date_str = f"{int(yyyy):04d}.{int(mm):02d}.{int(dd):02d}"
+
         ref_doc = fitz.open(str(FARD_PATH))
+        replaced_in_ref = False
         try:
+            if new_date_str:
+                replaced_in_ref = replace_dates_in_pdf_objects(ref_doc, new_date_str)
             try:
                 ref_doc.bake()
             except Exception:
@@ -644,16 +728,20 @@ def process_pdf(data):
                     ) & page.rect
 
                     if target_sig.width > 1 and target_sig.height > 1:
+                        # White erase old signature block
                         page.draw_rect(target_sig, color=None, fill=(1, 1, 1), overlay=True)
+
+                        # Paste fresh signature block from baked Fard.pdf
                         page.show_pdf_page(
                             target_sig, ref_doc2, 0,
                             clip=sig_rect,
                             overlay=True
                         )
-                        if date_tuple:
+
+                        if (not replaced_in_ref) and date_tuple:
                             write_date_fallback_on_output(
                                 page, target_sig, sig_rect,
-                                date_rect, date_baseline, date_fs,
+                                fallback_date_rect, fallback_baseline_y, fallback_fs,
                                 date_tuple
                             )
         finally:
