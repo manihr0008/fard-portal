@@ -2,9 +2,9 @@
 """
 Fard PDF Portal - Final Backend
 - Extract transaction number (LRF26-xxxx) from uploaded PDF and name output Fard_<TX>.pdf
-- Bake Fard.pdf (incl. annotations) before extracting signature block geometry
-- Generous clip padding so no text/descenders get cut; never touch line above
 - Replace date inside Fard.pdf signature text box (annotation AP stream / content stream)
+- Bake Fard.pdf annotations + show_pdf_page copy (Tick + text box with new date)
+- Clean erase old signature block without touching 'This fard...' line above
 - Watermark removal
 - QR on every page
 - Reject unverified fard (no QR)
@@ -313,8 +313,8 @@ def extract_tx_no_from_text(txt):
 
     return None
 
-def find_this_fard_bottom(page, ref_h, limit_y=None):
-    """Find bottom y of 'This fard... / halka patwari' line (above signature block)."""
+def find_this_fard_bottom(page, ref_h):
+    """Find bottom y of 'This fard... / halka patwari' line."""
     bottom = None
     for b in page.get_text("dict")["blocks"]:
         for l in b.get("lines", []):
@@ -322,12 +322,9 @@ def find_this_fard_bottom(page, ref_h, limit_y=None):
                 t = s.get("text", "")
                 low = t.lower()
                 if ("halka patwari" in low or "upto date" in low or
-                    "record updated" in low or "is as per record" in low or
-                    "ਮਾਲ ਰਿਕਾਰਡ" in t):
+                    "record updated" in low or "is as per record" in low):
                     r = fitz.Rect(s["bbox"])
                     if r.y0 > ref_h * 0.3:
-                        if limit_y is not None and r.y0 > limit_y:
-                            continue
                         bottom = r.y1 if bottom is None else max(bottom, r.y1)
     return bottom
 
@@ -337,16 +334,6 @@ def extract_reference():
         raise RuntimeError("Fard.pdf missing on server")
     ref_doc = fitz.open(str(FARD_PATH))
     try:
-        # BAKE annotations so FreeText text box spans become real page text!
-        try:
-            ref_doc.bake()
-        except Exception:
-            pass
-        try:
-            ref_doc.reload_page(ref_doc[0])
-        except Exception:
-            pass
-
         page = ref_doc[0]
         ref_w, ref_h = page.rect.width, page.rect.height
         qr_bytes = None
@@ -389,22 +376,21 @@ def extract_reference():
 
         sig_rect = fitz.Rect(tick_bbox) if tick_bbox is not None else None
         sig_valid_rect = None
-        kw = ("Signature valid", "Digitally signed", "Date:", "Reason:", "Location:", "Directorate of Land Records", "Punjab")
+        kw = ("Signature valid", "Digitally signed", "Date:", "Reason:", "Location:", "Directorate of Land Records")
         for b in page.get_text("dict")["blocks"]:
             for l in b.get("lines", []):
                 for s in l.get("spans", []):
                     t = s.get("text", "")
-                    if not t.strip():
-                        continue
                     if "Signature valid" in t:
                         sig_valid_rect = fitz.Rect(s["bbox"])
-                    near_tick = tick_bbox is not None and fitz.Rect(s["bbox"]).intersects(tick_bbox + (-150, -80, 150, 80))
-                    if any(k.lower() in t.lower() for k in kw) or near_tick:
+                    if any(k.lower() in t.lower() for k in kw):
                         r = fitz.Rect(s["bbox"])
-                        if r.y0 > ref_h * 0.4:
-                            sig_rect = r if sig_rect is None else (sig_rect | r)
+                        sig_rect = r if sig_rect is None else (sig_rect | r)
 
-        # Annotations fallback (if bake failed)
+        # Find bottom of 'This fard...' line so we NEVER include its descenders
+        this_fard_bottom = find_this_fard_bottom(page, ref_h)
+
+        # Annotations (FreeText/Text Box)
         fallback_date_rect = None
         fallback_baseline_y = None
         fallback_fs = None
@@ -413,7 +399,7 @@ def extract_reference():
                 r = fitz.Rect(annot.rect)
                 content = annot.info.get("content", "") or ""
                 if r.y0 > ref_h * 0.45:
-                    near_tick = tick_bbox is not None and r.intersects(tick_bbox + (-150, -80, 150, 80))
+                    near_tick = tick_bbox is not None and r.intersects(tick_bbox + (-120, -60, 120, 60))
                     if near_tick or any(k.lower() in content.lower() for k in kw):
                         sig_rect = r if sig_rect is None else (sig_rect | r)
                         if content and not fallback_date_rect:
@@ -472,10 +458,6 @@ def extract_reference():
                     break
 
         upper_date = extract_upper_date_from_text(page.get_text())
-
-        # Bottom of 'This fard... / halka patwari' line strictly above signature block
-        limit_y = (sig_valid_rect.y0 if sig_valid_rect is not None else (sig_rect.y0 if sig_rect else None))
-        this_fard_bottom = find_this_fard_bottom(page, ref_h, limit_y=limit_y)
     finally:
         ref_doc.close()
 
@@ -486,21 +468,23 @@ def extract_reference():
     if sig_rect is None:
         sig_rect = fitz.Rect(600, 760, 960, 860)
 
-    # Generous padding to avoid clipping text edges/descenders
-    x0 = max(0.0, sig_rect.x0 - 15.0)
-    x1 = min(ref_w, sig_rect.x1 + 25.0)
-    y1 = min(ref_h, sig_rect.y1 + 15.0)
-
-    # Top: 8pt above 'Signature valid', but NEVER cross the line above
-    desired_y0 = sig_rect.y0 - 8.0
+    # Tight top clamp: do NOT include 'This fard / halka patwari' line above
+    min_top = None
+    if this_fard_bottom is not None:
+        min_top = this_fard_bottom + 0.5
     if sig_valid_rect is not None:
-        desired_y0 = min(desired_y0, sig_valid_rect.y0 - 8.0)
-    min_y0 = (this_fard_bottom + 2.5) if this_fard_bottom is not None else 0.0
-    y0 = max(0.0, desired_y0, min_y0)
-    if y0 >= y1 - 2.0:
-        y0 = max(0.0, sig_rect.y0 - 2.0)
+        sv_top = sig_valid_rect.y0 - 0.3
+        min_top = sv_top if min_top is None else max(min_top, sv_top)
 
-    sig_rect = fitz.Rect(x0, y0, x1, y1)
+    if min_top is not None:
+        sig_rect.y0 = max(sig_rect.y0, min_top)
+
+    sig_rect = fitz.Rect(
+        max(0, sig_rect.x0 - 2),
+        max(0, sig_rect.y0),
+        min(ref_w, sig_rect.x1 + 2),
+        min(ref_h, sig_rect.y1 + 2)
+    )
 
     return (qr_bytes, qr_bbox, ref_w, ref_h, upper_date, sig_rect,
             fallback_date_rect, fallback_baseline_y, fallback_fs)
@@ -553,8 +537,7 @@ def replace_dates_in_pdf_objects(ref_doc, new_date_str):
 
     def hex_repl(m):
         try:
-            hex_str = re.sub(rb"\s+", b"", m.group(1)).decode("ascii")
-            raw = bytes.fromhex(hex_str)
+            raw = bytes.fromhex(m.group(1).decode("ascii"))
             if re.fullmatch(rb"\d{4}\.\d{1,2}\.\d{1,2}", raw):
                 return b"<" + new_hex_b + b">"
         except Exception:
@@ -594,7 +577,7 @@ def replace_dates_in_pdf_objects(ref_doc, new_date_str):
                     stream = ref_doc.xref_stream(ap_xref)
                     if stream:
                         nstream = old_pat_ascii.sub(new_b, stream)
-                        nstream = re.sub(rb"<([0-9a-fA-F\s]+)>", hex_repl, nstream)
+                        nstream = re.sub(rb"<([0-9a-fA-F]+)>", hex_repl, nstream)
                         if nstream != stream:
                             ref_doc.update_stream(ap_xref, nstream)
                             replaced = True
@@ -610,7 +593,7 @@ def replace_dates_in_pdf_objects(ref_doc, new_date_str):
             if not stream:
                 continue
             nstream = old_pat_ascii.sub(new_b, stream)
-            nstream = re.sub(rb"<([0-9a-fA-F\s]+)>", hex_repl, nstream)
+            nstream = re.sub(rb"<([0-9a-fA-F]+)>", hex_repl, nstream)
             if nstream != stream:
                 ref_doc.update_stream(xref, nstream)
                 replaced = True
@@ -722,25 +705,38 @@ def process_pdf(data):
                 page.insert_image(qr_rect, stream=qr_bytes, overlay=True, keep_proportion=True)
 
                 if pno == 0:
+                    # Dynamic clamp below 'This fard / halka patwari' line on output page
+                    out_fard_bottom = find_this_fard_bottom(page, ph)
+                    clip_sig = fitz.Rect(sig_rect)
+
+                    if out_fard_bottom is not None:
+                        min_y0_out = out_fard_bottom + 0.5
+                        min_y0_ref = sig_rect.y0 + (min_y0_out - min_y0_out) / max(sy, 1e-6)
+                        # Calculate target y0 from sig_rect first
+                        cand_y0 = sig_rect.y0 * sy
+                        if cand_y0 < min_y0_out:
+                            delta_ref = (min_y0_out - cand_y0) / max(sy, 1e-6)
+                            clip_sig.y0 = min(clip_sig.y1 - 1.0, clip_sig.y0 + delta_ref)
+
                     target_sig = fitz.Rect(
-                        sig_rect.x0 * sx, sig_rect.y0 * sy,
-                        sig_rect.x1 * sx, sig_rect.y1 * sy
+                        clip_sig.x0 * sx, clip_sig.y0 * sy,
+                        clip_sig.x1 * sx, clip_sig.y1 * sy
                     ) & page.rect
 
                     if target_sig.width > 1 and target_sig.height > 1:
-                        # White erase old signature block
+                        # White erase old signature block (safe now since top is below 'This fard')
                         page.draw_rect(target_sig, color=None, fill=(1, 1, 1), overlay=True)
 
-                        # Paste fresh signature block from baked Fard.pdf
+                        # Paste fresh signature block from Fard.pdf
                         page.show_pdf_page(
                             target_sig, ref_doc2, 0,
-                            clip=sig_rect,
+                            clip=clip_sig,
                             overlay=True
                         )
 
                         if (not replaced_in_ref) and date_tuple:
                             write_date_fallback_on_output(
-                                page, target_sig, sig_rect,
+                                page, target_sig, clip_sig,
                                 fallback_date_rect, fallback_baseline_y, fallback_fs,
                                 date_tuple
                             )
