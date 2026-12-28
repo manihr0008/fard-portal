@@ -1,0 +1,548 @@
+﻿
+.report-viewer-container table {
+    margin: 0 auto;
+}
+
+
+.auto-style12 {
+    background-color: whitesmoke;
+    vertical-align: top;
+    text-align: center;
+}
+
+.auto-style2 {
+    width: 17%;
+    vertical-align: top
+}
+
+.auto-style3 {
+    width: 75%;
+    vertical-align: top
+}
+
+
+/* Fard Status - search interface */
+.status-search-card {
+    background: #fff;
+    border: 1px solid #e1e7ef;
+    border-radius: 8px;
+    padding: 18px;
+    box-shadow: 0 3px 12px rgba(20, 45, 80, 0.06);
+}
+
+.status-intro {
+    padding: 8px 5px 16px;
+}
+
+    .status-intro h4 {
+        color: #17365d;
+        font-weight: 600;
+        margin: 4px 0 8px;
+    }
+
+    .status-intro p {
+        color: #687789;
+        line-height: 1.6;
+        margin: 0;
+    }
+
+.search-mode {
+    background: #f3f6fb;
+    border: 1px solid #e1e8f2;
+    border-radius: 6px;
+    padding: 13px 16px;
+    margin-bottom: 20px;
+}
+
+.search-mode-label {
+    color: #334155;
+    font-weight: 600;
+    margin-right: 18px;
+}
+
+.search-radio {
+    display: inline-block;
+}
+
+    .search-radio input[type="radio"] {
+        margin: 0 5px 0 12px;
+        vertical-align: middle;
+    }
+
+    .search-radio label {
+        font-weight: 500;
+        margin-right: 12px;
+        cursor: pointer;
+    }
+
+.search-form-row {
+    padding: 8px 4px;
+}
+
+    .search-form-row .form-group {
+        margin-bottom: 18px;
+    }
+
+.status-search-card .custom-label {
+    display: block;
+    color: #344054;
+    font-weight: 600;
+    margin-bottom: 7px;
+}
+
+.status-search-card .form-control {
+    min-height: 42px;
+    border: 1px solid #cbd5e1;
+    border-radius: 5px;
+    box-shadow: none;
+}
+
+    .status-search-card .form-control:focus {
+        border-color: #4285f4;
+        box-shadow: 0 0 0 2px rgba(66, 133, 244, 0.12);
+    }
+
+.status-primary-btn {
+    background: #4285f4;
+    border: 1px solid #4285f4;
+    border-radius: 5px;
+    padding: 10px 20px;
+    min-height: 40px;
+    font-weight: 600;
+    white-space: normal;
+}
+
+    .status-primary-btn:hover,
+    .status-primary-btn:focus {
+        background: #286bd1;
+        border-color: #286bd1;
+    }
+
+.search-actions {
+    margin: 12px 0 8px;
+}
+
+.captcha-box {
+    padding-top: 4px;
+}
+
+.captcha-image {
+    display: block;
+    max-width: 100%;
+    min-height: 35px;
+    margin-bottom: 8px;
+}
+
+.mobile-send-btn {
+    padding-top: 27px;
+}
+
+.security-note {
+    color: #526579;
+    background: #f5f8fc;
+    border-left: 3px solid #4285f4;
+    padding: 10px 12px;
+    font-size: 13px;
+    margin-top: 15px;
+}
+
+/* Recent request list */
+.recent-requests-panel {
+    background: #fff;
+    border: 1px solid #e1e7ef;
+    border-radius: 8px;
+    padding: 18px;
+    margin: 20px 0;
+    box-shadow: 0 3px 12px rgba(20, 45, 80, 0.06);
+}
+
+.recent-panel-heading {
+    border-bottom: 1px solid #e8edf4;
+    padding-bottom: 12px;
+    margin-bottom: 14px;
+}
+
+    .recent-panel-heading h4 {
+        color: #17365d;
+        font-weight: 600;
+        margin: 0 0 7px;
+    }
+
+    .recent-panel-heading p,
+    .recent-panel-footer {
+        color: #687789;
+        font-size: 13px;
+        margin: 0;
+    }
+
+.request-status-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 14px;
+}
+
+.status-badge {
+    display: inline-block;
+    border-radius: 20px;
+    padding: 5px 10px;
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.status-paid {
+    background: #e1f5e8;
+    color: #176b35;
+    border: 1px solid #bce5c9;
+}
+
+.status-pending {
+    background: #fde8e7;
+    color: #b42318;
+    border: 1px solid #f6c7c4;
+}
+
+.status-checking {
+    background: #fff3d6;
+    color: #8a5b00;
+    border: 1px solid #f0d99b;
+}
+
+.recent-requests-table {
+    margin-bottom: 0;
+    background: #fff;
+}
+
+    .recent-requests-table > thead > tr > th {
+        background: #f2f5fa;
+        color: #344054;
+        font-weight: 600;
+        border-bottom: 1px solid #dce4ef;
+        padding: 12px 10px;
+        vertical-align: middle;
+    }
+
+    .recent-requests-table > tbody > tr > td {
+        padding: 12px 10px;
+        vertical-align: middle;
+        border-top: 1px solid #edf0f5;
+    }
+
+.check-status-btn {
+    background: #4285f4;
+    border-color: #4285f4;
+    border-radius: 4px;
+    font-weight: 600;
+}
+
+.recent-panel-footer {
+    padding-top: 13px;
+    border-top: 1px solid #edf0f5;
+}
+
+@media (max-width: 767px) {
+    .status-search-card,
+    .recent-requests-panel {
+        padding: 12px;
+    }
+
+    .search-mode-label {
+        display: block;
+        margin-bottom: 10px;
+    }
+
+    .search-radio input[type="radio"] {
+        margin-left: 0;
+    }
+
+    .mobile-send-btn {
+        padding-top: 0;
+    }
+
+        .mobile-send-btn .btn {
+            width: 100%;
+        }
+
+    .status-primary-btn {
+        width: 100%;
+    }
+
+    .recent-requests-table {
+        min-width: 700px;
+    }
+}
+
+/* Request detail card */
+.fard-details-panel {
+    background: #fff;
+    border: 1px solid #e0e7f0;
+    border-radius: 9px;
+    margin: 22px 0;
+    overflow: hidden;
+    box-shadow: 0 4px 14px rgba(15, 40, 75, 0.07);
+}
+
+.fard-details-header {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    background: #0047a2;
+    color: #fff;
+    padding: 19px 22px;
+}
+
+.fard-header-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 46px;
+    height: 46px;
+    flex-shrink: 0;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.15);
+    font-size: 22px;
+}
+
+.fard-header-content h3 {
+    font-size: 20px;
+    font-weight: 600;
+    margin: 0 0 6px;
+}
+
+.fard-header-content p {
+    margin: 0;
+    font-size: 13px;
+    opacity: 0.9;
+}
+
+.fard-details-body {
+    padding: 20px;
+}
+
+.fard-status-banner {
+    background: #f3f7fc;
+    border: 1px solid #dce7f5;
+    border-radius: 7px;
+    padding: 15px;
+    margin-bottom: 22px;
+}
+
+.fard-status-heading {
+    color: #334155;
+    font-weight: 600;
+    margin-bottom: 9px;
+}
+
+    .fard-status-heading .glyphicon {
+        margin-right: 6px;
+        color: #0047a2;
+    }
+
+.fard-field-label {
+    display: block;
+    color: #536277;
+    font-size: 13px;
+    font-weight: 600;
+    margin-bottom: 7px;
+}
+
+.fard-field-value {
+    min-height: 40px;
+    height: auto;
+    background-color: #f9fafc !important;
+    border: 1px solid #e0e6ee;
+    border-radius: 5px;
+    box-shadow: none !important;
+    color: #243449 !important;
+    padding: 9px 11px;
+    overflow-wrap: anywhere;
+}
+
+.fard-section {
+    padding: 17px 16px 5px;
+    margin-bottom: 18px;
+    border: 1px solid #e7ecf3;
+    border-radius: 7px;
+    background: #fff;
+}
+
+.fard-section-title {
+    color: #0047a2;
+    font-size: 15px;
+    font-weight: 600;
+    border-bottom: 1px solid #e8edf4;
+    padding-bottom: 12px;
+    margin-bottom: 17px;
+}
+
+    .fard-section-title .glyphicon {
+        margin-right: 7px;
+    }
+
+.fard-section .form-group {
+    margin-bottom: 17px;
+}
+
+.fard-download-section {
+    background: #f8faff;
+    border: 1px solid #dfe8f5;
+    border-radius: 7px;
+    padding: 17px;
+    margin-top: 8px;
+}
+
+.fard-download-note {
+    color: #775a16;
+    background: #fff7df;
+    border: 1px solid #f0dfaa;
+    border-radius: 5px;
+    padding: 12px;
+    line-height: 1.7;
+    font-size: 13px;
+    margin-bottom: 20px;
+}
+
+    .fard-download-note .glyphicon {
+        margin-right: 5px;
+    }
+
+.fard-download-actions {
+    margin-top: 8px;
+}
+
+.fard-action-btn {
+    display: inline-block;
+    background: #4285f4;
+    border: 1px solid #4285f4;
+    border-radius: 5px;
+    padding: 11px 16px;
+    line-height: 1.7;
+    font-weight: 600;
+    white-space: normal;
+    max-width: 100%;
+}
+
+    .fard-action-btn:hover,
+    .fard-action-btn:focus {
+        background: #286bd1;
+        border-color: #286bd1;
+        color: #fff;
+    }
+
+    .fard-action-btn .glyphicon {
+        margin-right: 5px;
+    }
+
+.fard-otp-section {
+    background: #fff;
+    border: 1px solid #e0e7f0;
+    border-radius: 6px;
+    padding: 16px;
+    margin-top: 15px;
+}
+
+.fard-otp-message {
+    color: #334155;
+    margin-bottom: 14px;
+    overflow-wrap: anywhere;
+}
+
+.fard-otp-button {
+    padding-top: 25px;
+}
+
+.fard-status-value {
+    font-weight: 600;
+}
+
+/* Mobile adjustments */
+@media (max-width: 767px) {
+    .fard-details-header {
+        padding: 15px;
+    }
+
+    .fard-header-content h3 {
+        font-size: 18px;
+    }
+
+    .fard-details-body {
+        padding: 12px;
+    }
+
+    .fard-section {
+        padding: 14px 12px 3px;
+    }
+
+    .fard-download-section {
+        padding: 12px;
+    }
+
+    .fard-download-actions > div {
+        margin-bottom: 12px;
+    }
+
+    .fard-action-btn {
+        width: 100%;
+    }
+
+    .fard-otp-button {
+        padding-top: 5px;
+    }
+}
+
+.fard-status-paid {
+    background: #e1f5e8 !important;
+    border-color: #bce5c9 !important;
+    color: #176b35 !important;
+}
+
+.fard-status-pending {
+    background: #fff3d6 !important;
+    border-color: #f0d99b !important;
+    color: #8a5b00 !important;
+}
+
+.fard-status-failed {
+    background: #fde8e7 !important;
+    border-color: #f6c7c4 !important;
+    color: #b42318 !important;
+}
+
+.status-resend-btn {
+    margin-left: 6px;
+    border-radius: 5px;
+    padding: 9px 14px;
+}
+
+.otp-countdown {
+    display: inline-block;
+    margin: 10px 0 0 5px;
+    color: #536277;
+    font-size: 13px;
+}
+
+    .otp-countdown strong {
+        color: #0047a2;
+        font-weight: 700;
+    }
+
+@media (max-width: 767px) {
+
+    .mobile-send-btn .btn {
+        margin: 5px 4px 5px 0;
+    }
+
+    .otp-countdown {
+        display: block;
+        margin-left: 0;
+    }
+}
+
+
+
+.btn-default {
+    background-color: #a0bada;
+    border-color: #3e588c;
+    color: #07306c;
+}
