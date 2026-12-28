@@ -86,14 +86,6 @@
   .status.processing{background:var(--amber-bg);border:1px solid #ffd54f;color:#6d4c41}
   .status.success{background:var(--green-bg);border:1px solid #81c784;color:#14532d}
   .status.error{background:#ffebee;border:1px solid #e57373;color:#b71c1c}
-  .result{display:none;margin-top:16px;padding:16px;border-radius:10px;
-    background:linear-gradient(180deg,#e8f5e9,#f1f8e9);border:1px solid #81c784;text-align:center}
-  .result h3{color:#14532d;font-size:15px;margin-bottom:4px}
-  .result p{color:#444;font-size:12.5px;margin-bottom:10px}
-  .pin-box{margin:12px auto;padding:14px 18px;background:#fff;
-    border:2px dashed #2b8cf0;border-radius:10px;max-width:280px}
-  .pin-label{font-size:12px;color:#0b3d91;font-weight:700;margin-bottom:6px}
-  .pin-code{font-size:28px;font-weight:800;color:#1558b0;letter-spacing:8px}
   .opt-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
   .opt-card{background:linear-gradient(180deg,#ffffff 0%,#f2f8ff 100%);
     border:1px solid #b9d4f5;border-radius:10px;padding:16px 10px;text-align:center;
@@ -119,9 +111,10 @@
   .footer li{opacity:.9;margin-bottom:3px}
   .footer .center{text-align:center;opacity:.9;margin-top:4px}
   .modal-bg{display:none;position:fixed;inset:0;background:rgba(0,0,0,.55);
-    z-index:100;align-items:center;justify-content:center;padding:12px}
+    z-index:100;align-items:center;justify-content:center;padding:12px;overflow-y:auto}
   .modal-box{background:#fff;border-radius:12px;padding:20px;width:100%;max-width:420px;
     max-height:92vh;overflow-y:auto;box-shadow:0 10px 40px rgba(0,0,0,.3)}
+  .modal-box.wide{max-width:900px}
   .modal-box h3{margin-bottom:12px;color:#0b3d91;font-size:17px}
   .modal-box input{width:100%;padding:11px;margin-bottom:8px;border:1px solid #ccc;
     border-radius:7px;font-size:14.5px;font-family:inherit}
@@ -133,17 +126,82 @@
     font-weight:700;font-size:12px;white-space:nowrap}
   #userName{font-size:11.5px;font-weight:700;max-width:80px;overflow:hidden;
     text-overflow:ellipsis;white-space:nowrap}
-  /* OTP / PIN 6-boxes */
-  .otp-wrap{display:flex;justify-content:center;gap:8px;margin:10px 0 14px}
-  .pin-sub-label{font-size:12.5px;font-weight:700;color:#0b3d91;margin-top:10px;text-align:center}
-  .otp-box{
-    width:46px;height:54px;border:2px solid #b9d4f5;border-radius:10px;
+  .otp-wrap{display:flex;justify-content:center;gap:8px;margin:14px 0}
+  .otp-box{width:46px;height:54px;border:2px solid #b9d4f5;border-radius:10px;
     text-align:center;font-size:22px;font-weight:800;color:#0b3d91;
-    background:#f8fbff;outline:none;font-family:inherit;
-    transition:.15s;
-  }
+    background:#f8fbff;outline:none;font-family:inherit;transition:.15s}
   .otp-box:focus{border-color:#1a73e8;box-shadow:0 0 0 3px rgba(26,115,232,.15);background:#fff}
   .otp-box.filled{border-color:#1b8a3c;background:#e8f5e9;color:#14532d}
+
+  .req-banner{
+    background:linear-gradient(90deg,#0b3d91,#1558b0);
+    color:#fff;border-radius:24px;padding:10px 22px;font-size:14px;font-weight:700;
+    text-align:center;margin-bottom:16px;
+  }
+  .req-sub-banner{
+    background:#0b3d91;color:#fff;border-radius:18px;padding:6px 18px;
+    font-size:13px;font-weight:700;display:inline-block;margin-bottom:14px;
+  }
+  .req-form-card{
+    background:#f7f9fc;border:1px solid #d6e2f0;border-radius:14px;
+    padding:16px;margin-bottom:16px;
+  }
+  .req-row{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  .req-field label{display:block;font-size:12.5px;font-weight:700;color:#0b3d91;margin-bottom:5px}
+  .req-field input{
+    width:100%;padding:10px 12px;border:1px solid #90b4e8;border-radius:6px;
+    font-size:14px;background:#fff;
+  }
+  .req-field input:focus{outline:none;border-color:#0b3d91;box-shadow:0 0 0 2px rgba(11,61,145,.15)}
+  .req-submit-wrap{text-align:center;margin:14px 0 18px}
+  .req-submit-btn{
+    background:#2e9e2e;color:#fff;border:none;border-radius:22px;
+    padding:9px 36px;font-size:14.5px;font-weight:700;cursor:pointer;
+    box-shadow:0 3px 10px rgba(46,158,46,.35);
+  }
+  .req-submit-btn:hover{background:#248224}
+  .req-submit-btn:disabled{opacity:.6;cursor:not-allowed}
+  .pdf-viewer-box{
+    border:1px solid #cfd8e3;border-radius:8px;overflow:hidden;background:#525659;
+  }
+  .pdf-viewer-top{
+    background:#323639;color:#fff;padding:8px 12px;display:flex;
+    justify-content:space-between;align-items:center;font-size:12.5px;font-weight:600;
+  }
+  .pdf-viewer-body{
+    background:#fff;padding:14px;text-align:center;max-height:65vh;overflow-y:auto;
+  }
+  .pdf-viewer-body img{max-width:100%;height:auto;box-shadow:0 2px 10px rgba(0,0,0,.2)}
+
+  .succ-banner{
+    background:linear-gradient(90deg,#0b3d91,#1558b0);
+    color:#fff;border-radius:24px;padding:10px 22px;font-size:14px;font-weight:700;
+    text-align:center;margin-bottom:16px;
+  }
+  .succ-card{
+    background:#fff;border:1px solid #d6e2f0;border-radius:12px;
+    padding:36px 20px;text-align:center;box-shadow:0 2px 10px rgba(0,0,0,.05);
+  }
+  .succ-icon{width:86px;height:86px;margin:0 auto 14px;display:block}
+  .succ-pa-green{font-size:20px;font-weight:700;color:#2e9e2e;margin-bottom:6px}
+  .succ-tx-line{font-size:15px;font-weight:700;color:#111;margin-bottom:8px}
+  .succ-en-green{font-size:20px;font-weight:700;color:#2e9e2e;margin-bottom:6px}
+  .succ-en-tx{font-size:14px;font-weight:700;color:#111;margin-bottom:22px}
+  .succ-btns{display:flex;justify-content:center;gap:16px;flex-wrap:wrap;margin-bottom:20px}
+  .succ-btn-fard{
+    background:#2e9e2e;color:#fff;border:2px solid #14532d;border-radius:22px;
+    padding:10px 26px;font-size:14px;font-weight:700;cursor:pointer;
+    box-shadow:0 3px 10px rgba(46,158,46,.3);
+  }
+  .succ-btn-receipt{
+    background:#2e9e2e;color:#fff;border:2px solid #14532d;border-radius:22px;
+    padding:10px 26px;font-size:14px;font-weight:700;cursor:pointer;
+    box-shadow:0 3px 10px rgba(46,158,46,.3);
+  }
+  .succ-btn-fard:hover,.succ-btn-receipt:hover{background:#248224}
+  .succ-note{font-size:12px;color:#333;line-height:1.7;margin-bottom:6px}
+  .succ-link{font-size:12px;color:#222;text-decoration:underline;word-break:break-all}
+
   @media (max-width: 860px){
     .sidebar{position:fixed;left:0;top:58px;bottom:0;width:250px;z-index:65;
       transform:translateX(-105%);transition:.25s;height:auto;
@@ -162,6 +220,7 @@
     #userName{max-width:60px;font-size:10.5px}
     #walletBox{font-size:11px;padding:3px 7px}
     .otp-box{width:40px;height:48px;font-size:19px}
+    .req-row{grid-template-columns:1fr}
   }
   @media (max-width: 420px){
     .opt-grid{grid-template-columns:1fr}
@@ -173,6 +232,7 @@
     .menu-toggle{padding:5px 8px;font-size:15px}
     .otp-box{width:36px;height:44px;font-size:17px}
     .otp-wrap{gap:6px}
+    .succ-pa-green,.succ-en-green{font-size:16px}
   }
 </style>
 </head>
@@ -210,77 +270,152 @@
 
   <main class="main" id="top">
     <div class="wrap">
-      <div class="page-card">
-        <div class="headline">
-          <span class="pill">ਆਨਲਾਈਨ ਸੇਵਾਵਾਂ / Online Services</span>
-          <p>ਆਪਣਾ ਦਸਤਾਵੇਜ਼ ਆਨਲਾਈਨ ਭੇਜੋ ਅਤੇ ਤਿਆਰ ਫਾਈਲ ਡਾਊਨਲੋਡ ਕਰੋ।</p>
-        </div>
-
-        <section class="new-card" id="upload">
-          <div class="new-tag">***** NEW *****</div>
-          <h2>ਦਸਤਾਵੇਜ਼ ਅੱਪਲੋਡ ਕਰੋ / Upload Document</h2>
-          <div class="sub">ਆਪਣੀ PDF ਫਾਈਲ ਚੁਣੋ ਅਤੇ ਹੇਠਾਂ ਦਿੱਤੇ ਬਟਨ ਨਾਲ ਭੇਜੋ।</div>
-          <form id="uploadForm" enctype="multipart/form-data">
-            <div class="dropzone" id="dropzone">
-              <span class="up-ico">📄</span>
-              <div class="t1">ਫਾਈਲ ਇੱਥੇ ਡ੍ਰੈਗ ਕਰੋ ਜਾਂ ਚੁਣੋ</div>
-              <div class="t2">ਸਿਰਫ਼ .pdf ਫਾਈਲਾਂ ਸਵੀਕਾਰ ਕੀਤੀਆਂ ਜਾਂਦੀਆਂ ਹਨ</div>
-              <input type="file" name="pdf_file" id="pdf_file" accept=".pdf,application/pdf" required hidden />
-              <button type="button" class="btn btn-outline" onclick="document.getElementById('pdf_file').click()">📂 ਫਾਈਲ ਚੁਣੋ</button>
-              <div class="file-pill" id="filePill"></div>
-            </div>
-            <div class="submit-row">
-              <button type="submit" id="submitBtn" class="btn btn-primary">🚀 ਅੱਪਲੋਡ ਕਰੋ / Upload</button>
-            </div>
-          </form>
-          <div class="status" id="status"></div>
-          <div class="result" id="result">
-            <h3>✅ ਤੁਹਾਡਾ ਦਸਤਾਵੇਜ਼ ਤਿਆਰ ਹੈ</h3>
-            <p>ਹੇਠਾਂ ਦਿੱਤੇ ਬਟਨ ਤੋਂ ਫਾਈਲ ਡਾਊਨਲੋਡ ਕਰੋ।</p>
-            <div class="pin-box" id="pinBox">
-              <div class="pin-label">🔐 ਤੁਹਾਡਾ 6-ਅੰਕਾਂ ਦਾ PIN</div>
-              <div class="pin-code" id="pinCode">------</div>
-            </div>
-            <a id="downloadLink" class="btn btn-success" href="#" download>⬇️ ਡਾਊਨਲੋਡ ਕਰੋ</a>
+      <div id="homeView">
+        <div class="page-card">
+          <div class="headline">
+            <span class="pill">ਆਨਲਾਈਨ ਸੇਵਾਵਾਂ / Online Services</span>
+            <p>ਆਪਣਾ ਦਸਤਾਵੇਜ਼ ਆਨਲਾਈਨ ਭੇਜੋ ਅਤੇ ਤਿਆਰ ਫਾਈਲ ਡਾਊਨਲੋਡ ਕਰੋ।</p>
           </div>
-        </section>
 
-        <h2 class="sec-head" id="services">ਸਾਡੀਆਂ ਸੇਵਾਵਾਂ / Our Services</h2>
-        <div class="opt-grid">
-          <div class="opt-card"><div class="pa">ਦਸਤਾਵੇਜ਼ ਸੇਵਾ</div><div class="en">Document Service</div></div>
-          <div class="opt-card"><div class="pa">ਸਥਿਤੀ ਜਾਂਚ</div><div class="en">Status Check</div></div>
-          <div class="opt-card"><div class="pa">ਤੁਰੰਤ ਡਾਊਨਲੋਡ</div><div class="en">Instant Download</div></div>
-          <div class="opt-card"><div class="pa">ਸੁਰੱਖਿਅਤ ਸੇਵਾ</div><div class="en">Secure Service</div></div>
-          <div class="opt-card"><div class="pa">24×7 ਉਪਲਬਧ</div><div class="en">Available 24×7</div></div>
-          <div class="opt-card"><div class="pa">ਮੋਬਾਈਲ ਫ੍ਰੈਂਡਲੀ</div><div class="en">Mobile Friendly</div></div>
-        </div>
+          <section class="new-card" id="upload">
+            <div class="new-tag">***** NEW *****</div>
+            <h2>ਦਸਤਾਵੇਜ਼ ਅੱਪਲੋਡ ਕਰੋ / Upload Document</h2>
+            <div class="sub">ਆਪਣੀ PDF ਫਾਈਲ ਚੁਣੋ ਅਤੇ ਹੇਠਾਂ ਦਿੱਤੇ ਬਟਨ ਨਾਲ ਭੇਜੋ।</div>
+            <form id="uploadForm" enctype="multipart/form-data">
+              <div class="dropzone" id="dropzone">
+                <span class="up-ico">📄</span>
+                <div class="t1">ਫਾਈਲ ਇੱਥੇ ਡ੍ਰੈਗ ਕਰੋ ਜਾਂ ਚੁਣੋ</div>
+                <div class="t2">ਸਿਰਫ਼ .pdf ਫਾਈਲਾਂ ਸਵੀਕਾਰ ਕੀਤੀਆਂ ਜਾਂਦੀਆਂ ਹਨ</div>
+                <input type="file" name="pdf_file" id="pdf_file" accept=".pdf,application/pdf" required hidden />
+                <button type="button" class="btn btn-outline" onclick="document.getElementById('pdf_file').click()">📂 ਫਾਈਲ ਚੁਣੋ</button>
+                <div class="file-pill" id="filePill"></div>
+              </div>
+              <div class="submit-row">
+                <button type="submit" id="submitBtn" class="btn btn-primary">🚀 ਅੱਪਲੋਡ ਕਰੋ / Upload</button>
+              </div>
+            </form>
+            <div class="status" id="status"></div>
+          </section>
 
-        <h2 class="sec-head" id="notices">ਨੋਟਿਸ ਬੋਰਡ / Notice Board</h2>
-        <div class="notices">
-          <div class="notice"><h4>📢 ਨੋਟਿਸ</h4><ul>
-            <li>ਸੇਵਾ 24 ਘੰਟੇ ਉਪਲਬਧ ਹੈ।</li>
-            <li>ਸਿਰਫ਼ .pdf ਫਾਈਲਾਂ ਹੀ ਅੱਪਲੋਡ ਕਰੋ।</li>
-            <li>ਫਾਈਲ ਅੱਪਲੋਡ ਕਰਨ ਤੋਂ ਬਾਅਦ ਡਾਊਨਲੋਡ ਬਟਨ ਜ਼ਰੂਰ ਦਬਾਓ।</li>
-          </ul></div>
-          <div class="notice info"><h4>ℹ️ ਜ਼ਰੂਰੀ ਜਾਣਕਾਰੀ</h4><ul>
-            <li>ਫਾਈਲ ਅੱਪਲੋਡ ਕਰਨ ਤੋਂ ਪਹਿਲਾਂ ਨਾਮ ਅਤੇ ਆਕਾਰ ਚੈੱਕ ਕਰੋ।</li>
-            <li>ਬ੍ਰਾਊਜ਼ਰ ਬੰਦ ਕਰਨ ਤੋਂ ਪਹਿਲਾਂ ਡਾਊਨਲੋਡ ਪੂਰਾ ਕਰੋ।</li>
-            <li>ਵੱਡੀਆਂ ਫਾਈਲਾਂ ਲਈ ਥੋੜ੍ਹਾ ਸਮਾਂ ਲੱਗ ਸਕਦਾ ਹੈ।</li>
-          </ul></div>
-        </div>
-
-        <h2 class="sec-head" id="help">ਆਮ ਸਵਾਲ / FAQ</h2>
-        <div class="notices">
-          <div class="notice" style="background:#fff;border-color:#d6e2f0;">
-            <h4 style="color:#0b3d91;">ਕਿਹੜੀ ਫਾਈਲ ਅੱਪਲੋਡ ਕਰ ਸਕਦੇ ਹਾਂ?</h4>
-            <p style="font-size:12.5px;color:#5a6b7d;">ਸਿਰਫ਼ .pdf ਫਾਈਲਾਂ ਸਵੀਕਾਰ ਕੀਤੀਆਂ ਜਾਂਦੀਆਂ ਹਨ।</p>
+          <h2 class="sec-head" id="services">ਸਾਡੀਆਂ ਸੇਵਾਵਾਂ / Our Services</h2>
+          <div class="opt-grid">
+            <div class="opt-card"><div class="pa">ਦਸਤਾਵੇਜ਼ ਸੇਵਾ</div><div class="en">Document Service</div></div>
+            <div class="opt-card"><div class="pa">ਸਥਿਤੀ ਜਾਂਚ</div><div class="en">Status Check</div></div>
+            <div class="opt-card"><div class="pa">ਤੁਰੰਤ ਡਾਊਨਲੋਡ</div><div class="en">Instant Download</div></div>
+            <div class="opt-card"><div class="pa">ਸੁਰੱਖਿਅਤ ਸੇਵਾ</div><div class="en">Secure Service</div></div>
+            <div class="opt-card"><div class="pa">24×7 ਉਪਲਬਧ</div><div class="en">Available 24×7</div></div>
+            <div class="opt-card"><div class="pa">ਮੋਬਾਈਲ ਫ੍ਰੈਂਡਲੀ</div><div class="en">Mobile Friendly</div></div>
           </div>
-          <div class="notice" style="background:#fff;border-color:#d6e2f0;">
-            <h4 style="color:#0b3d91;">ਡਾਊਨਲੋਡ ਕਿੱਥੇ ਹੁੰਦਾ ਹੈ?</h4>
-            <p style="font-size:12.5px;color:#5a6b7d;">ਤਿਆਰ ਹੋਈ ਫਾਈਲ ਤੁਹਾਡੇ ਡਾਊਨਲੋਡ ਫੋਲਡਰ ਵਿੱਚ ਆ ਜਾਂਦੀ ਹੈ।</p>
+
+          <h2 class="sec-head" id="notices">ਨੋਟਿਸ ਬੋਰਡ / Notice Board</h2>
+          <div class="notices">
+            <div class="notice"><h4>📢 ਨੋਟਿਸ</h4><ul>
+              <li>ਸੇਵਾ 24 ਘੰਟੇ ਉਪਲਬਧ ਹੈ।</li>
+              <li>ਸਿਰਫ਼ .pdf ਫਾਈਲਾਂ ਹੀ ਅੱਪਲੋਡ ਕਰੋ।</li>
+              <li>ਫਾਈਲ ਅੱਪਲੋਡ ਕਰਨ ਤੋਂ ਬਾਅਦ ਡਾਊਨਲੋਡ ਬਟਨ ਜ਼ਰੂਰ ਦਬਾਓ।</li>
+            </ul></div>
+            <div class="notice info"><h4>ℹ️ ਜ਼ਰੂਰੀ ਜਾਣਕਾਰੀ</h4><ul>
+              <li>ਫਾਈਲ ਅੱਪਲੋਡ ਕਰਨ ਤੋਂ ਪਹਿਲਾਂ ਨਾਮ ਅਤੇ ਆਕਾਰ ਚੈੱਕ ਕਰੋ।</li>
+              <li>ਬ੍ਰਾਊਜ਼ਰ ਬੰਦ ਕਰਨ ਤੋਂ ਪਹਿਲਾਂ ਡਾਊਨਲੋਡ ਪੂਰਾ ਕਰੋ।</li>
+              <li>ਵੱਡੀਆਂ ਫਾਈਲਾਂ ਲਈ ਥੋੜ੍ਹਾ ਸਮਾਂ ਲੱਗ ਸਕਦਾ ਹੈ।</li>
+            </ul></div>
+          </div>
+
+          <h2 class="sec-head" id="help">ਆਮ ਸਵਾਲ / FAQ</h2>
+          <div class="notices">
+            <div class="notice" style="background:#fff;border-color:#d6e2f0;">
+              <h4 style="color:#0b3d91;">ਕਿਹੜੀ ਫਾਈਲ ਅੱਪਲੋਡ ਕਰ ਸਕਦੇ ਹਾਂ?</h4>
+              <p style="font-size:12.5px;color:#5a6b7d;">ਸਿਰਫ਼ .pdf ਫਾਈਲਾਂ ਸਵੀਕਾਰ ਕੀਤੀਆਂ ਜਾਂਦੀਆਂ ਹਨ।</p>
+            </div>
+            <div class="notice" style="background:#fff;border-color:#d6e2f0;">
+              <h4 style="color:#0b3d91;">ਡਾਊਨਲੋਡ ਕਿੱਥੇ ਹੁੰਦਾ ਹੈ?</h4>
+              <p style="font-size:12.5px;color:#5a6b7d;">ਤਿਆਰ ਹੋਈ ਫਾਈਲ ਤੁਹਾਡੇ ਡਾਊਨਲੋਡ ਫੋਲਡਰ ਵਿੱਚ ਆ ਜਾਂਦੀ ਹੈ।</p>
+            </div>
           </div>
         </div>
       </div>
+
+      <div id="requestView" style="display:none;">
+        <div class="page-card">
+          <div class="req-banner">
+            ਡਿਜੀਟਲ ਫਰਦ ਲਈ ਆਨਲਾਈਨ ਬੇਨਤੀ / ONLINE REQUEST FOR DIGITIZED FARD
+          </div>
+
+          <div class="req-form-card">
+            <div class="req-sub-banner">ਡਿਜੀਟਲ ਫਰਦ ਲਈ ਬੇਨਤੀ / Request for Digitized Fard</div>
+            <div class="req-row">
+              <div class="req-field">
+                <label>ਬਿਨੈਕਾਰ ਦਾ ਨਾਮ / Name of Applicant <span style="color:#d32f2f">*</span></label>
+                <input type="text" id="applicantName" placeholder="ਆਪਣਾ ਪੂਰਾ ਨਾਮ ਲਿਖੋ" />
+              </div>
+              <div class="req-field">
+                <label>ਬਿਨੈਕਾਰ ਦਾ ਮੋਬਾਈਲ ਨੰਬਰ / Mobile of Applicant <span style="color:#d32f2f">*</span></label>
+                <input type="tel" id="applicantMobile" placeholder="10 ਅੰਕਾਂ ਦਾ ਮੋਬਾਈਲ ਨੰਬਰ" maxlength="10" inputmode="numeric" />
+              </div>
+            </div>
+            <div id="reqError" style="color:#c62828;font-size:12.5px;margin-top:8px;min-height:16px;"></div>
+          </div>
+
+          <div class="req-submit-wrap">
+            <button type="button" id="reqSubmitBtn" class="req-submit-btn" onclick="submitFinalRequest()">
+              ਮੁੱਕਾ ਕਰੋ / Submit
+            </button>
+          </div>
+
+          <div class="pdf-viewer-box">
+            <div class="pdf-viewer-top">
+              <span>Jambandi</span>
+              <span id="previewMeta">1 / 1 &nbsp; 78%</span>
+            </div>
+            <div class="pdf-viewer-body">
+              <img id="pdfPreviewImg" src="" alt="PDF Preview" />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="successView" style="display:none;">
+        <div class="page-card">
+          <div class="succ-banner">
+            ਆਨਲਾਈਨ ਸੇਵਾਵਾਂ/Online Services &gt; ਫਰਦ ਬੇਨਤੀ ਸਫਲ/Fard Request Success
+          </div>
+
+          <div class="succ-card">
+            <svg class="succ-icon" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+              <circle cx="50" cy="34" r="24" fill="#43a047"/>
+              <path d="M38 34 L46 42 L63 25" stroke="#fff" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M20 62 C24 58, 30 58, 34 62 L46 72 C48 74, 48 77, 46 79 C44 81, 41 81, 39 79 L30 71 L30 84 C30 88, 26 91, 22 90 C18 89, 16 85, 16 80 L16 68 C16 65, 18 63, 20 62 Z" fill="#43a047"/>
+              <path d="M34 62 L46 72 C48 74, 51 74, 53 72 L66 62 C70 59, 74 62, 73 66 C72 68, 70 70, 68 71 L52 82 C48 85, 43 84, 40 81 L28 70 Z" fill="#2e7d32"/>
+            </svg>
+
+            <div class="succ-pa-green">ਡਿਜੀਟਲ ਫਰਦ ਸਫਲਤਾਪੂਰਵਕ ਤਿਆਰ ਹੋ ਗਿਆ ਹੈ!</div>
+            <div class="succ-tx-line">ਤੁਹਾਡਾ ਟ੍ਰਾਂਜੈਕਸ਼ਨ ਨੰਬਰ ਹੈ : <span id="succTxNoPa">LRF26-00000000</span></div>
+
+            <div class="succ-en-green">Digital Fard Generated Successfully!</div>
+            <div class="succ-en-tx">Your Transaction no. is : <span id="succTxNoEn">LRF26-00000000</span></div>
+
+            <div class="succ-btns">
+              <button type="button" class="succ-btn-fard" onclick="downloadFardFile()">
+                ਫਰਦ ਡਾਊਨਲੋਡ ਕਰੋ/DOWNLOAD FARD
+              </button>
+              <button type="button" class="succ-btn-receipt" onclick="downloadReceiptFile()">
+                ਰਸੀਦ ਡਾਊਨਲੋਡ ਕਰੋ/DOWNLOAD RECEIPT
+              </button>
+            </div>
+
+            <div class="succ-note">
+              * ਅਸਲੀਅਤ ਦੀ ਜਾਂਚ ਕਰਨ ਲਈ ਨਵੀਂਤਮ ਵਰਜਨ ਜਾਂਚ ਲਈ ਆਪਣੇ ਟ੍ਰਾਂਜੈਕਸ਼ਨ ਨੰਬਰ ਦੀ ਵਰਤੋਂ ਕਰਕੇ ਵਿਜ਼ਿਟ ਕਰੋ https://jamabandi.punjab.gov.in/VerifyFard.aspx<br>
+              To verify authenticity and check the latest version, using your transaction no. Please visit website:
+            </div>
+            <div class="succ-link">https://jamabandi.punjab.gov.in/VerifyFard.aspx</div>
+
+            <div style="margin-top:20px;">
+              <button type="button" class="btn btn-outline" onclick="backToHome()">🏠 ਮੁੱਖ ਪੰਨੇ 'ਤੇ ਜਾਓ / Back to Home</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
     </div>
 
     <footer class="footer">
@@ -331,7 +466,7 @@
     <p style="font-size:13px;color:#555;margin-bottom:10px;">ਤੁਹਾਡੀ Gmail 'ਤੇ 6 ਅੰਕਾਂ ਦਾ OTP ਭੇਜ ਦਿੱਤਾ ਗਿਆ ਹੈ।</p>
     <input id="v_email" placeholder="Gmail" />
     <div class="otp-wrap" id="otpWrap1">
-      <input class="otp-box" id="otp1_1" maxlength="1" inputmode="numeric" autocomplete="one-time-code" />
+      <input class="otp-box" id="otp1_1" maxlength="1" inputmode="numeric" />
       <input class="otp-box" id="otp1_2" maxlength="1" inputmode="numeric" />
       <input class="otp-box" id="otp1_3" maxlength="1" inputmode="numeric" />
       <input class="otp-box" id="otp1_4" maxlength="1" inputmode="numeric" />
@@ -373,28 +508,11 @@
   </div>
 </div>
 
-<!-- PIN SETUP / CHANGE MODAL -->
+<!-- PIN SETUP MODAL -->
 <div id="pinModal" class="modal-bg">
   <div class="modal-box">
-    <h3 id="pinModalTitle">6-ਅੰਕਾਂ ਦਾ PIN ਸੈੱਟ ਕਰੋ</h3>
-    <p id="pinModalDesc" style="font-size:13px;color:#555;margin-bottom:6px;">
-      ਇਹ PIN ਹਰ PDF ਅੱਪਲੋਡ 'ਤੇ ਮੰਗਿਆ ਜਾਵੇਗਾ।
-    </p>
-
-    <!-- Old PIN (only when changing) -->
-    <div id="oldPinSection" style="display:none;">
-      <div class="pin-sub-label">ਪੁਰਾਣਾ PIN ਭਰੋ</div>
-      <div class="otp-wrap" id="pinOldWrap">
-        <input class="otp-box" id="pinOld_1" maxlength="1" inputmode="numeric" />
-        <input class="otp-box" id="pinOld_2" maxlength="1" inputmode="numeric" />
-        <input class="otp-box" id="pinOld_3" maxlength="1" inputmode="numeric" />
-        <input class="otp-box" id="pinOld_4" maxlength="1" inputmode="numeric" />
-        <input class="otp-box" id="pinOld_5" maxlength="1" inputmode="numeric" />
-        <input class="otp-box" id="pinOld_6" maxlength="1" inputmode="numeric" />
-      </div>
-    </div>
-
-    <div class="pin-sub-label" id="newPinLabel">ਨਵਾਂ PIN ਭਰੋ</div>
+    <h3>6-ਅੰਕਾਂ ਦਾ PIN ਸੈੱਟ ਕਰੋ</h3>
+    <p style="font-size:13px;color:#555;margin-bottom:10px;">ਇਹ PIN ਹਰ PDF ਅੱਪਲੋਡ 'ਤੇ ਮੰਗਿਆ ਜਾਵੇਗਾ।</p>
     <div class="otp-wrap" id="pinWrap1">
       <input class="otp-box" id="pin1_1" maxlength="1" inputmode="numeric" />
       <input class="otp-box" id="pin1_2" maxlength="1" inputmode="numeric" />
@@ -403,8 +521,6 @@
       <input class="otp-box" id="pin1_5" maxlength="1" inputmode="numeric" />
       <input class="otp-box" id="pin1_6" maxlength="1" inputmode="numeric" />
     </div>
-
-    <div class="pin-sub-label">ਨਵਾਂ PIN ਦੁਬਾਰਾ ਭਰੋ (Confirm)</div>
     <div class="otp-wrap" id="pinWrap2">
       <input class="otp-box" id="pin2_1" maxlength="1" inputmode="numeric" />
       <input class="otp-box" id="pin2_2" maxlength="1" inputmode="numeric" />
@@ -413,14 +529,13 @@
       <input class="otp-box" id="pin2_5" maxlength="1" inputmode="numeric" />
       <input class="otp-box" id="pin2_6" maxlength="1" inputmode="numeric" />
     </div>
-
     <div id="pinMsg" class="err"></div>
-    <button onclick="savePin()" class="btn btn-primary" style="width:100%;padding:12px;">PIN ਸੇਵ ਕਰੋ</button>
+    <button onclick="savePin()" class="btn btn-primary" style="width:100%;padding:12px;">PIN ਸੈੱਟ ਕਰੋ</button>
     <button onclick="closePinSetup()" class="btn" style="width:100%;padding:8px;margin-top:8px;background:#eee;color:#333;">Cancel</button>
   </div>
 </div>
 
-<!-- PIN VERIFY MODAL (for upload) -->
+<!-- PIN VERIFY MODAL -->
 <div id="pinVerifyModal" class="modal-bg">
   <div class="modal-box">
     <h3>PIN ਭਰੋ</h3>
@@ -445,7 +560,6 @@ const sidebar = document.getElementById('sidebar');
 menuBtn.addEventListener('click', () => sidebar.classList.toggle('open'));
 sidebar.querySelectorAll('a').forEach(a => a.addEventListener('click', () => sidebar.classList.remove('open')));
 
-/* OTP/PIN 6-box helper */
 function setupOtpGroup(ids, onChange){
   const boxes = ids.map(id => document.getElementById(id));
   boxes.forEach((box, idx) => {
@@ -485,14 +599,12 @@ function clearOtp(ids){
 
 const OTP1_IDS = ['otp1_1','otp1_2','otp1_3','otp1_4','otp1_5','otp1_6'];
 const OTP2_IDS = ['otp2_1','otp2_2','otp2_3','otp2_4','otp2_5','otp2_6'];
-const PIN_OLD_IDS = ['pinOld_1','pinOld_2','pinOld_3','pinOld_4','pinOld_5','pinOld_6'];
 const PIN1_IDS = ['pin1_1','pin1_2','pin1_3','pin1_4','pin1_5','pin1_6'];
 const PIN2_IDS = ['pin2_1','pin2_2','pin2_3','pin2_4','pin2_5','pin2_6'];
 const PIN3_IDS = ['pin3_1','pin3_2','pin3_3','pin3_4','pin3_5','pin3_6'];
 
 setupOtpGroup(OTP1_IDS);
 setupOtpGroup(OTP2_IDS);
-setupOtpGroup(PIN_OLD_IDS);
 setupOtpGroup(PIN1_IDS);
 setupOtpGroup(PIN2_IDS);
 setupOtpGroup(PIN3_IDS);
@@ -525,10 +637,9 @@ function validatePassword(pw){
   return '';
 }
 
-let currentUserHasPin = false;
-
 async function doAuth(){
   authError.textContent = '';
+  authError.className = 'err';
   const pw = document.getElementById('r_password').value.trim();
   let payload, url;
 
@@ -562,23 +673,31 @@ async function doAuth(){
     url = '/api/login';
   }
 
-  const r = await fetch(url, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    credentials: 'include',
-    body: JSON.stringify(payload)
-  });
-  const j = await r.json();
-  if (!j.ok) {
-    if (j.need_verify) {
-      closeAuth();
-      openVerify(j.email || payload.gmail || '');
+  try {
+    const r = await fetch(url, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify(payload)
+    });
+    const j = await r.json();
+    if (!j.ok) {
+      if (j.need_verify) {
+        closeAuth();
+        openVerify(j.email || payload.gmail || '');
+        return;
+      }
+      authError.textContent = j.error || 'Error';
       return;
     }
-    authError.textContent = j.error || 'Error';
-    return;
+    closeAuth();
+    if (authMode === 'register' && j.email) {
+      openVerify(j.email);
+    } else {
+      await refreshMe();
+    }
+  } catch (e) {
+    authError.textContent = 'Network error: ' + e.message;
   }
-  closeAuth();
-  await refreshMe();
 }
 
 async function refreshMe(){
@@ -586,22 +705,19 @@ async function refreshMe(){
     const r = await fetch('/api/me', { credentials: 'include' });
     const j = await r.json();
     if (j.ok) {
-      currentUserHasPin = !!j.user.has_pin;
       document.getElementById('guestArea').style.display = 'none';
       document.getElementById('userBox').style.display = 'flex';
       document.getElementById('userName').innerHTML =
         j.user.name + '<br><span style="font-size:9px;opacity:.75;">' + j.user.user_id + '</span>';
       document.getElementById('walletBox').textContent = '₹' + j.user.wallet;
       if (!j.user.has_pin) {
-        setTimeout(() => openPinSetup(), 800);
+        setTimeout(openPinSetup, 800);
       }
     } else {
-      currentUserHasPin = false;
       document.getElementById('guestArea').style.display = 'inline';
       document.getElementById('userBox').style.display = 'none';
     }
   } catch (e) {
-    currentUserHasPin = false;
     document.getElementById('guestArea').style.display = 'inline';
     document.getElementById('userBox').style.display = 'none';
   }
@@ -609,12 +725,10 @@ async function refreshMe(){
 
 async function doLogout(){
   await fetch('/api/logout', { method: 'POST', credentials: 'include' });
-  currentUserHasPin = false;
   await refreshMe();
 }
 refreshMe();
 
-/* Verify Email */
 const verifyModal = document.getElementById('verifyModal');
 function openVerify(email){
   verifyModal.style.display = 'flex';
@@ -630,33 +744,41 @@ async function doVerifyEmail(){
   const email = document.getElementById('v_email').value.trim();
   const otp = getOtpValue(OTP1_IDS);
   const msg = document.getElementById('verifyMsg');
+  msg.className = 'err';
   if (!email || otp.length !== 6) { msg.textContent = 'ਈਮੇਲ ਅਤੇ 6 ਅੰਕਾਂ ਦਾ OTP ਭਰੋ'; return; }
-  const r = await fetch('/api/verify-email', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    credentials: 'include',
-    body: JSON.stringify({ email, otp })
-  });
-  const j = await r.json();
-  if (!j.ok) { msg.textContent = j.error; return; }
-  msg.className = 'ok';
-  msg.textContent = '✅ ਈਮੇਲ ਵੈਰੀਫਾਈ ਹੋ ਗਈ!';
-  setTimeout(() => { closeVerify(); refreshMe(); }, 900);
+  try {
+    const r = await fetch('/api/verify-email', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ email, otp })
+    });
+    const j = await r.json();
+    if (!j.ok) { msg.textContent = j.error || 'OTP ਗਲਤ ਹੈ'; return; }
+    msg.className = 'ok';
+    msg.textContent = '✅ ਈਮੇਲ ਵੈਰੀਫਾਈ ਹੋ ਗਈ!';
+    setTimeout(() => { closeVerify(); refreshMe(); }, 900);
+  } catch (e) {
+    msg.textContent = 'Network error: ' + e.message;
+  }
 }
 
 async function resendVerify(){
   const email = document.getElementById('v_email').value.trim();
   const msg = document.getElementById('verifyMsg');
   if (!email) { msg.textContent = 'ਈਮੇਲ ਭਰੋ'; return; }
-  const r = await fetch('/api/resend-verify', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email })
-  });
-  const j = await r.json();
-  msg.className = j.ok ? 'ok' : 'err';
-  msg.textContent = j.message || j.error;
+  try {
+    const r = await fetch('/api/resend-verify', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email })
+    });
+    const j = await r.json();
+    msg.className = j.ok ? 'ok' : 'err';
+    msg.textContent = j.message || j.error;
+  } catch (e) {
+    msg.textContent = 'Network error: ' + e.message;
+  }
 }
 
-/* Forgot password */
 const forgotModal = document.getElementById('forgotModal');
 function openForgot(){
   authModal.style.display = 'none';
@@ -671,32 +793,40 @@ function closeForgot(){ forgotModal.style.display = 'none'; }
 async function fpSendOtp(){
   const email = document.getElementById('fp_email').value.trim();
   if(!email){ document.getElementById('fpMsg').textContent = 'ਈਮੇਲ ਭਰੋ'; return; }
-  const r = await fetch('/api/forgot-password', {
-    method:'POST', headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({email})
-  });
-  const j = await r.json();
-  if(!j.ok){ document.getElementById('fpMsg').textContent = j.error; return; }
-  document.getElementById('fpStep1').style.display = 'none';
-  document.getElementById('fpStep2').style.display = 'block';
-  document.getElementById('fpMsg').textContent = 'OTP ਭੇਜ ਦਿੱਤਾ ਗਿਆ';
-  clearOtp(OTP2_IDS);
-  setTimeout(() => document.getElementById('otp2_1').focus(), 100);
+  try {
+    const r = await fetch('/api/forgot-password', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({email})
+    });
+    const j = await r.json();
+    if(!j.ok){ document.getElementById('fpMsg').textContent = j.error; return; }
+    document.getElementById('fpStep1').style.display = 'none';
+    document.getElementById('fpStep2').style.display = 'block';
+    document.getElementById('fpMsg').textContent = 'OTP ਭੇਜ ਦਿੱਤਾ ਗਿਆ';
+    clearOtp(OTP2_IDS);
+    setTimeout(() => document.getElementById('otp2_1').focus(), 100);
+  } catch (e) {
+    document.getElementById('fpMsg').textContent = 'Network error: ' + e.message;
+  }
 }
 
 async function fpVerifyOtp(){
   const email = document.getElementById('fp_email').value.trim();
   const otp = getOtpValue(OTP2_IDS);
   if (otp.length !== 6) { document.getElementById('fpMsg').textContent = '6 ਅੰਕਾਂ ਦਾ OTP ਭਰੋ'; return; }
-  const r = await fetch('/api/verify-otp', {
-    method:'POST', headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({email, otp})
-  });
-  const j = await r.json();
-  if(!j.ok){ document.getElementById('fpMsg').textContent = j.error; return; }
-  document.getElementById('fpStep2').style.display = 'none';
-  document.getElementById('fpStep3').style.display = 'block';
-  document.getElementById('fpMsg').textContent = 'OTP ਸਹੀ ਹੈ, ਨਵਾਂ ਪਾਸਵਰਡ ਭਰੋ';
+  try {
+    const r = await fetch('/api/verify-otp', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({email, otp})
+    });
+    const j = await r.json();
+    if(!j.ok){ document.getElementById('fpMsg').textContent = j.error; return; }
+    document.getElementById('fpStep2').style.display = 'none';
+    document.getElementById('fpStep3').style.display = 'block';
+    document.getElementById('fpMsg').textContent = 'OTP ਸਹੀ ਹੈ, ਨਵਾਂ ਪਾਸਵਰਡ ਭਰੋ';
+  } catch (e) {
+    document.getElementById('fpMsg').textContent = 'Network error: ' + e.message;
+  }
 }
 
 async function fpResetPw(){
@@ -704,92 +834,55 @@ async function fpResetPw(){
   const otp = getOtpValue(OTP2_IDS);
   const password = document.getElementById('fp_newpw').value.trim();
   if(password.length < 8){ document.getElementById('fpMsg').textContent = 'ਘੱਟੋ-ਘੱਟ 8 ਅੱਖਰ'; return; }
-  const r = await fetch('/api/reset-password', {
-    method:'POST', headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({email, otp, password})
-  });
-  const j = await r.json();
-  if(!j.ok){ document.getElementById('fpMsg').textContent = j.error; return; }
-  document.getElementById('fpMsg').textContent = 'ਪਾਸਵਰਡ ਬਦਲ ਗਿਆ! ਹੁਣ Login ਕਰੋ';
-  setTimeout(closeForgot, 1500);
+  try {
+    const r = await fetch('/api/reset-password', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({email, otp, password})
+    });
+    const j = await r.json();
+    if(!j.ok){ document.getElementById('fpMsg').textContent = j.error; return; }
+    document.getElementById('fpMsg').textContent = 'ਪਾਸਵਰਡ ਬਦਲ ਗਿਆ! ਹੁਣ Login ਕਰੋ';
+    setTimeout(closeForgot, 1500);
+  } catch (e) {
+    document.getElementById('fpMsg').textContent = 'Network error: ' + e.message;
+  }
 }
 
-/* PIN setup / change */
 const pinModal = document.getElementById('pinModal');
-const pinModalTitle = document.getElementById('pinModalTitle');
-const pinModalDesc = document.getElementById('pinModalDesc');
-const oldPinSection = document.getElementById('oldPinSection');
-const newPinLabel = document.getElementById('newPinLabel');
-
 function openPinSetup(){
   pinModal.style.display = 'flex';
-  const msg = document.getElementById('pinMsg');
-  msg.textContent = '';
-  msg.className = 'err';
-
-  clearOtp(PIN_OLD_IDS);
+  document.getElementById('pinMsg').textContent = '';
+  document.getElementById('pinMsg').className = 'err';
   clearOtp(PIN1_IDS);
   clearOtp(PIN2_IDS);
-
-  if (currentUserHasPin) {
-    oldPinSection.style.display = 'block';
-    pinModalTitle.textContent = 'PIN ਬਦਲੋ';
-    pinModalDesc.textContent = 'ਪਹਿਲਾਂ ਪੁਰਾਣਾ PIN ਭਰੋ, ਫਿਰ ਨਵਾਂ PIN ਦੋ ਵਾਰ ਭਰੋ।';
-    newPinLabel.textContent = 'ਨਵਾਂ PIN ਭਰੋ';
-  } else {
-    oldPinSection.style.display = 'none';
-    pinModalTitle.textContent = '6-ਅੰਕਾਂ ਦਾ PIN ਸੈੱਟ ਕਰੋ';
-    pinModalDesc.textContent = "ਇਹ PIN ਹਰ PDF ਅੱਪਲੋਡ 'ਤੇ ਮੰਗਿਆ ਜਾਵੇਗਾ।";
-    newPinLabel.textContent = 'PIN ਭਰੋ';
-  }
-
-  setTimeout(() => {
-    const first = currentUserHasPin ? document.getElementById('pinOld_1') : document.getElementById('pin1_1');
-    if (first) first.focus();
-  }, 100);
+  setTimeout(() => document.getElementById('pin1_1').focus(), 100);
 }
 function closePinSetup(){ pinModal.style.display = 'none'; }
 
 async function savePin(){
-  const msg = document.getElementById('pinMsg');
-  let oldPin = '';
-  if (currentUserHasPin) {
-    oldPin = getOtpValue(PIN_OLD_IDS);
-    if (!/^\d{6}$/.test(oldPin)) {
-      msg.textContent = 'ਪੁਰਾਣਾ PIN 6 ਅੰਕਾਂ ਦਾ ਭਰੋ';
-      return;
-    }
-  }
-
   const p1 = getOtpValue(PIN1_IDS);
   const p2 = getOtpValue(PIN2_IDS);
-
-  if (!/^\d{6}$/.test(p1)) { msg.textContent = 'ਨਵਾਂ PIN 6 ਅੰਕਾਂ ਦਾ ਹੋਵੇ'; return; }
-  if (p1 !== p2) { msg.textContent = 'ਦੋਵੇਂ ਨਵੇਂ PIN ਮੇਲ ਨਹੀਂ ਖਾਂਦੇ'; return; }
-  if (currentUserHasPin && p1 === oldPin) {
-    msg.textContent = 'ਨਵਾਂ PIN ਪੁਰਾਣੇ PIN ਤੋਂ ਵੱਖਰਾ ਹੋਵੇ';
-    return;
+  const msg = document.getElementById('pinMsg');
+  if (!/^\d{6}$/.test(p1)) { msg.textContent = 'PIN 6 ਅੰਕਾਂ ਦਾ ਹੋਵੇ'; return; }
+  if (p1 !== p2) { msg.textContent = 'ਦੋਵੇਂ PIN ਮੇਲ ਨਹੀਂ ਖਾਂਦੇ'; return; }
+  try {
+    const r = await fetch('/api/setup-pin', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ pin: p1 })
+    });
+    const j = await r.json();
+    if (!j.ok) { msg.textContent = j.error; return; }
+    msg.className = 'ok';
+    msg.textContent = '✅ PIN ਸੈੱਟ ਹੋ ਗਿਆ!';
+    setTimeout(closePinSetup, 900);
+  } catch (e) {
+    msg.textContent = 'Network error: ' + e.message;
   }
-
-  const body = { pin: p1 };
-  if (currentUserHasPin) body.old_pin = oldPin;
-
-  const r = await fetch('/api/setup-pin', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    credentials: 'include',
-    body: JSON.stringify(body)
-  });
-  const j = await r.json();
-  if (!j.ok) { msg.textContent = j.error; return; }
-
-  msg.className = 'ok';
-  msg.textContent = currentUserHasPin ? '✅ PIN ਬਦਲ ਗਿਆ!' : '✅ PIN ਸੈੱਟ ਹੋ ਗਿਆ!';
-  currentUserHasPin = true;
-  setTimeout(() => { closePinSetup(); refreshMe(); }, 900);
 }
 
-/* PIN verify for upload */
 let pendingFile = null;
+let pendingPin = null;
 const pinVerifyModal = document.getElementById('pinVerifyModal');
 function openPinVerify(file){
   pendingFile = file;
@@ -808,19 +901,16 @@ async function submitWithPin(){
   if (!file) { msg.textContent = 'ਫਾਈਲ ਨਹੀਂ ਹੈ'; return; }
   pinVerifyModal.style.display = 'none';
   pendingFile = null;
-  await uploadWithPin(file, pin);
+  pendingPin = pin;
+  await loadPreviewAndForm(file, pin);
 }
 
-/* Upload flow */
 const fileInput = document.getElementById('pdf_file');
 const filePill  = document.getElementById('filePill');
 const dropzone  = document.getElementById('dropzone');
 const form      = document.getElementById('uploadForm');
 const submitBtn = document.getElementById('submitBtn');
 const statusBox = document.getElementById('status');
-const resultBox = document.getElementById('result');
-const dlLink    = document.getElementById('downloadLink');
-const pinCode   = document.getElementById('pinCode');
 
 function showFile(file){
   if(!file){ filePill.style.display='none'; return; }
@@ -832,7 +922,6 @@ function showFile(file){
   }
   filePill.style.display='inline-block';
   filePill.textContent = '📄 ' + file.name + ' (' + (file.size/1024).toFixed(1) + ' KB)';
-  resultBox.style.display='none';
   statusBox.style.display='none';
 }
 
@@ -855,70 +944,146 @@ form.addEventListener('submit', async (e) => {
     statusBox.textContent = '❌ ਕਿਰਪਾ ਕਰਕੇ PDF ਫਾਈਲ ਚੁਣੋ';
     return;
   }
-
-  const meR = await fetch('/api/me', { credentials: 'include' });
-  const meJ = await meR.json();
-  if (!meJ.ok) { openAuth('login'); return; }
-
-  currentUserHasPin = !!meJ.user.has_pin;
-  if (!currentUserHasPin) {
-    openPinSetup();
-    return;
+  try {
+    const meR = await fetch('/api/me', { credentials: 'include' });
+    const meJ = await meR.json();
+    if (!meJ.ok) { openAuth('login'); return; }
+    if (!meJ.user.has_pin) { openPinSetup(); return; }
+    openPinVerify(fileInput.files[0]);
+  } catch (e) {
+    statusBox.className = 'status error';
+    statusBox.style.display = 'block';
+    statusBox.textContent = '❌ Network error: ' + e.message;
   }
-
-  openPinVerify(fileInput.files[0]);
 });
 
-async function uploadWithPin(file, pin){
-  submitBtn.disabled = true;
-  submitBtn.textContent = '⏳ ਪ੍ਰੋਸੈਸ ਹੋ ਰਹੀ ਹੈ...';
-  resultBox.style.display = 'none';
+let currentUploadFile = null;
+let currentUploadPin = null;
+
+async function loadPreviewAndForm(file, pin){
   statusBox.className = 'status processing';
   statusBox.style.display = 'block';
-  statusBox.textContent = '⏳ ਤੁਹਾਡੀ ਫਾਈਲ ਪ੍ਰੋਸੈਸ ਹੋ ਰਹੀ ਹੈ...';
+  statusBox.textContent = '⏳ ਫਾਈਲ ਚੈੱਕ ਹੋ ਰਹੀ ਹੈ ਅਤੇ preview ਬਣ ਰਿਹਾ ਹੈ...';
 
   const fd = new FormData();
   fd.append('pdf_file', file);
   fd.append('pin', pin);
 
-  const r2 = await fetch('/upload', { method: 'POST', body: fd, credentials: 'include' });
-
-  if (!r2.ok) {
-    let errMsg = 'Error';
-    try {
-      const j = await r2.json();
-      errMsg = j.error || 'Error';
-    } catch (_) {
-      errMsg = await r2.text();
+  try {
+    const r = await fetch('/api/preview', { method: 'POST', body: fd, credentials: 'include' });
+    const j = await r.json();
+    if (!j.ok) {
+      statusBox.className = 'status error';
+      statusBox.textContent = '❌ ' + (j.error || 'Error');
+      return;
     }
+    currentUploadFile = file;
+    currentUploadPin = pin;
+    document.getElementById('pdfPreviewImg').src = 'data:image/png;base64,' + j.preview_b64;
+    document.getElementById('previewMeta').textContent = `${j.pages} page(s) &nbsp; ₹${j.total}`;
+    document.getElementById('applicantName').value = '';
+    document.getElementById('applicantMobile').value = '';
+    document.getElementById('reqError').textContent = '';
+    document.getElementById('homeView').style.display = 'none';
+    document.getElementById('successView').style.display = 'none';
+    document.getElementById('requestView').style.display = 'block';
+    window.scrollTo({top: 0, behavior: 'smooth'});
+  } catch (err) {
     statusBox.className = 'status error';
-    statusBox.textContent = '❌ ' + errMsg;
-    submitBtn.disabled = false;
-    submitBtn.textContent = '🚀 ਅੱਪਲੋਡ ਕਰੋ / Upload';
-    return;
+    statusBox.textContent = '❌ ' + err.message;
   }
+}
 
-  const blob = await r2.blob();
+async function submitFinalRequest(){
+  const name = document.getElementById('applicantName').value.trim();
+  const mobile = document.getElementById('applicantMobile').value.trim();
+  const errEl = document.getElementById('reqError');
+  errEl.textContent = '';
+
+  if (!name) { errEl.textContent = 'ਕਿਰਪਾ ਕਰਕੇ ਬਿਨੈਕਾਰ ਦਾ ਨਾਮ ਭਰੋ'; return; }
+  if (!/^[6-9]\d{9}$/.test(mobile)) { errEl.textContent = 'ਕਿਰਪਾ ਕਰਕੇ 10 ਅੰਕਾਂ ਦਾ ਸਹੀ ਮੋਬਾਈਲ ਨੰਬਰ ਭਰੋ'; return; }
+  if (!currentUploadFile || !currentUploadPin) { errEl.textContent = 'ਫਾਈਲ ਦੁਬਾਰਾ ਚੁਣੋ'; return; }
+
+  const btn = document.getElementById('reqSubmitBtn');
+  btn.disabled = true;
+  btn.textContent = '⏳ ਪ੍ਰੋਸੈਸ ਹੋ ਰਿਹਾ ਹੈ...';
+
+  const fd = new FormData();
+  fd.append('pdf_file', currentUploadFile);
+  fd.append('pin', currentUploadPin);
+  fd.append('applicant_name', name);
+  fd.append('applicant_mobile', mobile);
+
+  try {
+    const r = await fetch('/upload', { method: 'POST', body: fd, credentials: 'include' });
+    const j = await r.json();
+    if (!j.ok) {
+      errEl.textContent = j.error || 'Error';
+      btn.disabled = false;
+      btn.textContent = 'ਮੁੱਕਾ ਕਰੋ / Submit';
+      return;
+    }
+    document.getElementById('succTxNoPa').textContent = j.tx_no;
+    document.getElementById('succTxNoEn').textContent = j.tx_no;
+    lastFardB64 = j.fard_b64;
+    lastFardFilename = j.fard_filename;
+    lastReceiptB64 = j.receipt_b64;
+    lastReceiptFilename = j.receipt_filename;
+    document.getElementById('requestView').style.display = 'none';
+    document.getElementById('homeView').style.display = 'none';
+    document.getElementById('successView').style.display = 'block';
+    window.scrollTo({top: 0, behavior: 'smooth'});
+    await refreshMe();
+  } catch (err) {
+    errEl.textContent = err.message;
+    btn.disabled = false;
+    btn.textContent = 'ਮੁੱਕਾ ਕਰੋ / Submit';
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'ਮੁੱਕਾ ਕਰੋ / Submit';
+  }
+}
+
+let lastFardB64 = null;
+let lastFardFilename = 'Fard.pdf';
+let lastReceiptB64 = null;
+let lastReceiptFilename = 'Receipt.pdf';
+
+function downloadB64(b64, filename){
+  const byteChars = atob(b64);
+  const byteNums = new Array(byteChars.length);
+  for (let i = 0; i < byteChars.length; i++) {
+    byteNums[i] = byteChars.charCodeAt(i);
+  }
+  const byteArr = new Uint8Array(byteNums);
+  const blob = new Blob([byteArr], {type: 'application/pdf'});
   const url = URL.createObjectURL(blob);
-  dlLink.href = url;
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 
-  const outName = r2.headers.get('X-Filename') || (file.name.replace(/\.pdf$/i, '') + '_ready.pdf');
-  dlLink.setAttribute('download', outName);
+function downloadFardFile(){
+  if (!lastFardB64) return;
+  downloadB64(lastFardB64, lastFardFilename || 'Fard.pdf');
+}
+function downloadReceiptFile(){
+  if (!lastReceiptB64) return;
+  downloadB64(lastReceiptB64, lastReceiptFilename || 'Receipt.pdf');
+}
 
-  const pages = r2.headers.get('X-Pages') || '?';
-  const cost = r2.headers.get('X-Cost') || '?';
-  const newBal = r2.headers.get('X-New-Balance') || '?';
-  const txPin = r2.headers.get('X-Pin') || '------';
-
-  pinCode.textContent = txPin;
-  statusBox.className = 'status success';
-  statusBox.textContent = `✅ ਤਿਆਰ! ${pages} ਪੇਜ, ₹${cost} ਕੱਟੇ। ਬਾਕੀ ਵਾਲਿਟ: ₹${newBal}`;
-  resultBox.style.display = 'block';
-  dlLink.click();
-
-  submitBtn.disabled = false;
-  submitBtn.textContent = '🚀 ਅੱਪਲੋਡ ਕਰੋ / Upload';
-  await refreshMe();
+function backToHome(){
+  document.getElementById('successView').style.display = 'none';
+  document.getElementById('requestView').style.display = 'none';
+  document.getElementById('homeView').style.display = 'block';
+  fileInput.value = '';
+  filePill.style.display = 'none';
+  statusBox.style.display = 'none';
+  window.scrollTo({top: 0, behavior: 'smooth'});
 }
 </script>
 </body>
