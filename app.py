@@ -1,10 +1,14 @@
 # -*- coding: utf-8 -*-
 """
-Fard PDF Portal - Final Backend (Exact Sheet Columns Fixed)
-- Sheet columns: A:user_id, B:name, C:father_name, D:mobile, E:gmail, F:address,
+Fard PDF Portal - Complete Backend
+- Sheet columns exact match:
+  A:user_id, B:name, C:father_name, D:mobile, E:gmail, F:address,
   G:password_hash, H:wallet, I:created_at, J:reset_code, K:reset_expiry,
   L:verify_code, M:verify_expiry, N:is_verified, O:payment_pin
-- Receipt.pdf template based receipt generation
+- Receipt.pdf clean edit (redaction/cut old text + exact baseline/font write)
+- Receipt fees: 1 page = 25.00 (e.g. 10 pages = 250.00)
+- Wallet deduction: 1 page = 10.00
+- Original Fard QR / Tick signature box / Date sync preserved
 """
 
 import io
@@ -42,8 +46,8 @@ WM_RAW = b"(Not For Legal Purpose)Tj"
 WM_EMPTY = b"()Tj"
 ERASE_PAD = 1.5
 
-PRICE_PER_PAGE = 10
-RECEIPT_FEES = "25.00"
+PRICE_PER_PAGE = 10          # Wallet deduction per page
+RECEIPT_PRICE_PER_PAGE = 25  # Receipt Total Fees per page (1 page = 25.00)
 MAX_UPLOAD = 60 * 1024 * 1024
 
 SHEET_ID = os.environ.get("SHEET_ID", "")
@@ -127,7 +131,7 @@ def invalidate_cache():
 def hash_password(pw):
     return hashlib.sha256(str(pw).encode("utf-8")).hexdigest()
 
-# EXACT COLUMN INDEXES (1-based) as per user's sheet screenshot
+# EXACT COLUMN INDEXES (1-based) matching Google Sheet
 COL_USER_ID = 1
 COL_NAME = 2
 COL_FATHER = 3
@@ -188,21 +192,21 @@ def create_user(d):
     expiry = (datetime.now() + timedelta(minutes=10)).strftime("%Y-%m-%d %H:%M:%S")
 
     row = [
-        uid,                                # A user_id
-        d["name"],                          # B name
-        d["father_name"],                   # C father_name
-        d["mobile"],                        # D mobile
-        d["gmail"],                         # E gmail
-        d["address"],                       # F address
-        hash_password(d["password"]),       # G password_hash
-        0,                                  # H wallet
+        uid,                                           # A user_id
+        d["name"],                                     # B name
+        d["father_name"],                              # C father_name
+        d["mobile"],                                   # D mobile
+        d["gmail"],                                    # E gmail
+        d["address"],                                  # F address
+        hash_password(d["password"]),                  # G password_hash
+        0,                                             # H wallet
         datetime.now().strftime("%Y-%m-%d %H:%M:%S"),  # I created_at
-        "",                                 # J reset_code
-        "",                                 # K reset_expiry
-        otp_hash,                           # L verify_code
-        expiry,                             # M verify_expiry
-        0,                                  # N is_verified
-        ""                                  # O payment_pin
+        "",                                            # J reset_code
+        "",                                            # K reset_expiry
+        otp_hash,                                      # L verify_code
+        expiry,                                        # M verify_expiry
+        0,                                             # N is_verified
+        ""                                             # O payment_pin
     ]
     get_gsheet().append_row(row)
     invalidate_cache()
@@ -262,7 +266,7 @@ def send_otp_email(to_email, otp_code, purpose="verify"):
     if r.status_code >= 400:
         raise RuntimeError(f"Apps Script error {r.status_code}: {r.text[:200]}")
 
-# ================= FARD PROCESSING =================
+# ================= FARD PROCESSING (ORIGINAL WORKING LOGIC) =================
 def is_unverified_fard(doc):
     for pno in range(doc.page_count):
         page = doc[pno]
@@ -602,36 +606,57 @@ def write_date_fallback_on_output(page, target_sig, sig_rect,
         overlay=True
     )
 
-# ================= RECEIPT TEMPLATE EDIT =================
-def _replace_value_right_of_label(page, label_text, new_value):
-    label_rects = page.search_for(label_text)
-    if not label_rects:
-        return False
-    lr = label_rects[0]
-    for b in page.get_text("dict")["blocks"]:
+# ================= RECEIPT PDF CLEAN EDITOR =================
+def _font_to_base14(font_name, flags=0):
+    fn = (font_name or "").lower()
+    is_bold = bool(flags & 16) or ("bold" in fn) or ("black" in fn)
+    if "times" in fn or "tiro" in fn or "serif" in fn:
+        return "tibo" if is_bold else "tiro"
+    if "courier" in fn or "mono" in fn:
+        return "cobo" if is_bold else "cour"
+    return "hebo" if is_bold else "helv"
+
+def _extract_row_groups(page):
+    raw = page.get_text("rawdict")
+    chars = []
+    for b in raw.get("blocks", []):
         for l in b.get("lines", []):
             for s in l.get("spans", []):
-                r = fitz.Rect(s["bbox"])
-                if (abs(r.y0 - lr.y0) < 14 and
-                        r.x0 >= lr.x1 - 5 and r.x0 < lr.x1 + 250):
-                    page.draw_rect(
-                        fitz.Rect(r.x0 - 0.5, r.y0 - 0.5, r.x1 + 0.5, r.y1 + 0.5),
-                        color=None, fill=(1, 1, 1), overlay=True
-                    )
-                    fs = max(6.0, min(11.0, r.height * 0.75))
-                    baseline_y = r.y1 - fs * 0.18
-                    page.insert_text(
-                        fitz.Point(r.x0 + 0.3, baseline_y),
-                        str(new_value),
-                        fontsize=fs,
-                        fontname="tiro",
-                        color=(0, 0, 0),
-                        overlay=True
-                    )
-                    return True
-    return False
+                font = s.get("font", "helv")
+                flags = s.get("flags", 0)
+                size = s.get("size", 9.0)
+                for ch in s.get("chars", []):
+                    c = ch.get("c", "")
+                    if not c:
+                        continue
+                    bb = fitz.Rect(ch["bbox"])
+                    org = ch["origin"]
+                    chars.append({
+                        "c": c,
+                        "bbox": bb,
+                        "origin": org,
+                        "size": size,
+                        "font": font,
+                        "flags": flags,
+                        "y": org[1]
+                    })
+    chars.sort(key=lambda x: (round(x["y"] / 6.0), x["bbox"].x0))
+    rows = []
+    for ch in chars:
+        placed = False
+        for row in rows:
+            if abs(row["y"] - ch["y"]) <= 5.5:
+                row["chars"].append(ch)
+                placed = True
+                break
+        if not placed:
+            rows.append({"y": ch["y"], "chars": [ch]})
+    for row in rows:
+        row["chars"].sort(key=lambda x: x["bbox"].x0)
+    rows.sort(key=lambda r: r["y"])
+    return rows
 
-def generate_receipt_pdf(tx_no, applicant_name, mobile, dt_str, fees=RECEIPT_FEES):
+def generate_receipt_pdf(tx_no, applicant_name, mobile, dt_str, fees="25.00"):
     if not RECEIPT_TEMPLATE_PATH.is_file():
         raise RuntimeError("Receipt.pdf template missing on server")
 
@@ -643,14 +668,128 @@ def generate_receipt_pdf(tx_no, applicant_name, mobile, dt_str, fees=RECEIPT_FEE
     doc = fitz.open(str(RECEIPT_TEMPLATE_PATH))
     try:
         page = doc[0]
-        _replace_value_right_of_label(page, "Request ID:", req_id)
-        _replace_value_right_of_label(page, "Bank Transaction ID:", bank_txn)
-        _replace_value_right_of_label(page, "Receipt Number:", rcpt_no)
-        _replace_value_right_of_label(page, "Receipt Date:", dt_str)
-        _replace_value_right_of_label(page, "Fard Transaction No:", tx_no)
-        _replace_value_right_of_label(page, "Applicant Name:", applicant_name)
-        _replace_value_right_of_label(page, "Mobile Number:", mobile_display)
-        _replace_value_right_of_label(page, "Total Fees", fees)
+
+        # 1. Delete overlapping FreeText/Text annotations if template had any from Acrobat Edit
+        try:
+            for annot in list(page.annots() or []):
+                content = (annot.info.get("content", "") or "").lower()
+                rect = fitz.Rect(annot.rect)
+                if rect.y0 > 100:
+                    page.delete_annot(annot)
+        except Exception:
+            pass
+
+        # 2. Update AcroForm widget fields if template has form fields
+        try:
+            for w in page.widgets() or []:
+                fname = (w.field_name or "").lower()
+                if "request" in fname:
+                    w.field_value = req_id
+                    w.update()
+                elif "bank" in fname or "transaction" in fname:
+                    w.field_value = bank_txn
+                    w.update()
+                elif "receipt" in fname and "date" not in fname and "no" not in fname:
+                    w.field_value = rcpt_no
+                    w.update()
+        except Exception:
+            pass
+
+        rows = _extract_row_groups(page)
+
+        # Field configs: (label, new_value, min_x_after_label, max_x_limit, right_align)
+        fields = [
+            ("Request ID:", req_id, 30, 285, False),
+            ("Bank Transaction ID:", bank_txn, 270, 565, False),
+            ("Receipt Number:", rcpt_no, 30, 285, False),
+            ("Receipt Date:", dt_str, 270, 565, False),
+            ("Fard Transaction No:", tx_no, 270, 565, False),
+            ("Applicant Name:", applicant_name, 30, 285, False),
+            ("Mobile Number:", mobile_display, 30, 285, False),
+            ("Total Fees", str(fees), 30, 565, True),
+        ]
+
+        redact_jobs = []
+        insert_jobs = []
+
+        for label, new_val, min_x, max_x, right_align in fields:
+            matched_row = None
+            for row in rows:
+                rtxt = "".join(ch["c"] for ch in row["chars"])
+                if label in rtxt:
+                    matched_row = row
+                    break
+            if not matched_row:
+                continue
+
+            rtxt = "".join(ch["c"] for ch in matched_row["chars"])
+            idx = rtxt.find(label)
+            if idx < 0:
+                continue
+            val_start_idx = idx + len(label)
+
+            # Collect chars after label within [min_x, max_x]
+            val_chars = []
+            for ch in matched_row["chars"][val_start_idx:]:
+                if ch["bbox"].x0 < min_x or ch["bbox"].x0 > max_x:
+                    continue
+                val_chars.append(ch)
+
+            # Skip leading spaces
+            while val_chars and val_chars[0]["c"].strip() == "":
+                val_chars.pop(0)
+
+            if not val_chars:
+                continue
+
+            old_rect = fitz.Rect(val_chars[0]["bbox"])
+            for ch in val_chars[1:]:
+                old_rect |= ch["bbox"]
+
+            first_ch = val_chars[0]
+            x0 = first_ch["bbox"].x0
+            baseline_y = first_ch["origin"][1]
+            fs = max(6.0, min(14.0, first_ch["size"]))
+            fontname = _font_to_base14(first_ch["font"], first_ch["flags"])
+
+            # Slightly expand redaction rect to cleanly remove old text without touching table borders
+            pad_rect = fitz.Rect(
+                old_rect.x0 - 1.0, old_rect.y0 - 0.8,
+                old_rect.x1 + 1.5, old_rect.y1 + 0.8
+            )
+            redact_jobs.append((pad_rect, val_chars))
+
+            if right_align:
+                tw = fitz.get_text_length(str(new_val), fontname=fontname, fontsize=fs)
+                draw_x = max(x0, old_rect.x1 - tw)
+            else:
+                draw_x = x0
+
+            insert_jobs.append((fitz.Point(draw_x, baseline_y), str(new_val), fs, fontname))
+
+        # Apply clean redaction (removes old text, preserves grey/white table background)
+        if redact_jobs:
+            for rect, _ in redact_jobs:
+                page.add_redact_annot(rect, fill=False)
+            try:
+                page.apply_redactions(
+                    images=fitz.PDF_REDACT_IMAGE_NONE,
+                    graphics=fitz.PDF_REDACT_LINE_ART_NONE,
+                    text=fitz.PDF_REDACT_TEXT_REMOVE
+                )
+            except TypeError:
+                page.apply_redactions()
+
+        # Draw new values cleanly
+        for pt, text_val, fs, fontname in insert_jobs:
+            page.insert_text(
+                pt,
+                text_val,
+                fontsize=fs,
+                fontname=fontname,
+                color=(0, 0, 0),
+                overlay=True
+            )
 
         out = io.BytesIO()
         doc.save(out, garbage=3, deflate=True)
@@ -1294,16 +1433,20 @@ def upload():
         wallet_after = round(wallet_before - total_cost, 2)
         update_wallet(rec["_row"], wallet_after)
 
+        # Live time for receipt date
         now = datetime.now()
         dt_str = now.strftime("%m/%d/%Y %I:%M:%S %p")
         dt_str = re.sub(r"(\d{2}/\d{2}/\d{4}) 0(\d):", r"\1 \2:", dt_str)
+
+        # Receipt fees: 1 page = 25.00 (10 pages = 250.00)
+        receipt_fees = f"{pages * RECEIPT_PRICE_PER_PAGE:.2f}"
 
         receipt_bytes = generate_receipt_pdf(
             tx_no=tx_no,
             applicant_name=applicant_name,
             mobile=applicant_mobile,
             dt_str=dt_str,
-            fees=RECEIPT_FEES
+            fees=receipt_fees
         )
 
         log_transaction(
