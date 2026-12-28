@@ -3,7 +3,7 @@
 Fard PDF Portal - Final Backend
 - Extract tx no (LRF26-xxxx), name Fard_<TX>.pdf
 - Bake Fard.pdf, paste signature block, sync date (whiteout + redraw)
-- Generate matching Receipt_<TX>.pdf
+- Generate matching Receipt_<TX>.pdf by editing uploaded Receipt.pdf template
 - Preview endpoint + applicant form flow
 - Watermark removal, QR every page, reject unverified fard
 - Render keep-alive, Telegram bot, PIN, OTP, PLRS IDs
@@ -36,6 +36,7 @@ except ImportError:
 # ================= CONFIG =================
 BASE_DIR = Path(__file__).resolve().parent
 FARD_PATH = BASE_DIR / "Fard.pdf"
+RECEIPT_TEMPLATE_PATH = BASE_DIR / "Receipt.pdf"
 
 QR_XREF = 50
 TICK_XREF = 45
@@ -587,105 +588,118 @@ def write_date_fallback_on_output(page, target_sig, sig_rect,
         overlay=True
     )
 
-# ================= RECEIPT GENERATOR =================
+# ================= RECEIPT GENERATOR (TEMPLATE-BASED) =================
+def _replace_text_in_pdf(page, old_text, new_text, fontname="tiro", fontsize=None):
+    """
+    Find old_text on page, erase it (whiteout), and write new_text
+    at the same position. Returns True if replaced.
+    """
+    if not old_text:
+        return False
+    rects = page.search_for(old_text)
+    if not rects:
+        return False
+    replaced = False
+    for r in rects:
+        # erase old text
+        page.draw_rect(
+            fitz.Rect(r.x0 - 0.5, r.y0 - 0.5, r.x1 + 0.5, r.y1 + 0.5),
+            color=None, fill=(1, 1, 1), overlay=True
+        )
+        # determine font size
+        if fontsize is None:
+            fs = max(6.0, min(12.0, r.height * 0.75))
+        else:
+            fs = fontsize
+        # write new text at baseline
+        baseline_y = r.y1 - fs * 0.18
+        page.insert_text(
+            fitz.Point(r.x0 + 0.3, baseline_y),
+            str(new_text),
+            fontsize=fs,
+            fontname=fontname,
+            color=(0, 0, 0),
+            overlay=True
+        )
+        replaced = True
+    return replaced
+
 def generate_receipt_pdf(tx_no, applicant_name, mobile, dt_str, fees=RECEIPT_FEES):
+    """
+    Load Receipt.pdf template, replace dynamic fields, return new PDF bytes.
+    Fields replaced:
+      - Request ID (7 digit random)
+      - Bank Transaction ID (12 digit random)
+      - Receipt Number (7 digit random)
+      - Receipt Date (live time, MM/DD/YYYY H:MM:SS AM/PM)
+      - Fard Transaction No (tx_no from uploaded fard)
+      - Applicant Name (from form)
+      - Mobile Number (91 + mobile)
+      - Total Fees (fixed 25.00)
+    """
+    if not RECEIPT_TEMPLATE_PATH.is_file():
+        raise RuntimeError("Receipt.pdf template missing on server")
+
     req_id = str(random.randint(1000000, 9999999))
     bank_txn = str(random.randint(100000000000, 999999999999))
     rcpt_no = str(random.randint(1000000, 9999999))
     mobile_display = f"91{mobile}" if len(str(mobile)) == 10 else str(mobile)
 
-    doc = fitz.open()
-    page = doc.new_page(width=595, height=842)
+    doc = fitz.open(str(RECEIPT_TEMPLATE_PATH))
+    try:
+        page = doc[0]
 
-    # Logo / Emblem placeholder (blue circle)
-    cx, cy, r = 68, 68, 34
-    page.draw_circle(fitz.Point(cx, cy), r, color=(0.05, 0.25, 0.55), width=2.5)
-    page.draw_circle(fitz.Point(cx, cy), r - 6, color=(0.05, 0.25, 0.55), width=1.0)
-    page.insert_textbox(
-        fitz.Rect(cx - 28, cy - 10, cx + 28, cy + 14),
-        "GOVT OF\nPUNJAB",
-        fontsize=6.5, fontname="helv", color=(0.05, 0.25, 0.55), align=1
-    )
+        # Replace each field by searching for its label and then the value next to it.
+        # We search for known sample values / labels from the template.
 
-    # Header text
-    page.insert_textbox(
-        fitz.Rect(170, 40, 560, 75),
-        "Department of Revenue, Rehabilitation & Disaster Management\nGovt. Of Punjab",
-        fontsize=11, fontname="tiro", color=(0, 0, 0), align=1
-    )
-    page.insert_textbox(
-        fitz.Rect(40, 98, 555, 118),
-        "Receipt",
-        fontsize=12, fontname="tibo", color=(0, 0, 0), align=1
-    )
+        # Request ID: label "Request ID:" then value
+        # The template has "Request ID:" and "1726865" nearby.
+        # We find the label rect, then find the value to its right.
+        def replace_value_right_of_label(label_text, new_value):
+            label_rects = page.search_for(label_text)
+            if not label_rects:
+                return False
+            lr = label_rects[0]
+            # search for any text on same line to the right
+            # get text blocks
+            for b in page.get_text("dict")["blocks"]:
+                for l in b.get("lines", []):
+                    for s in l.get("spans", []):
+                        r = fitz.Rect(s["bbox"])
+                        if (abs(r.y0 - lr.y0) < 12 and
+                                r.x0 >= lr.x1 - 5 and r.x0 < lr.x1 + 200):
+                            # this is the value span
+                            page.draw_rect(
+                                fitz.Rect(r.x0 - 0.5, r.y0 - 0.5, r.x1 + 0.5, r.y1 + 0.5),
+                                color=None, fill=(1, 1, 1), overlay=True
+                            )
+                            fs = max(6.0, min(11.0, r.height * 0.75))
+                            baseline_y = r.y1 - fs * 0.18
+                            page.insert_text(
+                                fitz.Point(r.x0 + 0.3, baseline_y),
+                                str(new_value),
+                                fontsize=fs,
+                                fontname="tiro",
+                                color=(0, 0, 0),
+                                overlay=True
+                            )
+                            return True
+            return False
 
-    x0, x1 = 40, 555
-    label_fs = 9.5
-    val_fs = 9.5
+        replace_value_right_of_label("Request ID:", req_id)
+        replace_value_right_of_label("Bank Transaction ID:", bank_txn)
+        replace_value_right_of_label("Receipt Number:", rcpt_no)
+        replace_value_right_of_label("Receipt Date:", dt_str)
+        replace_value_right_of_label("Fard Transaction No:", tx_no)
+        replace_value_right_of_label("Applicant Name:", applicant_name)
+        replace_value_right_of_label("Mobile Number:", mobile_display)
+        replace_value_right_of_label("Total Fees", fees)
 
-    def draw_row(y, h, grey, c1_lbl, c1_val, c2_lbl, c2_val):
-        rect = fitz.Rect(x0, y, x1, y + h)
-        if grey:
-            page.draw_rect(rect, color=None, fill=(0.94, 0.94, 0.94))
-        page.draw_rect(rect, color=(0.82, 0.82, 0.82), width=0.5)
-        baseline = y + h - 7
-        if c1_lbl:
-            page.insert_text(fitz.Point(48, baseline), c1_lbl, fontsize=label_fs, fontname="tiro")
-        if c1_val:
-            page.insert_text(fitz.Point(145, baseline), str(c1_val), fontsize=val_fs, fontname="tiro")
-        if c2_lbl:
-            page.insert_text(fitz.Point(295, baseline), c2_lbl, fontsize=label_fs, fontname="tiro")
-        if c2_val:
-            page.insert_text(fitz.Point(415, baseline), str(c2_val), fontsize=val_fs, fontname="tiro")
-
-    y = 130
-    rh = 24
-    draw_row(y, rh, True, "Request ID:", req_id, "Bank Transaction ID:", bank_txn)
-    y += rh
-    draw_row(y, rh, False, "Receipt Number:", rcpt_no, "Receipt Date:", dt_str)
-    y += rh
-    draw_row(y, rh, True, "", "", "Fard Transaction No:", tx_no)
-    y += rh
-
-    # Applicant Detail header
-    rect = fitz.Rect(x0, y, x1, y + rh)
-    page.draw_rect(rect, color=(0.82, 0.82, 0.82), width=0.5)
-    page.insert_textbox(
-        fitz.Rect(x0 + 5, y + 5, x1 - 5, y + rh),
-        "Applicant Detail",
-        fontsize=10, fontname="tibo", align=1
-    )
-    y += rh
-
-    draw_row(y, rh, True, "Applicant Name:", applicant_name, "", "")
-    y += rh
-    draw_row(y, rh, False, "Mobile Number:", mobile_display, "", "")
-    y += rh
-
-    # Total Fees row
-    rect = fitz.Rect(x0, y, x1, y + rh)
-    page.draw_rect(rect, color=None, fill=(0.94, 0.94, 0.94))
-    page.draw_rect(rect, color=(0.82, 0.82, 0.82), width=0.5)
-    page.insert_text(fitz.Point(48, y + rh - 7), "Total Fees", fontsize=label_fs, fontname="tibo")
-    page.insert_text(fitz.Point(495, y + rh - 7), str(fees), fontsize=val_fs, fontname="tibo")
-    y += rh
-
-    # Footer note
-    page.insert_textbox(
-        fitz.Rect(x0, y + 14, x1, y + 34),
-        "Please note: This is an electronically generated receipt and does not require any signatures.",
-        fontsize=9, fontname="tibo", color=(0, 0, 0)
-    )
-    page.insert_textbox(
-        fitz.Rect(x0, y + 40, x1, y + 70),
-        "You can verify the authenticity of Fard and latest version at\nhttps://jamabandi.punjab.gov.in/VerifyFard.aspx",
-        fontsize=9, fontname="tiro", color=(0.0, 0.0, 0.75)
-    )
-
-    out = io.BytesIO()
-    doc.save(out, garbage=3, deflate=True)
-    doc.close()
-    return out.getvalue()
+        out = io.BytesIO()
+        doc.save(out, garbage=3, deflate=True)
+        return out.getvalue()
+    finally:
+        doc.close()
 
 # ================= MAIN PROCESS =================
 def process_pdf(data):
@@ -1012,6 +1026,7 @@ def healthz():
     return {
         "ok": True,
         "fard_ready": FARD_PATH.is_file(),
+        "receipt_template_ready": RECEIPT_TEMPLATE_PATH.is_file(),
         "apps_script": bool(APPS_SCRIPT_URL),
         "telegram": bool(TELEGRAM_BOT_TOKEN)
     }
@@ -1054,72 +1069,10 @@ def register():
             send_otp_email(gmail, otp, purpose="verify")
         except Exception as mail_err:
             traceback.print_exc()
-            return jsonify({"ok": False, "error": f"ਈਮੇਲ ਭੇਜਣ ਵਿੱਚ ਸਮੱਸਿਆ: {mail_err}"}), 500
+            return jsonify({"ok": False, "error": f"OTP ਭੇਜਣ ਵਿੱਚ ਸਮੱਸਿਆ: {mail_err}"}), 500
 
-        return jsonify({
-            "ok": True, "user_id": uid,
-            "message": "OTP ਤੁਹਾਡੀ ਈਮੇਲ 'ਤੇ ਭੇਜ ਦਿੱਤਾ ਗਿਆ ਹੈ",
-            "need_verify": True, "email": gmail
-        })
-    except Exception as e:
-        traceback.print_exc()
-        return jsonify({"ok": False, "error": str(e)}), 500
-
-@app.route("/api/verify-email", methods=["POST"])
-def verify_email():
-    d = request.json or {}
-    email = (d.get("email") or "").strip().lower()
-    otp = (d.get("otp") or "").strip()
-    if not email or not otp:
-        return jsonify({"ok": False, "error": "ਈਮੇਲ ਅਤੇ OTP ਭਰੋ"}), 400
-    try:
-        rec = find_user_by_email(email)
-        if not rec:
-            return jsonify({"ok": False, "error": "ਯੂਜ਼ਰ ਨਹੀਂ ਮਿਲਿਆ"}), 404
-        stored_hash = rec.get("verify_code", "")
-        expiry_str = rec.get("verify_expiry", "")
-        if not stored_hash or not expiry_str:
-            return jsonify({"ok": False, "error": "OTP ਬੇਨਤੀ ਨਹੀਂ ਕੀਤੀ"}), 400
-        if hashlib.sha256(otp.encode()).hexdigest() != stored_hash:
-            return jsonify({"ok": False, "error": "OTP ਗਲਤ ਹੈ"}), 400
-        expiry = datetime.strptime(expiry_str, "%Y-%m-%d %H:%M:%S")
-        if datetime.now() > expiry:
-            return jsonify({"ok": False, "error": "OTP ਦੀ ਮਿਆਦ ਖਤਮ"}), 400
-        mark_verified(rec["_row"])
-        session.permanent = True
-        session["user_id"] = rec["user_id"]
-        return jsonify({
-            "ok": True, "message": "ਈਮੇਲ ਵੈਰੀਫਾਈ ਹੋ ਗਈ",
-            "user": {
-                "user_id": rec["user_id"], "name": rec["name"],
-                "wallet": float(rec.get("wallet", 0) or 0),
-                "has_pin": bool(rec.get("payment_pin", ""))
-            }
-        })
-    except Exception as e:
-        traceback.print_exc()
-        return jsonify({"ok": False, "error": str(e)}), 500
-
-@app.route("/api/resend-verify", methods=["POST"])
-def resend_verify():
-    email = (request.json or {}).get("email", "").strip().lower()
-    if not email:
-        return jsonify({"ok": False, "error": "ਈਮੇਲ ਭਰੋ"}), 400
-    try:
-        rec = find_user_by_email(email)
-        if not rec:
-            return jsonify({"ok": False, "error": "ਯੂਜ਼ਰ ਨਹੀਂ ਮਿਲਿਆ"}), 404
-        if int(rec.get("is_verified", 0) or 0) == 1:
-            return jsonify({"ok": False, "error": "ਈਮੇਲ ਪਹਿਲਾਂ ਹੀ ਵੈਰੀਫਾਈ ਹੈ"}), 400
-        otp = str(random.randint(100000, 999999))
-        otp_hash = hashlib.sha256(otp.encode()).hexdigest()
-        expiry = (datetime.now() + timedelta(minutes=10)).strftime("%Y-%m-%d %H:%M:%S")
-        sh = get_gsheet()
-        sh.update_cell(rec["_row"], 12, otp_hash)
-        sh.update_cell(rec["_row"], 13, expiry)
-        invalidate_cache()
-        send_otp_email(email, otp, purpose="verify")
-        return jsonify({"ok": True, "message": "ਨਵਾਂ OTP ਭੇਜ ਦਿੱਤਾ ਗਿਆ"})
+        session["pending_email"] = gmail
+        return jsonify({"ok": True, "user_id": uid})
     except Exception as e:
         traceback.print_exc()
         return jsonify({"ok": False, "error": str(e)}), 500
@@ -1128,255 +1081,220 @@ def resend_verify():
 def login():
     d = request.json or {}
     identifier = str(d.get("identifier", "")).strip()
-    password = d.get("password", "")
-    try:
+    password = str(d.get("password", ""))
+
+    if not identifier or not password:
+        return jsonify({"ok": False, "error": "ਮੋਬਾਈਲ/ਈਮੇਲ ਅਤੇ ਪਾਸਵਰਡ ਭਰੋ"}), 400
+
+    rec = None
+    if re.fullmatch(r"[6-9]\d{9}", identifier):
         rec = find_user_by_mobile(identifier)
-        if not rec and "@" in identifier:
-            rec = find_user_by_email(identifier)
-        if not rec:
-            return jsonify({"ok": False, "error": "ਯੂਜ਼ਰ ਨਹੀਂ ਮਿਲਿਆ"}), 401
-        if rec.get("password_hash") != hash_password(password):
-            return jsonify({"ok": False, "error": "ਪਾਸਵਰਡ ਗਲਤ"}), 401
-        if int(rec.get("is_verified", 0) or 0) != 1:
-            return jsonify({
-                "ok": False, "error": "ਈਮੇਲ ਵੈਰੀਫਾਈ ਨਹੀਂ ਹੈ",
-                "need_verify": True, "email": rec.get("gmail", "")
-            }), 403
-        session.permanent = True
-        session["user_id"] = rec["user_id"]
-        return jsonify({
-            "ok": True,
-            "user": {
-                "user_id": rec["user_id"], "name": rec["name"],
-                "wallet": float(rec.get("wallet", 0) or 0),
-                "has_pin": bool(rec.get("payment_pin", ""))
-            }
-        })
-    except Exception as e:
-        traceback.print_exc()
-        return jsonify({"ok": False, "error": str(e)}), 500
+    elif "@" in identifier:
+        rec = find_user_by_email(identifier)
+
+    if not rec:
+        return jsonify({"ok": False, "error": "ਯੂਜ਼ਰ ਨਹੀਂ ਮਿਲਿਆ"}), 401
+
+    if str(rec.get("password_hash", "")) != hash_password(password):
+        return jsonify({"ok": False, "error": "ਪਾਸਵਰਡ ਗਲਤ ਹੈ"}), 401
+
+    if int(rec.get("is_verified", 0) or 0) != 1:
+        return jsonify({"ok": False, "need_verify": True, "email": rec.get("gmail", "")}), 200
+
+    session["user_id"] = rec.get("user_id")
+    session.permanent = True
+    return jsonify({"ok": True})
 
 @app.route("/api/me")
 def me():
     uid = session.get("user_id")
     if not uid:
-        return jsonify({"ok": False, "error": "login required"}), 401
-    try:
-        rec = find_user_by_id(uid)
-        if not rec:
-            return jsonify({"ok": False, "error": "user not found"}), 404
-        return jsonify({
-            "ok": True,
-            "user": {
-                "user_id": rec["user_id"], "name": rec["name"],
-                "wallet": float(rec.get("wallet", 0) or 0),
-                "has_pin": bool(rec.get("payment_pin", ""))
-            }
-        })
-    except Exception as e:
-        traceback.print_exc()
-        return jsonify({"ok": False, "error": str(e)}), 500
+        return jsonify({"ok": False}), 200
+    rec = find_user_by_id(uid)
+    if not rec:
+        session.clear()
+        return jsonify({"ok": False}), 200
+    return jsonify({
+        "ok": True,
+        "user": {
+            "user_id": rec.get("user_id"),
+            "name": rec.get("name"),
+            "mobile": rec.get("mobile"),
+            "gmail": rec.get("gmail"),
+            "wallet": float(rec.get("wallet", 0) or 0),
+            "has_pin": bool(str(rec.get("pin_hash", "")).strip()),
+        }
+    })
 
 @app.route("/api/logout", methods=["POST"])
 def logout():
-    session.pop("user_id", None)
+    session.clear()
+    return jsonify({"ok": True})
+
+@app.route("/api/verify-email", methods=["POST"])
+def verify_email():
+    d = request.json or {}
+    email = str(d.get("email", "")).strip().lower()
+    otp = str(d.get("otp", "")).strip()
+
+    rec = find_user_by_email(email)
+    if not rec:
+        return jsonify({"ok": False, "error": "ਈਮੇਲ ਨਹੀਂ ਮਿਲੀ"}), 400
+    if int(rec.get("is_verified", 0) or 0) == 1:
+        return jsonify({"ok": True})
+
+    if str(rec.get("otp_hash", "")) != hashlib.sha256(otp.encode()).hexdigest():
+        return jsonify({"ok": False, "error": "OTP ਗਲਤ ਹੈ"}), 400
+
+    exp = str(rec.get("otp_expiry", "")).strip()
+    try:
+        exp_dt = datetime.strptime(exp, "%Y-%m-%d %H:%M:%S")
+        if datetime.now() > exp_dt:
+            return jsonify({"ok": False, "error": "OTP ਦੀ ਮਿਆਦ ਖਤਮ ਹੋ ਗਈ"}), 400
+    except Exception:
+        pass
+
+    mark_verified(rec["_row"])
+    session["user_id"] = rec.get("user_id")
+    session.permanent = True
+    return jsonify({"ok": True})
+
+@app.route("/api/resend-verify", methods=["POST"])
+def resend_verify():
+    d = request.json or {}
+    email = str(d.get("email", "")).strip().lower()
+    rec = find_user_by_email(email)
+    if not rec:
+        return jsonify({"ok": False, "error": "ਈਮੇਲ ਨਹੀਂ ਮਿਲੀ"}), 400
+    if int(rec.get("is_verified", 0) or 0) == 1:
+        return jsonify({"ok": True, "message": "ਪਹਿਲਾਂ ਹੀ ਵੈਰੀਫਾਈ ਹੈ"})
+
+    otp = str(random.randint(100000, 999999))
+    otp_hash = hashlib.sha256(otp.encode()).hexdigest()
+    expiry = (datetime.now() + timedelta(minutes=10)).strftime("%Y-%m-%d %H:%M:%S")
+    sh = get_gsheet()
+    sh.update_cell(rec["_row"], 12, otp_hash)
+    sh.update_cell(rec["_row"], 13, expiry)
+    invalidate_cache()
+
+    try:
+        send_otp_email(email, otp, purpose="verify")
+    except Exception as e:
+        traceback.print_exc()
+        return jsonify({"ok": False, "error": str(e)}), 500
+    return jsonify({"ok": True, "message": "OTP ਦੁਬਾਰਾ ਭੇਜ ਦਿੱਤਾ ਗਿਆ"})
+
+@app.route("/api/forgot-password", methods=["POST"])
+def forgot_password():
+    d = request.json or {}
+    email = str(d.get("email", "")).strip().lower()
+    rec = find_user_by_email(email)
+    if not rec:
+        return jsonify({"ok": False, "error": "ਈਮੇਲ ਨਹੀਂ ਮਿਲੀ"}), 400
+
+    otp = str(random.randint(100000, 999999))
+    otp_hash = hashlib.sha256(otp.encode()).hexdigest()
+    expiry = (datetime.now() + timedelta(minutes=10)).strftime("%Y-%m-%d %H:%M:%S")
+    sh = get_gsheet()
+    sh.update_cell(rec["_row"], 12, otp_hash)
+    sh.update_cell(rec["_row"], 13, expiry)
+    invalidate_cache()
+
+    try:
+        send_otp_email(email, otp, purpose="reset")
+    except Exception as e:
+        traceback.print_exc()
+        return jsonify({"ok": False, "error": str(e)}), 500
+    return jsonify({"ok": True})
+
+@app.route("/api/verify-otp", methods=["POST"])
+def verify_otp():
+    d = request.json or {}
+    email = str(d.get("email", "")).strip().lower()
+    otp = str(d.get("otp", "")).strip()
+    rec = find_user_by_email(email)
+    if not rec:
+        return jsonify({"ok": False, "error": "ਈਮੇਲ ਨਹੀਂ ਮਿਲੀ"}), 400
+    if str(rec.get("otp_hash", "")) != hashlib.sha256(otp.encode()).hexdigest():
+        return jsonify({"ok": False, "error": "OTP ਗਲਤ ਹੈ"}), 400
+    exp = str(rec.get("otp_expiry", "")).strip()
+    try:
+        exp_dt = datetime.strptime(exp, "%Y-%m-%d %H:%M:%S")
+        if datetime.now() > exp_dt:
+            return jsonify({"ok": False, "error": "OTP ਦੀ ਮਿਆਦ ਖਤਮ ਹੋ ਗਈ"}), 400
+    except Exception:
+        pass
+    return jsonify({"ok": True})
+
+@app.route("/api/reset-password", methods=["POST"])
+def reset_password():
+    d = request.json or {}
+    email = str(d.get("email", "")).strip().lower()
+    otp = str(d.get("otp", "")).strip()
+    password = str(d.get("password", ""))
+    rec = find_user_by_email(email)
+    if not rec:
+        return jsonify({"ok": False, "error": "ਈਮੇਲ ਨਹੀਂ ਮਿਲੀ"}), 400
+    if str(rec.get("otp_hash", "")) != hashlib.sha256(otp.encode()).hexdigest():
+        return jsonify({"ok": False, "error": "OTP ਗਲਤ ਹੈ"}), 400
+    ok, msg = validate_password(password)
+    if not ok:
+        return jsonify({"ok": False, "error": msg}), 400
+    sh = get_gsheet()
+    sh.update_cell(rec["_row"], 7, hash_password(password))
+    sh.update_cell(rec["_row"], 12, "")
+    sh.update_cell(rec["_row"], 13, "")
+    invalidate_cache()
     return jsonify({"ok": True})
 
 @app.route("/api/setup-pin", methods=["POST"])
 def setup_pin():
     uid = session.get("user_id")
     if not uid:
-        return jsonify({"ok": False, "error": "login required"}), 401
+        return jsonify({"ok": False, "error": "ਲੌਗਇਨ ਕਰੋ"}), 401
     d = request.json or {}
     pin = str(d.get("pin", "")).strip()
-    old_pin = str(d.get("old_pin", "")).strip()
-
     if not re.fullmatch(r"\d{6}", pin):
         return jsonify({"ok": False, "error": "PIN 6 ਅੰਕਾਂ ਦਾ ਹੋਵੇ"}), 400
-
-    try:
-        rec = find_user_by_id(uid)
-        if not rec:
-            return jsonify({"ok": False, "error": "user not found"}), 404
-
-        stored_pin = rec.get("payment_pin", "")
-        if stored_pin:
-            if not re.fullmatch(r"\d{6}", old_pin):
-                return jsonify({"ok": False, "error": "ਪੁਰਾਣਾ PIN 6 ਅੰਕਾਂ ਦਾ ਭਰੋ"}), 400
-            if stored_pin != hash_password(old_pin):
-                return jsonify({"ok": False, "error": "ਪੁਰਾਣਾ PIN ਗਲਤ ਹੈ"}), 400
-            if stored_pin == hash_password(pin):
-                return jsonify({"ok": False, "error": "ਨਵਾਂ PIN ਪੁਰਾਣੇ PIN ਤੋਂ ਵੱਖਰਾ ਹੋਵੇ"}), 400
-
-        sh = get_gsheet()
-        sh.update_cell(rec["_row"], 15, hash_password(pin))
-        invalidate_cache()
-        return jsonify({
-            "ok": True,
-            "message": "PIN ਸੈੱਟ ਹੋ ਗਿਆ" if not stored_pin else "PIN ਬਦਲ ਗਿਆ"
-        })
-    except Exception as e:
-        traceback.print_exc()
-        return jsonify({"ok": False, "error": str(e)}), 500
-
-@app.route("/api/forgot-password", methods=["POST"])
-def forgot_password():
-    email = (request.json or {}).get("email", "").strip().lower()
-    if not email:
-        return jsonify({"ok": False, "error": "ਈਮੇਲ ਭਰੋ"}), 400
-    try:
-        rec = find_user_by_email(email)
-        if not rec:
-            return jsonify({"ok": False, "error": "ਇਹ ਈਮੇਲ ਰਜਿਸਟਰ ਨਹੀਂ ਹੈ"}), 404
-        otp = str(random.randint(100000, 999999))
-        otp_hash = hashlib.sha256(otp.encode()).hexdigest()
-        expiry = (datetime.now() + timedelta(minutes=10)).strftime("%Y-%m-%d %H:%M:%S")
-        sh = get_gsheet()
-        sh.update_cell(rec["_row"], 10, otp_hash)
-        sh.update_cell(rec["_row"], 11, expiry)
-        invalidate_cache()
-        send_otp_email(email, otp, purpose="reset")
-        return jsonify({"ok": True, "message": "OTP ਈਮੇਲ 'ਤੇ ਭੇਜ ਦਿੱਤਾ ਗਿਆ ਹੈ"})
-    except Exception as e:
-        traceback.print_exc()
-        return jsonify({"ok": False, "error": str(e)}), 500
-
-@app.route("/api/verify-otp", methods=["POST"])
-def verify_otp():
-    d = request.json or {}
-    email = (d.get("email") or "").strip().lower()
-    otp = (d.get("otp") or "").strip()
-    if not email or not otp:
-        return jsonify({"ok": False, "error": "ਈਮੇਲ ਅਤੇ OTP ਭਰੋ"}), 400
-    try:
-        rec = find_user_by_email(email)
-        if not rec:
-            return jsonify({"ok": False, "error": "ਯੂਜ਼ਰ ਨਹੀਂ ਮਿਲਿਆ"}), 404
-        stored_hash = rec.get("reset_code", "")
-        expiry_str = rec.get("reset_expiry", "")
-        if not stored_hash or not expiry_str:
-            return jsonify({"ok": False, "error": "OTP ਬੇਨਤੀ ਨਹੀਂ ਕੀਤੀ"}), 400
-        if hashlib.sha256(otp.encode()).hexdigest() != stored_hash:
-            return jsonify({"ok": False, "error": "OTP ਗਲਤ ਹੈ"}), 400
-        expiry = datetime.strptime(expiry_str, "%Y-%m-%d %H:%M:%S")
-        if datetime.now() > expiry:
-            return jsonify({"ok": False, "error": "OTP ਦੀ ਮਿਆਦ ਖਤਮ"}), 400
-        return jsonify({"ok": True, "message": "OTP ਸਹੀ ਹੈ"})
-    except Exception as e:
-        traceback.print_exc()
-        return jsonify({"ok": False, "error": str(e)}), 500
-
-@app.route("/api/reset-password", methods=["POST"])
-def reset_password():
-    d = request.json or {}
-    email = (d.get("email") or "").strip().lower()
-    otp = (d.get("otp") or "").strip()
-    new_pw = (d.get("password") or "").strip()
-    if not email or not otp or not new_pw:
-        return jsonify({"ok": False, "error": "ਸਭ ਖਾਨੇ ਭਰੋ"}), 400
-    ok, msg = validate_password(new_pw)
-    if not ok:
-        return jsonify({"ok": False, "error": msg}), 400
-    try:
-        rec = find_user_by_email(email)
-        if not rec:
-            return jsonify({"ok": False, "error": "ਯੂਜ਼ਰ ਨਹੀਂ ਮਿਲਿਆ"}), 404
-        stored_hash = rec.get("reset_code", "")
-        expiry_str = rec.get("reset_expiry", "")
-        if hashlib.sha256(otp.encode()).hexdigest() != stored_hash:
-            return jsonify({"ok": False, "error": "OTP ਗਲਤ ਹੈ"}), 400
-        expiry = datetime.strptime(expiry_str, "%Y-%m-%d %H:%M:%S")
-        if datetime.now() > expiry:
-            return jsonify({"ok": False, "error": "OTP ਦੀ ਮਿਆਦ ਖਤਮ"}), 400
-        sh = get_gsheet()
-        sh.update_cell(rec["_row"], 7, hash_password(new_pw))
-        sh.update_cell(rec["_row"], 10, "")
-        sh.update_cell(rec["_row"], 11, "")
-        invalidate_cache()
-        return jsonify({"ok": True, "message": "ਪਾਸਵਰਡ ਬਦਲ ਗਿਆ ਹੈ"})
-    except Exception as e:
-        traceback.print_exc()
-        return jsonify({"ok": False, "error": str(e)}), 500
-
-@app.route("/api/count-pages", methods=["POST"])
-def api_count_pages():
-    if not session.get("user_id"):
-        return jsonify({"ok": False, "error": "login required"}), 401
-    f = request.files.get("pdf_file")
-    if not f:
-        return jsonify({"ok": False, "error": "no file"}), 400
-    data = f.read()
-    if not data.startswith(b"%PDF"):
-        return jsonify({"ok": False, "error": "invalid pdf"}), 400
-    try:
-        pages = count_pages(data)
-        return jsonify({
-            "ok": True, "pages": pages,
-            "price_per_page": PRICE_PER_PAGE,
-            "total": pages * PRICE_PER_PAGE
-        })
-    except Exception as e:
-        return jsonify({"ok": False, "error": str(e)}), 500
+    rec = find_user_by_id(uid)
+    if not rec:
+        return jsonify({"ok": False, "error": "ਯੂਜ਼ਰ ਨਹੀਂ ਮਿਲਿਆ"}), 404
+    sh = get_gsheet()
+    sh.update_cell(rec["_row"], 15, hashlib.sha256(pin.encode()).hexdigest())
+    invalidate_cache()
+    return jsonify({"ok": True})
 
 @app.route("/api/preview", methods=["POST"])
-def api_preview():
+def preview():
     uid = session.get("user_id")
     if not uid:
-        return jsonify({"ok": False, "error": "login required"}), 401
+        return jsonify({"ok": False, "error": "ਲੌਗਇਨ ਕਰੋ"}), 401
+    rec = find_user_by_id(uid)
+    if not rec:
+        return jsonify({"ok": False, "error": "ਯੂਜ਼ਰ ਨਹੀਂ ਮਿਲਿਆ"}), 404
 
-    f = request.files.get("pdf_file")
-    if not f:
-        return jsonify({"ok": False, "error": "No file"}), 400
+    pin = str(request.form.get("pin", "")).strip()
+    pin_hash = str(rec.get("pin_hash", "")).strip()
+    if not pin_hash:
+        return jsonify({"ok": False, "error": "ਪਹਿਲਾਂ PIN ਸੈੱਟ ਕਰੋ"}), 400
+    if hashlib.sha256(pin.encode()).hexdigest() != pin_hash:
+        return jsonify({"ok": False, "error": "PIN ਗਲਤ ਹੈ"}), 401
 
+    if "pdf_file" not in request.files:
+        return jsonify({"ok": False, "error": "ਫਾਈਲ ਨਹੀਂ ਮਿਲੀ"}), 400
+    f = request.files["pdf_file"]
     data = f.read()
-    if not data.startswith(b"%PDF"):
-        return jsonify({"ok": False, "error": "Invalid PDF"}), 400
-    if len(data) > MAX_UPLOAD:
-        return jsonify({"ok": False, "error": "Too large"}), 413
-
-    entered_pin = request.form.get("pin", "").strip()
+    if not data:
+        return jsonify({"ok": False, "error": "ਖਾਲੀ ਫਾਈਲ"}), 400
 
     try:
-        rec = find_user_by_id(uid)
-        if not rec:
-            return jsonify({"ok": False, "error": "User not found"}), 404
-
-        stored_pin = rec.get("payment_pin", "")
-        if not stored_pin:
-            return jsonify({"ok": False, "error": "ਪਹਿਲਾਂ ਆਪਣਾ 6-ਅੰਕਾਂ ਦਾ PIN ਸੈੱਟ ਕਰੋ", "need_setup": True}), 400
-        if not entered_pin:
-            return jsonify({"ok": False, "error": "PIN ਭਰੋ", "need_pin": True}), 400
-        if stored_pin != hash_password(entered_pin):
-            return jsonify({"ok": False, "error": "PIN ਗਲਤ ਹੈ"}), 400
-
         pages = count_pages(data)
-        total = pages * PRICE_PER_PAGE
-        wallet = float(rec.get("wallet", 0) or 0)
-
-        if wallet < total:
-            return jsonify({
-                "ok": False,
-                "error": f"ਵਾਲਿਟ ਵਿੱਚ ਕਾਫ਼ੀ ਪੈਸੇ ਨਹੀਂ ਹਨ। ਲੋੜ: ₹{total}, ਮੌਜੂਦ: ₹{wallet}। ਕਿਰਪਾ ਕਰਕੇ ਰੀਚਾਰਜ ਕਰੋ।",
-                "need_recharge": True, "wallet": wallet, "required": total
-            }), 402
-
-        # Check unverified fard early
-        tmp_doc = fitz.open(stream=data, filetype="pdf")
-        try:
-            if is_unverified_fard(tmp_doc):
-                return jsonify({
-                    "ok": False,
-                    "error": "ਇਹ ਗੈਰ ਪ੍ਰਮਾਣਿਤ ਫਰਦ ਹੈ (QR ਕੋਡ ਨਹੀਂ ਮਿਲਿਆ)। ਕਿਰਪਾ ਕਰਕੇ ਪ੍ਰਮਾਣਿਤ ਫਰਦ ਅੱਪਲੋਡ ਕਰੋ।"
-                }), 400
-        finally:
-            tmp_doc.close()
-
         preview_b64 = generate_preview_b64(data)
+        total = pages * PRICE_PER_PAGE
         return jsonify({
             "ok": True,
             "pages": pages,
             "total": total,
-            "wallet": wallet,
             "preview_b64": preview_b64
         })
     except Exception as e:
@@ -1387,100 +1305,85 @@ def api_preview():
 def upload():
     uid = session.get("user_id")
     if not uid:
-        return jsonify({"ok": False, "error": "login required"}), 401
+        return jsonify({"ok": False, "error": "ਲੌਗਇਨ ਕਰੋ"}), 401
+    rec = find_user_by_id(uid)
+    if not rec:
+        return jsonify({"ok": False, "error": "ਯੂਜ਼ਰ ਨਹੀਂ ਮਿਲਿਆ"}), 404
 
-    f = request.files.get("pdf_file")
-    if not f:
-        return jsonify({"ok": False, "error": "No file"}), 400
+    pin = str(request.form.get("pin", "")).strip()
+    pin_hash = str(rec.get("pin_hash", "")).strip()
+    if not pin_hash:
+        return jsonify({"ok": False, "error": "ਪਹਿਲਾਂ PIN ਸੈੱਟ ਕਰੋ"}), 400
+    if hashlib.sha256(pin.encode()).hexdigest() != pin_hash:
+        return jsonify({"ok": False, "error": "PIN ਗਲਤ ਹੈ"}), 401
 
+    if "pdf_file" not in request.files:
+        return jsonify({"ok": False, "error": "ਫਾਈਲ ਨਹੀਂ ਮਿਲੀ"}), 400
+    f = request.files["pdf_file"]
     data = f.read()
-    if not data.startswith(b"%PDF"):
-        return jsonify({"ok": False, "error": "Invalid PDF"}), 400
-    if len(data) > MAX_UPLOAD:
-        return jsonify({"ok": False, "error": "Too large"}), 413
+    if not data:
+        return jsonify({"ok": False, "error": "ਖਾਲੀ ਫਾਈਲ"}), 400
 
-    filename = f.filename or "document.pdf"
-    entered_pin = request.form.get("pin", "").strip()
-    applicant_name = request.form.get("applicant_name", "").strip()
-    applicant_mobile = request.form.get("applicant_mobile", "").strip()
-
+    applicant_name = str(request.form.get("applicant_name", "")).strip()
+    applicant_mobile = str(request.form.get("applicant_mobile", "")).strip()
     if not applicant_name:
         return jsonify({"ok": False, "error": "ਬਿਨੈਕਾਰ ਦਾ ਨਾਮ ਭਰੋ"}), 400
     if not validate_mobile(applicant_mobile):
-        return jsonify({"ok": False, "error": "ਬਿਨੈਕਾਰ ਦਾ 10 ਅੰਕਾਂ ਦਾ ਮੋਬਾਈਲ ਨੰਬਰ ਭਰੋ"}), 400
+        return jsonify({"ok": False, "error": "ਸਹੀ ਮੋਬਾਈਲ ਨੰਬਰ ਭਰੋ"}), 400
 
     try:
-        rec = find_user_by_id(uid)
-        if not rec:
-            return jsonify({"ok": False, "error": "User not found"}), 404
-
-        stored_pin = rec.get("payment_pin", "")
-        if not stored_pin:
-            return jsonify({"ok": False, "error": "ਪਹਿਲਾਂ ਆਪਣਾ 6-ਅੰਕਾਂ ਦਾ PIN ਸੈੱਟ ਕਰੋ", "need_setup": True}), 400
-        if not entered_pin:
-            return jsonify({"ok": False, "error": "PIN ਭਰੋ", "need_pin": True}), 400
-        if stored_pin != hash_password(entered_pin):
-            return jsonify({"ok": False, "error": "PIN ਗਲਤ ਹੈ"}), 400
-
         pages = count_pages(data)
-        total = pages * PRICE_PER_PAGE
-        wallet = float(rec.get("wallet", 0) or 0)
+        total_cost = pages * PRICE_PER_PAGE
+        wallet_before = float(rec.get("wallet", 0) or 0)
+        if wallet_before < total_cost:
+            return jsonify({"ok": False, "error": f"ਬਾਲੰਸ ਘੱਟ ਹੈ। ਲੋੜ: ₹{total_cost}"}), 400
 
-        if wallet < total:
-            log_transaction(rec, filename, pages, PRICE_PER_PAGE, total,
-                            wallet, wallet, status="insufficient_balance")
-            return jsonify({
-                "ok": False,
-                "error": f"ਵਾਲਿਟ ਵਿੱਚ ਕਾਫ਼ੀ ਪੈਸੇ ਨਹੀਂ ਹਨ। ਲੋੜ: ₹{total}, ਮੌਜੂਦ: ₹{wallet}। ਕਿਰਪਾ ਕਰਕੇ ਰੀਚਾਰਜ ਕਰੋ।",
-                "need_recharge": True, "wallet": wallet, "required": total
-            }), 402
-
-        new_bal = round(wallet - total, 2)
-        update_wallet(rec["_row"], new_bal)
-
-        try:
-            result, tx_no = process_pdf(data)
-        except Exception as proc_err:
-            update_wallet(rec["_row"], wallet)
-            log_transaction(rec, filename, pages, PRICE_PER_PAGE, total,
-                            wallet, wallet, status="processing_failed")
-            raise proc_err
-
+        fard_bytes, tx_no = process_pdf(data)
         if not tx_no:
-            tx_no = f"LRF26-{random.randint(10000000, 99999999)}"
+            tx_no = "LRF26-" + str(random.randint(10000000, 99999999))
 
-        pin = str(random.randint(100000, 999999))
-        tx_id = log_transaction(rec, filename, pages, PRICE_PER_PAGE, total,
-                                wallet, new_bal, status="success", pin=pin)
+        wallet_after = round(wallet_before - total_cost, 2)
+        update_wallet(rec["_row"], wallet_after)
 
-        safe_tx = re.sub(r"[^A-Za-z0-9\-_]", "", tx_no)
-        fard_filename = f"Fard_{safe_tx}.pdf"
-        receipt_filename = f"Receipt_{safe_tx}.pdf"
+        # Live time for receipt date in MM/DD/YYYY H:MM:SS AM/PM format
+        now = datetime.now()
+        dt_str = now.strftime("%m/%d/%Y %I:%M:%S %p")
+        # Remove leading zero from hour if present
+        dt_str = re.sub(r"(\d{2}/\d{2}/\d{4}) 0(\d):", r"\1 \2:", dt_str)
 
-        dt_str = datetime.now().strftime("%m/%d/%Y %I:%M:%S %p")
         receipt_bytes = generate_receipt_pdf(
-            tx_no, applicant_name, applicant_mobile, dt_str, fees=RECEIPT_FEES
+            tx_no=tx_no,
+            applicant_name=applicant_name,
+            mobile=applicant_mobile,
+            dt_str=dt_str,
+            fees=RECEIPT_FEES
+        )
+
+        log_transaction(
+            user=rec,
+            filename=f.filename,
+            pages=pages,
+            price_per_page=PRICE_PER_PAGE,
+            total_cost=total_cost,
+            wallet_before=wallet_before,
+            wallet_after=wallet_after,
+            status="success",
+            pin=pin
         )
 
         return jsonify({
             "ok": True,
             "tx_no": tx_no,
             "pages": pages,
-            "cost": total,
-            "new_balance": new_bal,
-            "pin": pin,
-            "fard_filename": fard_filename,
-            "receipt_filename": receipt_filename,
-            "fard_b64": base64.b64encode(result).decode("ascii"),
-            "receipt_b64": base64.b64encode(receipt_bytes).decode("ascii")
+            "total": total_cost,
+            "fard_b64": base64.b64encode(fard_bytes).decode("ascii"),
+            "fard_filename": f"Fard_{tx_no}.pdf",
+            "receipt_b64": base64.b64encode(receipt_bytes).decode("ascii"),
+            "receipt_filename": f"Receipt_{tx_no}.pdf"
         })
-
     except Exception as e:
         traceback.print_exc()
-        err_msg = str(e)
-        if "ਗੈਰ ਪ੍ਰਮਾਣਿਤ" in err_msg:
-            return jsonify({"ok": False, "error": err_msg}), 400
-        return jsonify({"ok": False, "error": f"Processing failed: {e}"}), 500
+        return jsonify({"ok": False, "error": str(e)}), 500
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", "5000")), debug=True)
+    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)), debug=False)
