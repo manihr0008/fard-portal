@@ -1,14 +1,14 @@
 # -*- coding: utf-8 -*-
 """
-Fard PDF Portal - Complete Backend
-- Sheet columns exact match:
-  A:user_id, B:name, C:father_name, D:mobile, E:gmail, F:address,
-  G:password_hash, H:wallet, I:created_at, J:reset_code, K:reset_expiry,
-  L:verify_code, M:verify_expiry, N:is_verified, O:payment_pin
-- Receipt.pdf clean edit (redaction/cut old text + exact baseline/font write)
-- Receipt fees: 1 page = 25.00 (e.g. 10 pages = 250.00)
+Fard PDF Portal - Final Backend (Fixed Receipt + Old Fard Signature/Date Logic)
+- Extract transaction number (LRF26-xxxx) from uploaded PDF and name output Fard_<TX>.pdf
+- Full-width signature block copy (no right-side text cut)
+- Replace date inside Fard.pdf signature text box (annotation AP stream / content stream)
+- Clean Receipt.pdf edit (exact label-to-value bounds, no "Bank" cut, no Total Fees overflow)
+- Receipt Total Fees: 1 page = 25.00 (10 pages = 250.00, etc.)
 - Wallet deduction: 1 page = 10.00
-- Original Fard QR / Tick signature box / Date sync preserved
+- Watermark removal, QR every page, reject unverified fard
+- Render keep-alive, Telegram bot, PIN setup/change, OTP, PLRS IDs
 """
 
 import io
@@ -17,7 +17,6 @@ import re
 import json
 import uuid
 import time
-import base64
 import random
 import hashlib
 import traceback
@@ -46,8 +45,8 @@ WM_RAW = b"(Not For Legal Purpose)Tj"
 WM_EMPTY = b"()Tj"
 ERASE_PAD = 1.5
 
-PRICE_PER_PAGE = 10          # Wallet deduction per page
-RECEIPT_PRICE_PER_PAGE = 25  # Receipt Total Fees per page (1 page = 25.00)
+PRICE_PER_PAGE = 10           # Wallet deduction per page
+RECEIPT_PRICE_PER_PAGE = 25   # Receipt display fees per page (1 page = 25.00)
 MAX_UPLOAD = 60 * 1024 * 1024
 
 SHEET_ID = os.environ.get("SHEET_ID", "")
@@ -61,8 +60,8 @@ SCOPES = ["https://www.googleapis.com/auth/spreadsheets"]
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "change-me-in-production")
 app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD
-app.config["SESSION_COOKIE_SECURE"] = os.environ.get("COOKIE_SECURE", "0") == "1"
-app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+app.config["SESSION_COOKIE_SECURE"] = os.environ.get("COOKIE_SECURE", "1") == "1"
+app.config["SESSION_COOKIE_SAMESITE"] = os.environ.get("COOKIE_SAMESITE", "None")
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=30)
 
@@ -80,7 +79,7 @@ def _keep_alive_loop():
             requests.get(ping_url, timeout=30)
         except Exception:
             pass
-        time.sleep(600)
+        time.sleep(600)  # 10 min
 
 def start_keep_alive():
     global _keep_alive_started
@@ -93,7 +92,7 @@ def start_keep_alive():
 
 start_keep_alive()
 
-# ================= SHEET HELPERS =================
+# ================= SHEET CACHE =================
 _sheet_cache = {"data": None, "ts": 0}
 CACHE_TTL = 10
 
@@ -129,24 +128,7 @@ def invalidate_cache():
     _sheet_cache["ts"] = 0
 
 def hash_password(pw):
-    return hashlib.sha256(str(pw).encode("utf-8")).hexdigest()
-
-# EXACT COLUMN INDEXES (1-based) matching Google Sheet
-COL_USER_ID = 1
-COL_NAME = 2
-COL_FATHER = 3
-COL_MOBILE = 4
-COL_GMAIL = 5
-COL_ADDRESS = 6
-COL_PASSWORD_HASH = 7
-COL_WALLET = 8
-COL_CREATED_AT = 9
-COL_RESET_CODE = 10
-COL_RESET_EXPIRY = 11
-COL_VERIFY_CODE = 12
-COL_VERIFY_EXPIRY = 13
-COL_IS_VERIFIED = 14
-COL_PAYMENT_PIN = 15
+    return hashlib.sha256(pw.encode("utf-8")).hexdigest()
 
 def find_user_by_mobile(mobile):
     for i, rec in enumerate(get_all_users(), start=2):
@@ -157,7 +139,7 @@ def find_user_by_mobile(mobile):
 
 def find_user_by_id(uid):
     for i, rec in enumerate(get_all_users(), start=2):
-        if str(rec.get("user_id", "")).strip() == str(uid).strip():
+        if str(rec.get("user_id", "")) == str(uid):
             rec["_row"] = i
             return rec
     return None
@@ -170,7 +152,7 @@ def find_user_by_email(email):
     return None
 
 def update_wallet(row, bal):
-    get_gsheet().update_cell(row, COL_WALLET, bal)
+    get_gsheet().update_cell(row, 8, bal)
     invalidate_cache()
 
 def generate_user_id():
@@ -191,32 +173,20 @@ def create_user(d):
     otp_hash = hashlib.sha256(otp.encode()).hexdigest()
     expiry = (datetime.now() + timedelta(minutes=10)).strftime("%Y-%m-%d %H:%M:%S")
 
-    row = [
-        uid,                                           # A user_id
-        d["name"],                                     # B name
-        d["father_name"],                              # C father_name
-        d["mobile"],                                   # D mobile
-        d["gmail"],                                    # E gmail
-        d["address"],                                  # F address
-        hash_password(d["password"]),                  # G password_hash
-        0,                                             # H wallet
-        datetime.now().strftime("%Y-%m-%d %H:%M:%S"),  # I created_at
-        "",                                            # J reset_code
-        "",                                            # K reset_expiry
-        otp_hash,                                      # L verify_code
-        expiry,                                        # M verify_expiry
-        0,                                             # N is_verified
-        ""                                             # O payment_pin
-    ]
-    get_gsheet().append_row(row)
+    get_gsheet().append_row([
+        uid, d["name"], d["father_name"], d["mobile"], d["gmail"],
+        d["address"], hash_password(d["password"]), 0,
+        datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "", "", otp_hash, expiry, 0, ""
+    ])
     invalidate_cache()
     return uid, otp
 
 def mark_verified(row):
     sh = get_gsheet()
-    sh.update_cell(row, COL_IS_VERIFIED, 1)
-    sh.update_cell(row, COL_VERIFY_CODE, "")
-    sh.update_cell(row, COL_VERIFY_EXPIRY, "")
+    sh.update_cell(row, 14, 1)
+    sh.update_cell(row, 12, "")
+    sh.update_cell(row, 13, "")
     invalidate_cache()
 
 def log_transaction(user, filename, pages, price_per_page, total_cost,
@@ -266,7 +236,7 @@ def send_otp_email(to_email, otp_code, purpose="verify"):
     if r.status_code >= 400:
         raise RuntimeError(f"Apps Script error {r.status_code}: {r.text[:200]}")
 
-# ================= FARD PROCESSING (ORIGINAL WORKING LOGIC) =================
+# ================= UNVERIFIED FARD CHECK =================
 def is_unverified_fard(doc):
     for pno in range(doc.page_count):
         page = doc[pno]
@@ -288,6 +258,7 @@ def is_unverified_fard(doc):
         return True
     return False
 
+# ================= WATERMARK =================
 def remove_watermark(doc):
     for pno in range(doc.page_count):
         page = doc[pno]
@@ -310,6 +281,7 @@ def remove_watermark(doc):
         except Exception:
             pass
 
+# ================= DATE & TX EXTRACTION =================
 def extract_upper_date_from_text(txt):
     m = re.search(r"upto date\s*(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})", txt, re.IGNORECASE)
     if not m:
@@ -322,18 +294,22 @@ def extract_tx_no_from_text(txt):
     if not txt:
         return None
     norm = re.sub(r"\s*[-–—]\s*", "-", txt)
+
     m = re.search(r"\b(LRF\d{2}-\d{4,})\b", norm, re.IGNORECASE)
     if m:
         return m.group(1).upper()
+
     m = re.search(
         r"(?:ਟ੍ਰਾਂਜੈਕਸ਼ਨ\s*ਨੰ\.?|ਟ੍ਰਾਂਸੈਕਸ਼ਨ\s*ਨੰ\.?|Transaction\s*(?:No|Number|ID)?\.?)\s*[:：\-]?\s*([A-Za-z0-9]+-[A-Za-z0-9]+)",
         norm, re.IGNORECASE
     )
     if m:
         return m.group(1).upper()
+
     m = re.search(r"\b([A-Z]{2,5}\d{0,2}-\d{5,})\b", norm)
     if m:
         return m.group(1).upper()
+
     return None
 
 def find_this_fard_bottom(page, ref_h, limit_y=None):
@@ -353,20 +329,12 @@ def find_this_fard_bottom(page, ref_h, limit_y=None):
                         bottom = r.y1 if bottom is None else max(bottom, r.y1)
     return bottom
 
+# ================= QR/TICK/SIGNATURE EXTRACTION (OLD WORKING CODE) =================
 def extract_reference():
     if not FARD_PATH.is_file():
         raise RuntimeError("Fard.pdf missing on server")
     ref_doc = fitz.open(str(FARD_PATH))
     try:
-        try:
-            ref_doc.bake()
-        except Exception:
-            pass
-        try:
-            ref_doc.reload_page(ref_doc[0])
-        except Exception:
-            pass
-
         page = ref_doc[0]
         ref_w, ref_h = page.rect.width, page.rect.height
         qr_bytes = None
@@ -409,93 +377,94 @@ def extract_reference():
 
         sig_rect = fitz.Rect(tick_bbox) if tick_bbox is not None else None
         sig_valid_rect = None
-        kw = ("Signature valid", "Digitally signed", "Date:", "Reason:", "Location:",
-              "Directorate of Land Records", "Punjab")
+        kw = ("Signature valid", "Digitally signed", "Date:", "Reason:", "Location:", "Directorate of Land Records", "Punjab")
 
+        # Read normal text spans BEFORE baking
         for b in page.get_text("dict")["blocks"]:
             for l in b.get("lines", []):
                 for s in l.get("spans", []):
                     t = s.get("text", "")
                     if not t.strip():
                         continue
-                    r = fitz.Rect(s["bbox"])
                     if "Signature valid" in t:
-                        sig_valid_rect = r if sig_valid_rect is None else (sig_valid_rect | r)
-                    near_tick = tick_bbox is not None and r.intersects(tick_bbox + (-150, -80, 150, 80))
+                        sig_valid_rect = fitz.Rect(s["bbox"])
+                    near_tick = tick_bbox is not None and fitz.Rect(s["bbox"]).intersects(tick_bbox + (-150, -80, 150, 80))
                     if any(k.lower() in t.lower() for k in kw) or near_tick:
+                        r = fitz.Rect(s["bbox"])
                         if r.y0 > ref_h * 0.4:
-                            if sig_valid_rect is not None and r.y0 < sig_valid_rect.y0 - 10:
-                                continue
                             sig_rect = r if sig_rect is None else (sig_rect | r)
 
-        date_rect = None
-        date_baseline = None
-        date_fs = None
-        raw = page.get_text("rawdict")
-        for b in raw.get("blocks", []):
-            for l in b.get("lines", []):
-                chars = []
-                for s in l.get("spans", []):
-                    fs0 = s.get("size", 7)
-                    for ch in s.get("chars", []):
-                        chars.append((ch["c"], fitz.Rect(ch["bbox"]), ch["origin"], fs0))
-                if not chars:
-                    continue
-                ls = "".join(c[0] for c in chars)
-                m = re.search(r"\d{4}\.\d{1,2}\.\d{1,2}", ls)
-                if m and chars[m.start()][1].y0 > ref_h * 0.45:
-                    matched = chars[m.start():m.end()]
-                    rect = fitz.Rect(matched[0][1])
-                    for c in matched[1:]:
-                        rect |= c[1]
-                    date_rect = rect
-                    date_baseline = matched[0][2][1]
-                    date_fs = max(4.0, matched[0][3])
-                    sig_rect = rect if sig_rect is None else (sig_rect | rect)
+        # Read Annotations BEFORE baking
+        fallback_date_rect = None
+        fallback_baseline_y = None
+        fallback_fs = None
+        try:
+            for annot in page.annots():
+                r = fitz.Rect(annot.rect)
+                content = annot.info.get("content", "") or ""
+                if r.y0 > ref_h * 0.45:
+                    near_tick = tick_bbox is not None and r.intersects(tick_bbox + (-150, -80, 150, 80))
+                    if near_tick or any(k.lower() in content.lower() for k in kw):
+                        sig_rect = r if sig_rect is None else (sig_rect | r)
+                        if content and not fallback_date_rect:
+                            lines = content.splitlines()
+                            N = max(len(lines), 1)
+                            has_sig_valid = any("Signature valid" in ln for ln in lines)
+                            first_h = r.height * 0.28 if (has_sig_valid and N > 1) else r.height / N
+                            rest_h = (r.height - first_h) / max(N - 1, 1)
+                            for i, ln in enumerate(lines):
+                                m = re.search(r"\d{4}\.\d{1,2}\.\d{1,2}", ln)
+                                if not m:
+                                    continue
+                                if i == 0:
+                                    ly0 = r.y0
+                                    lh = first_h
+                                else:
+                                    ly0 = r.y0 + first_h + (i - 1) * rest_h
+                                    lh = rest_h
+                                ly1 = ly0 + lh
+                                fs = max(4.0, lh * 0.65)
+                                prefix = ln[:m.start()]
+                                pw = fitz.get_text_length(prefix, fontname="helv", fontsize=fs)
+                                dw = fitz.get_text_length(m.group(0), fontname="helv", fontsize=fs)
+                                x0 = r.x0 + 2 + pw
+                                fallback_date_rect = fitz.Rect(x0, ly0 + lh * 0.12, x0 + dw, ly1 - lh * 0.12)
+                                fallback_baseline_y = ly1 - lh * 0.22
+                                fallback_fs = fs
+                                break
+        except Exception:
+            pass
+
+        # Fallback rawdict date rect
+        if fallback_date_rect is None:
+            raw = page.get_text("rawdict")
+            for b in raw.get("blocks", []):
+                for l in b.get("lines", []):
+                    line_chars = []
+                    for s in l.get("spans", []):
+                        fs = s.get("size", 7)
+                        for ch in s.get("chars", []):
+                            line_chars.append((ch["c"], fitz.Rect(ch["bbox"]), ch["origin"], fs))
+                    if not line_chars:
+                        continue
+                    line_str = "".join(c[0] for c in line_chars)
+                    m = re.search(r"\d{4}\.\d{1,2}\.\d{1,2}", line_str)
+                    if m and line_chars[m.start()][1].y0 > ref_h * 0.45:
+                        matched = line_chars[m.start():m.end()]
+                        rect = fitz.Rect(matched[0][1])
+                        for c in matched[1:]:
+                            rect |= c[1]
+                        fallback_date_rect = rect
+                        fallback_baseline_y = matched[0][2][1]
+                        fallback_fs = max(4.0, matched[0][3])
+                        sig_rect = rect if sig_rect is None else (sig_rect | rect)
+                        break
+                if fallback_date_rect:
                     break
-            if date_rect:
-                break
-
-        if date_rect is None:
-            try:
-                for annot in page.annots():
-                    content = annot.info.get("content", "") or ""
-                    r = fitz.Rect(annot.rect)
-                    if r.y0 > ref_h * 0.45:
-                        near_tick = tick_bbox is not None and r.intersects(tick_bbox + (-150, -80, 150, 80))
-                        if near_tick or any(k.lower() in content.lower() for k in kw):
-                            sig_rect = r if sig_rect is None else (sig_rect | r)
-                            if content:
-                                lines = content.splitlines()
-                                N = max(len(lines), 1)
-                                has_sv = any("Signature valid" in ln for ln in lines)
-                                first_h = r.height * 0.28 if (has_sv and N > 1) else r.height / N
-                                rest_h = (r.height - first_h) / max(N - 1, 1)
-                                for i, ln in enumerate(lines):
-                                    mm = re.search(r"\d{4}\.\d{1,2}\.\d{1,2}", ln)
-                                    if not mm:
-                                        continue
-                                    if i == 0:
-                                        ly0 = r.y0
-                                        lh = first_h
-                                    else:
-                                        ly0 = r.y0 + first_h + (i - 1) * rest_h
-                                        lh = rest_h
-                                    ly1 = ly0 + lh
-                                    fs = max(4.0, lh * 0.65)
-                                    prefix = ln[:mm.start()]
-                                    pw = fitz.get_text_length(prefix, fontname="helv", fontsize=fs)
-                                    dw = fitz.get_text_length(mm.group(0), fontname="helv", fontsize=fs)
-                                    x0 = r.x0 + 2 + pw
-                                    date_rect = fitz.Rect(x0, ly0 + lh * 0.12, x0 + dw, ly1 - lh * 0.12)
-                                    date_baseline = ly1 - lh * 0.22
-                                    date_fs = fs
-                                    break
-            except Exception:
-                pass
 
         upper_date = extract_upper_date_from_text(page.get_text())
-        limit_y = sig_valid_rect.y0 if sig_valid_rect is not None else (sig_rect.y0 if sig_rect else None)
+
+        limit_y = (sig_valid_rect.y0 if sig_valid_rect is not None else (sig_rect.y0 if sig_rect else None))
         this_fard_bottom = find_this_fard_bottom(page, ref_h, limit_y=limit_y)
     finally:
         ref_doc.close()
@@ -507,20 +476,28 @@ def extract_reference():
     if sig_rect is None:
         sig_rect = fitz.Rect(600, 760, 960, 860)
 
-    x0 = max(0.0, sig_rect.x0 - 15.0)
-    x1 = min(ref_w, sig_rect.x1 + 25.0)
-    y1 = min(ref_h, sig_rect.y1 + 15.0)
-    desired_y0 = sig_rect.y0 - 8.0
+    # FULL RIGHT WIDTH so nothing gets cut on the right
+    x0 = max(0.0, sig_rect.x0 - 20.0)
+    x1 = ref_w - 1.0
+    y1 = min(ref_h, sig_rect.y1 + 20.0)
+
+    desired_y0 = sig_rect.y0 - 10.0
     if sig_valid_rect is not None:
-        desired_y0 = min(desired_y0, sig_valid_rect.y0 - 8.0)
+        desired_y0 = min(desired_y0, sig_valid_rect.y0 - 10.0)
     min_y0 = (this_fard_bottom + 2.5) if this_fard_bottom is not None else 0.0
     y0 = max(0.0, desired_y0, min_y0)
     if y0 >= y1 - 2.0:
         y0 = max(0.0, sig_rect.y0 - 2.0)
 
+    # Ensure we don't overlap QR horizontally in same vertical band
+    if qr_bbox is not None and (y0 < qr_bbox.y1 and y1 > qr_bbox.y0):
+        if x0 < qr_bbox.x1 + 5.0:
+            x0 = qr_bbox.x1 + 5.0
+
     sig_rect = fitz.Rect(x0, y0, x1, y1)
+
     return (qr_bytes, qr_bbox, ref_w, ref_h, upper_date, sig_rect,
-            date_rect, date_baseline, date_fs)
+            fallback_date_rect, fallback_baseline_y, fallback_fs)
 
 def find_existing_qr(page):
     ph = page.rect.height
@@ -561,12 +538,92 @@ def count_pages(data):
     finally:
         doc.close()
 
+# ================= REPLACE DATE IN FARD PDF OBJECTS =================
+def replace_dates_in_pdf_objects(ref_doc, new_date_str):
+    replaced = False
+    old_pat_ascii = re.compile(rb"(?<!\d)\d{4}\.\d{1,2}\.\d{1,2}(?!\d)")
+    new_b = new_date_str.encode("ascii")
+    new_hex_b = new_date_str.encode("ascii").hex().encode("ascii")
+
+    def hex_repl(m):
+        try:
+            hex_str = re.sub(rb"\s+", b"", m.group(1)).decode("ascii")
+            raw = bytes.fromhex(hex_str)
+            if re.fullmatch(rb"\d{4}\.\d{1,2}\.\d{1,2}", raw):
+                return b"<" + new_hex_b + b">"
+        except Exception:
+            pass
+        return m.group(0)
+
+    page = ref_doc[0]
+
+    # 1. Annotations
+    try:
+        for annot in page.annots():
+            content = annot.info.get("content", "") or ""
+            if content and re.search(r"\d{4}\.\d{1,2}\.\d{1,2}", content):
+                new_content = re.sub(r"\d{4}\.\d{1,2}\.\d{1,2}", new_date_str, content)
+                annot.set_info(content=new_content)
+                replaced = True
+
+            try:
+                t, v = ref_doc.xref_get_key(annot.xref, "RC")
+                if t != "null" and v and re.search(r"\d{4}\.\d{1,2}\.\d{1,2}", v):
+                    nv = re.sub(r"\d{4}\.\d{1,2}\.\d{1,2}", new_date_str, v)
+                    ref_doc.xref_set_key(annot.xref, "RC", nv)
+                    replaced = True
+            except Exception:
+                pass
+
+            try:
+                ap_type, ap_val = ref_doc.xref_get_key(annot.xref, "AP/N")
+                ap_xref = None
+                if ap_type == "xref":
+                    ap_xref = int(ap_val.split()[0])
+                elif ap_type == "dict":
+                    m = re.search(r"/N\s+(\d+)\s+0\s+R", ap_val)
+                    if m:
+                        ap_xref = int(m.group(1))
+                if ap_xref:
+                    stream = ref_doc.xref_stream(ap_xref)
+                    if stream:
+                        nstream = old_pat_ascii.sub(new_b, stream)
+                        nstream = re.sub(rb"<([0-9a-fA-F\s]+)>", hex_repl, nstream)
+                        if nstream != stream:
+                            ref_doc.update_stream(ap_xref, nstream)
+                            replaced = True
+            except Exception:
+                pass
+    except Exception:
+        pass
+
+    # 2. Page content streams
+    for xref in page.get_contents():
+        try:
+            stream = ref_doc.xref_stream(xref)
+            if not stream:
+                continue
+            nstream = old_pat_ascii.sub(new_b, stream)
+            nstream = re.sub(rb"<([0-9a-fA-F\s]+)>", hex_repl, nstream)
+            if nstream != stream:
+                ref_doc.update_stream(xref, nstream)
+                replaced = True
+        except Exception:
+            pass
+
+    try:
+        ref_doc.reload_page(page)
+    except Exception:
+        pass
+    return replaced
+
 def write_date_fallback_on_output(page, target_sig, sig_rect,
                                   date_rect, baseline_y, fs, date_tuple):
     if not date_tuple:
         return
     dd, mm, yyyy = date_tuple
     new_date_str = f"{int(yyyy):04d}.{int(mm):02d}.{int(dd):02d}"
+
     kx = target_sig.width / max(sig_rect.width, 1e-6)
     ky = target_sig.height / max(sig_rect.height, 1e-6)
 
@@ -595,7 +652,7 @@ def write_date_fallback_on_output(page, target_sig, sig_rect,
         out_fs = max(4.5, min(7.5, target_sig.height * 0.09))
         out_base_y = d_out.y1 - out_fs * 0.2
 
-    erase = d_out + (-0.8, -0.8, 0.8, 0.8)
+    erase = d_out + (-0.5, -0.5, 0.5, 0.5)
     page.draw_rect(erase, color=None, fill=(1, 1, 1), overlay=True)
     page.insert_text(
         fitz.Point(d_out.x0 + 0.3, out_base_y),
@@ -606,7 +663,96 @@ def write_date_fallback_on_output(page, target_sig, sig_rect,
         overlay=True
     )
 
-# ================= RECEIPT PDF CLEAN EDITOR =================
+def process_pdf(data):
+    (qr_bytes, qr_bbox_ref, ref_w, ref_h, upper_date_ref, sig_rect,
+     fallback_date_rect, fallback_baseline_y, fallback_fs) = extract_reference()
+    doc = fitz.open(stream=data, filetype="pdf")
+    try:
+        if doc.needs_pass:
+            raise RuntimeError("Password protected PDF")
+
+        if is_unverified_fard(doc):
+            raise RuntimeError("ਇਹ ਗੈਰ ਪ੍ਰਮਾਣਿਤ ਫਰਦ ਹੈ (QR ਕੋਡ ਨਹੀਂ ਮਿਲਿਆ)। ਕਿਰਪਾ ਕਰਕੇ ਪ੍ਰਮਾਣਿਤ ਫਰਦ ਅੱਪਲੋਡ ਕਰੋ।")
+
+        all_text = "\n".join(doc[p].get_text() for p in range(doc.page_count))
+        date_tuple = extract_upper_date_from_text(all_text) or upper_date_ref
+        tx_no = extract_tx_no_from_text(all_text)
+
+        remove_watermark(doc)
+
+        new_date_str = None
+        if date_tuple:
+            dd, mm, yyyy = date_tuple
+            new_date_str = f"{int(yyyy):04d}.{int(mm):02d}.{int(dd):02d}"
+
+        ref_doc = fitz.open(str(FARD_PATH))
+        replaced_in_ref = False
+        try:
+            if new_date_str:
+                replaced_in_ref = replace_dates_in_pdf_objects(ref_doc, new_date_str)
+            try:
+                ref_doc.bake()
+            except Exception:
+                pass
+            try:
+                ref_doc.reload_page(ref_doc[0])
+            except Exception:
+                pass
+            ref_buf = io.BytesIO()
+            ref_doc.save(ref_buf, garbage=3, deflate=True)
+        finally:
+            ref_doc.close()
+
+        ref_doc2 = fitz.open(stream=ref_buf.getvalue(), filetype="pdf")
+        try:
+            for pno in range(doc.page_count):
+                page = doc[pno]
+                pw, ph = page.rect.width, page.rect.height
+                sx, sy = pw / ref_w, ph / ref_h
+
+                qr_rect, erase_rect = compute_qr_placement(page, qr_bbox_ref, ref_w, ref_h)
+                if erase_rect:
+                    page.draw_rect(erase_rect, color=None, fill=(1, 1, 1), overlay=True)
+                page.insert_image(qr_rect, stream=qr_bytes, overlay=True, keep_proportion=True)
+
+                if pno == 0:
+                    target_sig = fitz.Rect(
+                        sig_rect.x0 * sx, sig_rect.y0 * sy,
+                        sig_rect.x1 * sx, sig_rect.y1 * sy
+                    ) & page.rect
+
+                    if target_sig.width > 1 and target_sig.height > 1:
+                        page.draw_rect(target_sig, color=None, fill=(1, 1, 1), overlay=True)
+                        page.show_pdf_page(
+                            target_sig, ref_doc2, 0,
+                            clip=sig_rect,
+                            overlay=True
+                        )
+                        if (not replaced_in_ref) and date_tuple:
+                            write_date_fallback_on_output(
+                                page, target_sig, sig_rect,
+                                fallback_date_rect, fallback_baseline_y, fallback_fs,
+                                date_tuple
+                            )
+        finally:
+            ref_doc2.close()
+
+        out = io.BytesIO()
+        doc.save(out, garbage=3, deflate=True)
+        return out.getvalue(), tx_no
+    finally:
+        doc.close()
+
+def generate_preview_b64(data):
+    doc = fitz.open(stream=data, filetype="pdf")
+    try:
+        page = doc[0]
+        pix = page.get_pixmap(dpi=100)
+        return base64.b64encode(pix.tobytes("png")).decode("ascii")
+    finally:
+        doc.close()
+
+# ================= RECEIPT PDF CLEAN EDITOR (FIXED) =================
 def _font_to_base14(font_name, flags=0):
     fn = (font_name or "").lower()
     is_bold = bool(flags & 16) or ("bold" in fn) or ("black" in fn)
@@ -645,7 +791,7 @@ def _extract_row_groups(page):
     for ch in chars:
         placed = False
         for row in rows:
-            if abs(row["y"] - ch["y"]) <= 5.5:
+            if abs(row["y"] - ch["y"]) <= 5.0:
                 row["chars"].append(ch)
                 placed = True
                 break
@@ -655,6 +801,17 @@ def _extract_row_groups(page):
         row["chars"].sort(key=lambda x: x["bbox"].x0)
     rows.sort(key=lambda r: r["y"])
     return rows
+
+def _find_label_in_row(row_chars, label_text):
+    """Find exact char index where label_text appears, returns (start_idx, end_idx) or (-1, -1)."""
+    rtxt = "".join(ch["c"] for ch in row_chars)
+    # Case-insensitive search on exact text
+    idx = rtxt.find(label_text)
+    if idx < 0:
+        idx = rtxt.lower().find(label_text.lower())
+    if idx < 0:
+        return -1, -1
+    return idx, idx + len(label_text)
 
 def generate_receipt_pdf(tx_no, applicant_name, mobile, dt_str, fees="25.00"):
     if not RECEIPT_TEMPLATE_PATH.is_file():
@@ -669,75 +826,91 @@ def generate_receipt_pdf(tx_no, applicant_name, mobile, dt_str, fees="25.00"):
     try:
         page = doc[0]
 
-        # 1. Delete overlapping FreeText/Text annotations if template had any from Acrobat Edit
+        # Remove overlapping FreeText/Widget values if any exist in template annotations,
+        # but NEVER touch page images (logo) or header layout.
         try:
             for annot in list(page.annots() or []):
-                content = (annot.info.get("content", "") or "").lower()
                 rect = fitz.Rect(annot.rect)
-                if rect.y0 > 100:
+                if rect.y0 > 115:  # strictly below header/logo area
                     page.delete_annot(annot)
-        except Exception:
-            pass
-
-        # 2. Update AcroForm widget fields if template has form fields
-        try:
-            for w in page.widgets() or []:
-                fname = (w.field_name or "").lower()
-                if "request" in fname:
-                    w.field_value = req_id
-                    w.update()
-                elif "bank" in fname or "transaction" in fname:
-                    w.field_value = bank_txn
-                    w.update()
-                elif "receipt" in fname and "date" not in fname and "no" not in fname:
-                    w.field_value = rcpt_no
-                    w.update()
         except Exception:
             pass
 
         rows = _extract_row_groups(page)
 
-        # Field configs: (label, new_value, min_x_after_label, max_x_limit, right_align)
-        fields = [
-            ("Request ID:", req_id, 30, 285, False),
-            ("Bank Transaction ID:", bank_txn, 270, 565, False),
-            ("Receipt Number:", rcpt_no, 30, 285, False),
-            ("Receipt Date:", dt_str, 270, 565, False),
-            ("Fard Transaction No:", tx_no, 270, 565, False),
-            ("Applicant Name:", applicant_name, 30, 285, False),
-            ("Mobile Number:", mobile_display, 30, 285, False),
-            ("Total Fees", str(fees), 30, 565, True),
+        # Label definitions on receipt table
+        all_labels = [
+            "Request ID:",
+            "Bank Transaction ID:",
+            "Receipt Number:",
+            "Receipt Date:",
+            "Fard Transaction No:",
+            "Applicant Name:",
+            "Mobile Number:",
+            "Total Fees"
         ]
+
+        # Desired replacements: label -> (new_value, right_align)
+        replacements = {
+            "Request ID:": (req_id, False),
+            "Bank Transaction ID:": (bank_txn, False),
+            "Receipt Number:": (rcpt_no, False),
+            "Receipt Date:": (dt_str, False),
+            "Fard Transaction No:": (tx_no, False),
+            "Applicant Name:": (applicant_name, False),
+            "Mobile Number:": (mobile_display, False),
+            "Total Fees": (str(fees), True),
+        }
 
         redact_jobs = []
         insert_jobs = []
 
-        for label, new_val, min_x, max_x, right_align in fields:
+        for label, (new_val, right_align) in replacements.items():
             matched_row = None
+            l_start, l_end = -1, -1
+
             for row in rows:
-                rtxt = "".join(ch["c"] for ch in row["chars"])
-                if label in rtxt:
+                s_idx, e_idx = _find_label_in_row(row["chars"], label)
+                if s_idx >= 0:
                     matched_row = row
+                    l_start, l_end = s_idx, e_idx
                     break
-            if not matched_row:
+
+            if not matched_row or l_start < 0:
                 continue
 
-            rtxt = "".join(ch["c"] for ch in matched_row["chars"])
-            idx = rtxt.find(label)
-            if idx < 0:
-                continue
-            val_start_idx = idx + len(label)
+            row_chars = matched_row["chars"]
 
-            # Collect chars after label within [min_x, max_x]
-            val_chars = []
-            for ch in matched_row["chars"][val_start_idx:]:
-                if ch["bbox"].x0 < min_x or ch["bbox"].x0 > max_x:
+            # Find where the NEXT label on the same row starts, so left column never eats right column's "Ba"
+            next_label_start = len(row_chars)
+            for other_label in all_labels:
+                if other_label == label:
                     continue
-                val_chars.append(ch)
+                os_idx, _ = _find_label_in_row(row_chars, other_label)
+                if os_idx >= l_end and os_idx < next_label_start:
+                    next_label_start = os_idx
+
+            # Value chars are strictly between l_end and next_label_start
+            region_chars = row_chars[l_end:next_label_start]
 
             # Skip leading spaces
-            while val_chars and val_chars[0]["c"].strip() == "":
-                val_chars.pop(0)
+            while region_chars and region_chars[0]["c"].strip() == "":
+                region_chars.pop(0)
+
+            # Keep contiguous token for value (digits/text)
+            val_chars = []
+            for ch in region_chars:
+                if ch["c"].strip() == "" and val_chars:
+                    # allow spaces inside name/date like "Maninder Singh" / "12/28/2026 4:56:53 PM"
+                    val_chars.append(ch)
+                elif ch["c"].strip() != "":
+                    val_chars.append(ch)
+                elif not val_chars:
+                    continue
+
+            # Trim trailing spaces
+            while val_chars and val_chars[-1]["c"].strip() == "":
+                val_chars.pop()
 
             if not val_chars:
                 continue
@@ -752,24 +925,29 @@ def generate_receipt_pdf(tx_no, applicant_name, mobile, dt_str, fees="25.00"):
             fs = max(6.0, min(14.0, first_ch["size"]))
             fontname = _font_to_base14(first_ch["font"], first_ch["flags"])
 
-            # Slightly expand redaction rect to cleanly remove old text without touching table borders
+            # Strict redaction rect: only old value, never extending left into label
             pad_rect = fitz.Rect(
-                old_rect.x0 - 1.0, old_rect.y0 - 0.8,
-                old_rect.x1 + 1.5, old_rect.y1 + 0.8
+                old_rect.x0 - 0.3,
+                old_rect.y0 - 0.3,
+                old_rect.x1 + 0.5,
+                old_rect.y1 + 0.3
             )
-            redact_jobs.append((pad_rect, val_chars))
+            redact_jobs.append(pad_rect)
 
             if right_align:
                 tw = fitz.get_text_length(str(new_val), fontname=fontname, fontsize=fs)
-                draw_x = max(x0, old_rect.x1 - tw)
+                # Align right edge to original right edge (minus small margin),
+                # so wider values like 425.00 grow to the LEFT into empty space, NOT outside right border!
+                right_edge = min(old_rect.x1 - 1.0, page.rect.width - 36.0)
+                draw_x = right_edge - tw
             else:
                 draw_x = x0
 
             insert_jobs.append((fitz.Point(draw_x, baseline_y), str(new_val), fs, fontname))
 
-        # Apply clean redaction (removes old text, preserves grey/white table background)
+        # Apply text-only redactions (keeps logo, header, grey/white row backgrounds & borders 100% intact)
         if redact_jobs:
-            for rect, _ in redact_jobs:
+            for rect in redact_jobs:
                 page.add_redact_annot(rect, fill=False)
             try:
                 page.apply_redactions(
@@ -780,7 +958,7 @@ def generate_receipt_pdf(tx_no, applicant_name, mobile, dt_str, fees="25.00"):
             except TypeError:
                 page.apply_redactions()
 
-        # Draw new values cleanly
+        # Write new values cleanly at exact baseline, size and font
         for pt, text_val, fs, fontname in insert_jobs:
             page.insert_text(
                 pt,
@@ -794,80 +972,6 @@ def generate_receipt_pdf(tx_no, applicant_name, mobile, dt_str, fees="25.00"):
         out = io.BytesIO()
         doc.save(out, garbage=3, deflate=True)
         return out.getvalue()
-    finally:
-        doc.close()
-
-# ================= MAIN PROCESS =================
-def process_pdf(data):
-    (qr_bytes, qr_bbox_ref, ref_w, ref_h, upper_date_ref, sig_rect,
-     date_rect, date_baseline, date_fs) = extract_reference()
-
-    doc = fitz.open(stream=data, filetype="pdf")
-    try:
-        if doc.needs_pass:
-            raise RuntimeError("Password protected PDF")
-        if is_unverified_fard(doc):
-            raise RuntimeError("ਇਹ ਗੈਰ ਪ੍ਰਮਾਣਿਤ ਫਰਦ ਹੈ (QR ਕੋਡ ਨਹੀਂ ਮਿਲਿਆ)। ਕਿਰਪਾ ਕਰਕੇ ਪ੍ਰਮਾਣਿਤ ਫਰਦ ਅੱਪਲੋਡ ਕਰੋ।")
-
-        all_text = "\n".join(doc[p].get_text() for p in range(doc.page_count))
-        date_tuple = extract_upper_date_from_text(all_text) or upper_date_ref
-        tx_no = extract_tx_no_from_text(all_text)
-        remove_watermark(doc)
-
-        ref_doc = fitz.open(str(FARD_PATH))
-        try:
-            try:
-                ref_doc.bake()
-            except Exception:
-                pass
-            try:
-                ref_doc.reload_page(ref_doc[0])
-            except Exception:
-                pass
-            ref_buf = io.BytesIO()
-            ref_doc.save(ref_buf, garbage=3, deflate=True)
-        finally:
-            ref_doc.close()
-
-        ref_doc2 = fitz.open(stream=ref_buf.getvalue(), filetype="pdf")
-        try:
-            for pno in range(doc.page_count):
-                page = doc[pno]
-                pw, ph = page.rect.width, page.rect.height
-                sx, sy = pw / ref_w, ph / ref_h
-                qr_rect, erase_rect = compute_qr_placement(page, qr_bbox_ref, ref_w, ref_h)
-                if erase_rect:
-                    page.draw_rect(erase_rect, color=None, fill=(1, 1, 1), overlay=True)
-                page.insert_image(qr_rect, stream=qr_bytes, overlay=True, keep_proportion=True)
-
-                if pno == 0:
-                    target_sig = fitz.Rect(
-                        sig_rect.x0 * sx, sig_rect.y0 * sy,
-                        sig_rect.x1 * sx, sig_rect.y1 * sy
-                    ) & page.rect
-                    if target_sig.width > 1 and target_sig.height > 1:
-                        page.draw_rect(target_sig, color=None, fill=(1, 1, 1), overlay=True)
-                        page.show_pdf_page(target_sig, ref_doc2, 0, clip=sig_rect, overlay=True)
-                        if date_tuple:
-                            write_date_fallback_on_output(
-                                page, target_sig, sig_rect,
-                                date_rect, date_baseline, date_fs, date_tuple
-                            )
-        finally:
-            ref_doc2.close()
-
-        out = io.BytesIO()
-        doc.save(out, garbage=3, deflate=True)
-        return out.getvalue(), tx_no
-    finally:
-        doc.close()
-
-def generate_preview_b64(data):
-    doc = fitz.open(stream=data, filetype="pdf")
-    try:
-        page = doc[0]
-        pix = page.get_pixmap(dpi=100)
-        return base64.b64encode(pix.tobytes("png")).decode("ascii")
     finally:
         doc.close()
 
@@ -927,7 +1031,8 @@ def telegram_webhook():
         if len(parts) < 2 or not re.fullmatch(r"[6-9]\d{9}", parts[1]):
             tg_send(chat_id,
                 "Format: /history &lt;mobile&gt; [dd-mm-yyyy]\n"
-                "Example: /history 9876543210"
+                "Example: /history 9876543210\n"
+                "Example: /history 9876543210 25-12-2026"
             )
             return "ok", 200
 
@@ -1086,6 +1191,7 @@ def telegram_webhook():
             old = float(rec.get("wallet", 0) or 0)
             new = round(old + info["amount"], 2)
             update_wallet(rec["_row"], new)
+
             tg_send(chat_id,
                 f"✅ <b>Wallet Recharge Successful</b>\n"
                 f"━━━━━━━━━━━━━━━\n"
@@ -1154,203 +1260,252 @@ def register():
             send_otp_email(gmail, otp, purpose="verify")
         except Exception as mail_err:
             traceback.print_exc()
-            return jsonify({"ok": False, "error": f"OTP ਭੇਜਣ ਵਿੱਚ ਸਮੱਸਿਆ: {mail_err}"}), 500
+            return jsonify({"ok": False, "error": f"ਈਮੇਲ ਭੇਜਣ ਵਿੱਚ ਸਮੱਸਿਆ: {mail_err}"}), 500
 
-        return jsonify({"ok": True, "user_id": uid, "email": gmail})
+        return jsonify({
+            "ok": True, "user_id": uid,
+            "message": "OTP ਤੁਹਾਡੀ ਈਮੇਲ 'ਤੇ ਭੇਜ ਦਿੱਤਾ ਗਿਆ ਹੈ",
+            "need_verify": True, "email": gmail
+        })
     except Exception as e:
         traceback.print_exc()
-        return jsonify({"ok": False, "error": f"Server error: {e}"}), 500
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+@app.route("/api/verify-email", methods=["POST"])
+def verify_email():
+    d = request.json or {}
+    email = (d.get("email") or "").strip().lower()
+    otp = (d.get("otp") or "").strip()
+    if not email or not otp:
+        return jsonify({"ok": False, "error": "ਈਮੇਲ ਅਤੇ OTP ਭਰੋ"}), 400
+    try:
+        rec = find_user_by_email(email)
+        if not rec:
+            return jsonify({"ok": False, "error": "ਯੂਜ਼ਰ ਨਹੀਂ ਮਿਲਿਆ"}), 404
+        stored_hash = rec.get("verify_code", "")
+        expiry_str = rec.get("verify_expiry", "")
+        if not stored_hash or not expiry_str:
+            return jsonify({"ok": False, "error": "OTP ਬੇਨਤੀ ਨਹੀਂ ਕੀਤੀ"}), 400
+        if hashlib.sha256(otp.encode()).hexdigest() != stored_hash:
+            return jsonify({"ok": False, "error": "OTP ਗਲਤ ਹੈ"}), 400
+        expiry = datetime.strptime(expiry_str, "%Y-%m-%d %H:%M:%S")
+        if datetime.now() > expiry:
+            return jsonify({"ok": False, "error": "OTP ਦੀ ਮਿਆਦ ਖਤਮ"}), 400
+        mark_verified(rec["_row"])
+        session.permanent = True
+        session["user_id"] = rec["user_id"]
+        return jsonify({
+            "ok": True, "message": "ਈਮੇਲ ਵੈਰੀਫਾਈ ਹੋ ਗਈ",
+            "user": {
+                "user_id": rec["user_id"], "name": rec["name"],
+                "wallet": float(rec.get("wallet", 0) or 0),
+                "has_pin": bool(rec.get("payment_pin", ""))
+            }
+        })
+    except Exception as e:
+        traceback.print_exc()
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+@app.route("/api/resend-verify", methods=["POST"])
+def resend_verify():
+    email = (request.json or {}).get("email", "").strip().lower()
+    if not email:
+        return jsonify({"ok": False, "error": "ਈਮੇਲ ਭਰੋ"}), 400
+    try:
+        rec = find_user_by_email(email)
+        if not rec:
+            return jsonify({"ok": False, "error": "ਯੂਜ਼ਰ ਨਹੀਂ ਮਿਲਿਆ"}), 404
+        if int(rec.get("is_verified", 0) or 0) == 1:
+            return jsonify({"ok": False, "error": "ਈਮੇਲ ਪਹਿਲਾਂ ਹੀ ਵੈਰੀਫਾਈ ਹੈ"}), 400
+        otp = str(random.randint(100000, 999999))
+        otp_hash = hashlib.sha256(otp.encode()).hexdigest()
+        expiry = (datetime.now() + timedelta(minutes=10)).strftime("%Y-%m-%d %H:%M:%S")
+        sh = get_gsheet()
+        sh.update_cell(rec["_row"], 12, otp_hash)
+        sh.update_cell(rec["_row"], 13, expiry)
+        invalidate_cache()
+        send_otp_email(email, otp, purpose="verify")
+        return jsonify({"ok": True, "message": "ਨਵਾਂ OTP ਭੇਜ ਦਿੱਤਾ ਗਿਆ"})
+    except Exception as e:
+        traceback.print_exc()
+        return jsonify({"ok": False, "error": str(e)}), 500
 
 @app.route("/api/login", methods=["POST"])
 def login():
     d = request.json or {}
     identifier = str(d.get("identifier", "")).strip()
-    password = str(d.get("password", ""))
-
-    if not identifier or not password:
-        return jsonify({"ok": False, "error": "ਮੋਬਾਈਲ/ਈਮੇਲ ਅਤੇ ਪਾਸਵਰਡ ਭਰੋ"}), 400
-
-    rec = None
-    if re.fullmatch(r"[6-9]\d{9}", identifier):
+    password = d.get("password", "")
+    try:
         rec = find_user_by_mobile(identifier)
-    elif "@" in identifier:
-        rec = find_user_by_email(identifier)
-
-    if not rec:
-        return jsonify({"ok": False, "error": "ਯੂਜ਼ਰ ਨਹੀਂ ਮਿਲਿਆ"}), 401
-
-    if str(rec.get("password_hash", "")) != hash_password(password):
-        return jsonify({"ok": False, "error": "ਪਾਸਵਰਡ ਗਲਤ ਹੈ"}), 401
-
-    if int(rec.get("is_verified", 0) or 0) != 1:
-        return jsonify({"ok": False, "need_verify": True, "email": rec.get("gmail", "")}), 200
-
-    session["user_id"] = rec.get("user_id")
-    session.permanent = True
-    return jsonify({"ok": True})
+        if not rec and "@" in identifier:
+            rec = find_user_by_email(identifier)
+        if not rec:
+            return jsonify({"ok": False, "error": "ਯੂਜ਼ਰ ਨਹੀਂ ਮਿਲਿਆ"}), 401
+        if rec.get("password_hash") != hash_password(password):
+            return jsonify({"ok": False, "error": "ਪਾਸਵਰਡ ਗਲਤ"}), 401
+        if int(rec.get("is_verified", 0) or 0) != 1:
+            return jsonify({
+                "ok": False, "error": "ਈਮੇਲ ਵੈਰੀਫਾਈ ਨਹੀਂ ਹੈ",
+                "need_verify": True, "email": rec.get("gmail", "")
+            }), 403
+        session.permanent = True
+        session["user_id"] = rec["user_id"]
+        return jsonify({
+            "ok": True,
+            "user": {
+                "user_id": rec["user_id"], "name": rec["name"],
+                "wallet": float(rec.get("wallet", 0) or 0),
+                "has_pin": bool(rec.get("payment_pin", ""))
+            }
+        })
+    except Exception as e:
+        traceback.print_exc()
+        return jsonify({"ok": False, "error": str(e)}), 500
 
 @app.route("/api/me")
 def me():
     uid = session.get("user_id")
     if not uid:
-        return jsonify({"ok": False}), 200
-    rec = find_user_by_id(uid)
-    if not rec:
-        session.clear()
-        return jsonify({"ok": False}), 200
-    return jsonify({
-        "ok": True,
-        "user": {
-            "user_id": rec.get("user_id"),
-            "name": rec.get("name"),
-            "mobile": rec.get("mobile"),
-            "gmail": rec.get("gmail"),
-            "wallet": float(rec.get("wallet", 0) or 0),
-            "has_pin": bool(str(rec.get("payment_pin", "")).strip()),
-        }
-    })
+        return jsonify({"ok": False, "error": "login required"}), 401
+    try:
+        rec = find_user_by_id(uid)
+        if not rec:
+            return jsonify({"ok": False, "error": "user not found"}), 404
+        return jsonify({
+            "ok": True,
+            "user": {
+                "user_id": rec["user_id"], "name": rec["name"],
+                "wallet": float(rec.get("wallet", 0) or 0),
+                "has_pin": bool(rec.get("payment_pin", ""))
+            }
+        })
+    except Exception as e:
+        traceback.print_exc()
+        return jsonify({"ok": False, "error": str(e)}), 500
 
 @app.route("/api/logout", methods=["POST"])
 def logout():
-    session.clear()
-    return jsonify({"ok": True})
-
-@app.route("/api/verify-email", methods=["POST"])
-def verify_email():
-    d = request.json or {}
-    email = str(d.get("email", "")).strip().lower()
-    otp = str(d.get("otp", "")).strip()
-
-    rec = find_user_by_email(email)
-    if not rec:
-        return jsonify({"ok": False, "error": "ਈਮੇਲ ਨਹੀਂ ਮਿਲੀ"}), 400
-    if int(rec.get("is_verified", 0) or 0) == 1:
-        return jsonify({"ok": True})
-
-    stored_otp = str(rec.get("verify_code", "")).strip()
-    if stored_otp != hashlib.sha256(otp.encode()).hexdigest():
-        return jsonify({"ok": False, "error": "OTP ਗਲਤ ਹੈ"}), 400
-
-    exp = str(rec.get("verify_expiry", "")).strip()
-    try:
-        exp_dt = datetime.strptime(exp, "%Y-%m-%d %H:%M:%S")
-        if datetime.now() > exp_dt:
-            return jsonify({"ok": False, "error": "OTP ਦੀ ਮਿਆਦ ਖਤਮ ਹੋ ਗਈ"}), 400
-    except Exception:
-        pass
-
-    mark_verified(rec["_row"])
-    session["user_id"] = rec.get("user_id")
-    session.permanent = True
-    return jsonify({"ok": True})
-
-@app.route("/api/resend-verify", methods=["POST"])
-def resend_verify():
-    d = request.json or {}
-    email = str(d.get("email", "")).strip().lower()
-    rec = find_user_by_email(email)
-    if not rec:
-        return jsonify({"ok": False, "error": "ਈਮੇਲ ਨਹੀਂ ਮਿਲੀ"}), 400
-    if int(rec.get("is_verified", 0) or 0) == 1:
-        return jsonify({"ok": True, "message": "ਪਹਿਲਾਂ ਹੀ ਵੈਰੀਫਾਈ ਹੈ"})
-
-    otp = str(random.randint(100000, 999999))
-    otp_hash = hashlib.sha256(otp.encode()).hexdigest()
-    expiry = (datetime.now() + timedelta(minutes=10)).strftime("%Y-%m-%d %H:%M:%S")
-    sh = get_gsheet()
-    sh.update_cell(rec["_row"], COL_VERIFY_CODE, otp_hash)
-    sh.update_cell(rec["_row"], COL_VERIFY_EXPIRY, expiry)
-    invalidate_cache()
-
-    try:
-        send_otp_email(email, otp, purpose="verify")
-    except Exception as e:
-        traceback.print_exc()
-        return jsonify({"ok": False, "error": str(e)}), 500
-    return jsonify({"ok": True, "message": "OTP ਦੁਬਾਰਾ ਭੇਜ ਦਿੱਤਾ ਗਿਆ"})
-
-@app.route("/api/forgot-password", methods=["POST"])
-def forgot_password():
-    d = request.json or {}
-    email = str(d.get("email", "")).strip().lower()
-    rec = find_user_by_email(email)
-    if not rec:
-        return jsonify({"ok": False, "error": "ਈਮੇਲ ਨਹੀਂ ਮਿਲੀ"}), 400
-
-    otp = str(random.randint(100000, 999999))
-    otp_hash = hashlib.sha256(otp.encode()).hexdigest()
-    expiry = (datetime.now() + timedelta(minutes=10)).strftime("%Y-%m-%d %H:%M:%S")
-    sh = get_gsheet()
-    sh.update_cell(rec["_row"], COL_RESET_CODE, otp_hash)
-    sh.update_cell(rec["_row"], COL_RESET_EXPIRY, expiry)
-    invalidate_cache()
-
-    try:
-        send_otp_email(email, otp, purpose="reset")
-    except Exception as e:
-        traceback.print_exc()
-        return jsonify({"ok": False, "error": str(e)}), 500
-    return jsonify({"ok": True})
-
-@app.route("/api/verify-otp", methods=["POST"])
-def verify_otp():
-    d = request.json or {}
-    email = str(d.get("email", "")).strip().lower()
-    otp = str(d.get("otp", "")).strip()
-    rec = find_user_by_email(email)
-    if not rec:
-        return jsonify({"ok": False, "error": "ਈਮੇਲ ਨਹੀਂ ਮਿਲੀ"}), 400
-    stored_otp = str(rec.get("reset_code", "")).strip()
-    if stored_otp != hashlib.sha256(otp.encode()).hexdigest():
-        return jsonify({"ok": False, "error": "OTP ਗਲਤ ਹੈ"}), 400
-    exp = str(rec.get("reset_expiry", "")).strip()
-    try:
-        exp_dt = datetime.strptime(exp, "%Y-%m-%d %H:%M:%S")
-        if datetime.now() > exp_dt:
-            return jsonify({"ok": False, "error": "OTP ਦੀ ਮਿਆਦ ਖਤਮ ਹੋ ਗਈ"}), 400
-    except Exception:
-        pass
-    return jsonify({"ok": True})
-
-@app.route("/api/reset-password", methods=["POST"])
-def reset_password():
-    d = request.json or {}
-    email = str(d.get("email", "")).strip().lower()
-    otp = str(d.get("otp", "")).strip()
-    password = str(d.get("password", ""))
-    rec = find_user_by_email(email)
-    if not rec:
-        return jsonify({"ok": False, "error": "ਈਮੇਲ ਨਹੀਂ ਮਿਲੀ"}), 400
-    stored_otp = str(rec.get("reset_code", "")).strip()
-    if stored_otp != hashlib.sha256(otp.encode()).hexdigest():
-        return jsonify({"ok": False, "error": "OTP ਗਲਤ ਹੈ"}), 400
-    ok, msg = validate_password(password)
-    if not ok:
-        return jsonify({"ok": False, "error": msg}), 400
-
-    sh = get_gsheet()
-    sh.update_cell(rec["_row"], COL_PASSWORD_HASH, hash_password(password))
-    sh.update_cell(rec["_row"], COL_RESET_CODE, "")
-    sh.update_cell(rec["_row"], COL_RESET_EXPIRY, "")
-    invalidate_cache()
+    session.pop("user_id", None)
     return jsonify({"ok": True})
 
 @app.route("/api/setup-pin", methods=["POST"])
 def setup_pin():
     uid = session.get("user_id")
     if not uid:
-        return jsonify({"ok": False, "error": "ਲੌਗਇਨ ਕਰੋ"}), 401
+        return jsonify({"ok": False, "error": "login required"}), 401
     d = request.json or {}
     pin = str(d.get("pin", "")).strip()
+    old_pin = str(d.get("old_pin", "")).strip()
+
     if not re.fullmatch(r"\d{6}", pin):
         return jsonify({"ok": False, "error": "PIN 6 ਅੰਕਾਂ ਦਾ ਹੋਵੇ"}), 400
-    rec = find_user_by_id(uid)
-    if not rec:
-        return jsonify({"ok": False, "error": "ਯੂਜ਼ਰ ਨਹੀਂ ਮਿਲਿਆ"}), 404
-    sh = get_gsheet()
-    sh.update_cell(rec["_row"], COL_PAYMENT_PIN, hashlib.sha256(pin.encode()).hexdigest())
-    invalidate_cache()
-    return jsonify({"ok": True})
+
+    try:
+        rec = find_user_by_id(uid)
+        if not rec:
+            return jsonify({"ok": False, "error": "user not found"}), 404
+
+        stored_pin = rec.get("payment_pin", "")
+        if stored_pin:
+            if not re.fullmatch(r"\d{6}", old_pin):
+                return jsonify({"ok": False, "error": "ਪੁਰਾਣਾ PIN 6 ਅੰਕਾਂ ਦਾ ਭਰੋ"}), 400
+            if stored_pin != hash_password(old_pin):
+                return jsonify({"ok": False, "error": "ਪੁਰਾਣਾ PIN ਗਲਤ ਹੈ"}), 400
+            if stored_pin == hash_password(pin):
+                return jsonify({"ok": False, "error": "ਨਵਾਂ PIN ਪੁਰਾਣੇ PIN ਤੋਂ ਵੱਖਰਾ ਹੋਵੇ"}), 400
+
+        sh = get_gsheet()
+        sh.update_cell(rec["_row"], 15, hash_password(pin))
+        invalidate_cache()
+        return jsonify({
+            "ok": True,
+            "message": "PIN ਸੈੱਟ ਹੋ ਗਿਆ" if not stored_pin else "PIN ਬਦਲ ਗਿਆ"
+        })
+    except Exception as e:
+        traceback.print_exc()
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+@app.route("/api/forgot-password", methods=["POST"])
+def forgot_password():
+    email = (request.json or {}).get("email", "").strip().lower()
+    if not email:
+        return jsonify({"ok": False, "error": "ਈਮੇਲ ਭਰੋ"}), 400
+    try:
+        rec = find_user_by_email(email)
+        if not rec:
+            return jsonify({"ok": False, "error": "ਇਹ ਈਮੇਲ ਰਜਿਸਟਰ ਨਹੀਂ ਹੈ"}), 404
+        otp = str(random.randint(100000, 999999))
+        otp_hash = hashlib.sha256(otp.encode()).hexdigest()
+        expiry = (datetime.now() + timedelta(minutes=10)).strftime("%Y-%m-%d %H:%M:%S")
+        sh = get_gsheet()
+        sh.update_cell(rec["_row"], 10, otp_hash)
+        sh.update_cell(rec["_row"], 11, expiry)
+        invalidate_cache()
+        send_otp_email(email, otp, purpose="reset")
+        return jsonify({"ok": True, "message": "OTP ਈਮੇਲ 'ਤੇ ਭੇਜ ਦਿੱਤਾ ਗਿਆ ਹੈ"})
+    except Exception as e:
+        traceback.print_exc()
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+@app.route("/api/verify-otp", methods=["POST"])
+def verify_otp():
+    d = request.json or {}
+    email = (d.get("email") or "").strip().lower()
+    otp = (d.get("otp") or "").strip()
+    if not email or not otp:
+        return jsonify({"ok": False, "error": "ਈਮੇਲ ਅਤੇ OTP ਭਰੋ"}), 400
+    try:
+        rec = find_user_by_email(email)
+        if not rec:
+            return jsonify({"ok": False, "error": "ਯੂਜ਼ਰ ਨਹੀਂ ਮਿਲਿਆ"}), 404
+        stored_hash = rec.get("reset_code", "")
+        expiry_str = rec.get("reset_expiry", "")
+        if not stored_hash or not expiry_str:
+            return jsonify({"ok": False, "error": "OTP ਬੇਨਤੀ ਨਹੀਂ ਕੀਤੀ"}), 400
+        if hashlib.sha256(otp.encode()).hexdigest() != stored_hash:
+            return jsonify({"ok": False, "error": "OTP ਗਲਤ ਹੈ"}), 400
+        expiry = datetime.strptime(expiry_str, "%Y-%m-%d %H:%M:%S")
+        if datetime.now() > expiry:
+            return jsonify({"ok": False, "error": "OTP ਦੀ ਮਿਆਦ ਖਤਮ"}), 400
+        return jsonify({"ok": True, "message": "OTP ਸਹੀ ਹੈ"})
+    except Exception as e:
+        traceback.print_exc()
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+@app.route("/api/reset-password", methods=["POST"])
+def reset_password():
+    d = request.json or {}
+    email = (d.get("email") or "").strip().lower()
+    otp = (d.get("otp") or "").strip()
+    password = str(d.get("password", ""))
+    if not email or not otp or not password:
+        return jsonify({"ok": False, "error": "ਸਾਰੇ ਖੇਤਰ ਭਰੋ"}), 400
+    ok, msg = validate_password(password)
+    if not ok:
+        return jsonify({"ok": False, "error": msg}), 400
+    try:
+        rec = find_user_by_email(email)
+        if not rec:
+            return jsonify({"ok": False, "error": "ਯੂਜ਼ਰ ਨਹੀਂ ਮਿਲਿਆ"}), 404
+        stored_hash = rec.get("reset_code", "")
+        expiry_str = rec.get("reset_expiry", "")
+        if not stored_hash or not expiry_str:
+            return jsonify({"ok": False, "error": "OTP ਬੇਨਤੀ ਨਹੀਂ ਕੀਤੀ"}), 400
+        if hashlib.sha256(otp.encode()).hexdigest() != stored_hash:
+            return jsonify({"ok": False, "error": "OTP ਗਲਤ ਹੈ"}), 400
+        expiry = datetime.strptime(expiry_str, "%Y-%m-%d %H:%M:%S")
+        if datetime.now() > expiry:
+            return jsonify({"ok": False, "error": "OTP ਦੀ ਮਿਆਦ ਖਤਮ"}), 400
+
+        sh = get_gsheet()
+        sh.update_cell(rec["_row"], 7, hash_password(password))
+        sh.update_cell(rec["_row"], 10, "")
+        sh.update_cell(rec["_row"], 11, "")
+        invalidate_cache()
+        return jsonify({"ok": True, "message": "ਪਾਸਵਰਡ ਬਦਲ ਗਿਆ ਹੈ"})
+    except Exception as e:
+        traceback.print_exc()
+        return jsonify({"ok": False, "error": str(e)}), 500
 
 @app.route("/api/preview", methods=["POST"])
 def preview():
@@ -1433,12 +1588,12 @@ def upload():
         wallet_after = round(wallet_before - total_cost, 2)
         update_wallet(rec["_row"], wallet_after)
 
-        # Live time for receipt date
+        # Live time for receipt date in MM/DD/YYYY H:MM:SS AM/PM
         now = datetime.now()
         dt_str = now.strftime("%m/%d/%Y %I:%M:%S %p")
         dt_str = re.sub(r"(\d{2}/\d{2}/\d{4}) 0(\d):", r"\1 \2:", dt_str)
 
-        # Receipt fees: 1 page = 25.00 (10 pages = 250.00)
+        # Receipt Total Fees: 1 page = 25.00 (10 pages = 250.00, 17 pages = 425.00)
         receipt_fees = f"{pages * RECEIPT_PRICE_PER_PAGE:.2f}"
 
         receipt_bytes = generate_receipt_pdf(
