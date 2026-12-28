@@ -1,17 +1,12 @@
 # -*- coding: utf-8 -*-
 """
 Fard PDF Portal - Final Backend
-- Extract transaction number (LRF26-xxxx) from uploaded PDF and name output Fard_<TX>.pdf
-- Replace date inside Fard.pdf signature text box (annotation AP stream / content stream)
-- Bake Fard.pdf annotations + show_pdf_page copy (Tick + text box with new date)
-- Clean erase old signature block without touching 'This fard...' line above
-- Watermark removal
-- QR on every page
-- Reject unverified fard (no QR)
-- Render keep-alive background thread (ping /healthz every 10 min)
-- Telegram bot: wallet recharge + history
-- PIN setup & change (old PIN verification required if already set)
-- Session fix, Payment PIN, OTP, PLRS IDs
+- Extract tx no (LRF26-xxxx), name Fard_<TX>.pdf
+- Bake Fard.pdf, paste signature block, sync date (whiteout + redraw)
+- Generate matching Receipt_<TX>.pdf
+- Preview endpoint + applicant form flow
+- Watermark removal, QR every page, reject unverified fard
+- Render keep-alive, Telegram bot, PIN, OTP, PLRS IDs
 """
 
 import io
@@ -20,6 +15,7 @@ import re
 import json
 import uuid
 import time
+import base64
 import random
 import hashlib
 import traceback
@@ -48,6 +44,7 @@ WM_EMPTY = b"()Tj"
 ERASE_PAD = 1.5
 
 PRICE_PER_PAGE = 10
+RECEIPT_FEES = "25.00"
 MAX_UPLOAD = 60 * 1024 * 1024
 
 SHEET_ID = os.environ.get("SHEET_ID", "")
@@ -80,7 +77,7 @@ def _keep_alive_loop():
             requests.get(ping_url, timeout=30)
         except Exception:
             pass
-        time.sleep(600)  # 10 min
+        time.sleep(600)
 
 def start_keep_alive():
     global _keep_alive_started
@@ -313,8 +310,7 @@ def extract_tx_no_from_text(txt):
 
     return None
 
-def find_this_fard_bottom(page, ref_h):
-    """Find bottom y of 'This fard... / halka patwari' line."""
+def find_this_fard_bottom(page, ref_h, limit_y=None):
     bottom = None
     for b in page.get_text("dict")["blocks"]:
         for l in b.get("lines", []):
@@ -322,18 +318,30 @@ def find_this_fard_bottom(page, ref_h):
                 t = s.get("text", "")
                 low = t.lower()
                 if ("halka patwari" in low or "upto date" in low or
-                    "record updated" in low or "is as per record" in low):
+                    "record updated" in low or "is as per record" in low or
+                    "ਮਾਲ ਰਿਕਾਰਡ" in t):
                     r = fitz.Rect(s["bbox"])
                     if r.y0 > ref_h * 0.3:
+                        if limit_y is not None and r.y0 > limit_y:
+                            continue
                         bottom = r.y1 if bottom is None else max(bottom, r.y1)
     return bottom
 
-# ================= QR/TICK/SIGNATURE EXTRACTION =================
+# ================= QR/SIGNATURE EXTRACTION =================
 def extract_reference():
     if not FARD_PATH.is_file():
         raise RuntimeError("Fard.pdf missing on server")
     ref_doc = fitz.open(str(FARD_PATH))
     try:
+        try:
+            ref_doc.bake()
+        except Exception:
+            pass
+        try:
+            ref_doc.reload_page(ref_doc[0])
+        except Exception:
+            pass
+
         page = ref_doc[0]
         ref_w, ref_h = page.rect.width, page.rect.height
         qr_bytes = None
@@ -376,88 +384,95 @@ def extract_reference():
 
         sig_rect = fitz.Rect(tick_bbox) if tick_bbox is not None else None
         sig_valid_rect = None
-        kw = ("Signature valid", "Digitally signed", "Date:", "Reason:", "Location:", "Directorate of Land Records")
+        kw = ("Signature valid", "Digitally signed", "Date:", "Reason:", "Location:",
+              "Directorate of Land Records", "Punjab")
+
         for b in page.get_text("dict")["blocks"]:
             for l in b.get("lines", []):
                 for s in l.get("spans", []):
                     t = s.get("text", "")
-                    if "Signature valid" in t:
-                        sig_valid_rect = fitz.Rect(s["bbox"])
-                    if any(k.lower() in t.lower() for k in kw):
-                        r = fitz.Rect(s["bbox"])
-                        sig_rect = r if sig_rect is None else (sig_rect | r)
-
-        # Find bottom of 'This fard...' line so we NEVER include its descenders
-        this_fard_bottom = find_this_fard_bottom(page, ref_h)
-
-        # Annotations (FreeText/Text Box)
-        fallback_date_rect = None
-        fallback_baseline_y = None
-        fallback_fs = None
-        try:
-            for annot in page.annots():
-                r = fitz.Rect(annot.rect)
-                content = annot.info.get("content", "") or ""
-                if r.y0 > ref_h * 0.45:
-                    near_tick = tick_bbox is not None and r.intersects(tick_bbox + (-120, -60, 120, 60))
-                    if near_tick or any(k.lower() in content.lower() for k in kw):
-                        sig_rect = r if sig_rect is None else (sig_rect | r)
-                        if content and not fallback_date_rect:
-                            lines = content.splitlines()
-                            N = max(len(lines), 1)
-                            has_sig_valid = any("Signature valid" in ln for ln in lines)
-                            first_h = r.height * 0.28 if (has_sig_valid and N > 1) else r.height / N
-                            rest_h = (r.height - first_h) / max(N - 1, 1)
-                            for i, ln in enumerate(lines):
-                                m = re.search(r"\d{4}\.\d{1,2}\.\d{1,2}", ln)
-                                if not m:
-                                    continue
-                                if i == 0:
-                                    ly0 = r.y0
-                                    lh = first_h
-                                else:
-                                    ly0 = r.y0 + first_h + (i - 1) * rest_h
-                                    lh = rest_h
-                                ly1 = ly0 + lh
-                                fs = max(4.0, lh * 0.65)
-                                prefix = ln[:m.start()]
-                                pw = fitz.get_text_length(prefix, fontname="helv", fontsize=fs)
-                                dw = fitz.get_text_length(m.group(0), fontname="helv", fontsize=fs)
-                                x0 = r.x0 + 2 + pw
-                                fallback_date_rect = fitz.Rect(x0, ly0 + lh * 0.12, x0 + dw, ly1 - lh * 0.12)
-                                fallback_baseline_y = ly1 - lh * 0.22
-                                fallback_fs = fs
-                                break
-        except Exception:
-            pass
-
-        if fallback_date_rect is None:
-            raw = page.get_text("rawdict")
-            for b in raw.get("blocks", []):
-                for l in b.get("lines", []):
-                    line_chars = []
-                    for s in l.get("spans", []):
-                        fs = s.get("size", 7)
-                        for ch in s.get("chars", []):
-                            line_chars.append((ch["c"], fitz.Rect(ch["bbox"]), ch["origin"], fs))
-                    if not line_chars:
+                    if not t.strip():
                         continue
-                    line_str = "".join(c[0] for c in line_chars)
-                    m = re.search(r"\d{4}\.\d{1,2}\.\d{1,2}", line_str)
-                    if m and line_chars[m.start()][1].y0 > ref_h * 0.45:
-                        matched = line_chars[m.start():m.end()]
-                        rect = fitz.Rect(matched[0][1])
-                        for c in matched[1:]:
-                            rect |= c[1]
-                        fallback_date_rect = rect
-                        fallback_baseline_y = matched[0][2][1]
-                        fallback_fs = max(4.0, matched[0][3])
-                        sig_rect = rect if sig_rect is None else (sig_rect | rect)
-                        break
-                if fallback_date_rect:
+                    r = fitz.Rect(s["bbox"])
+                    if "Signature valid" in t:
+                        sig_valid_rect = r if sig_valid_rect is None else (sig_valid_rect | r)
+                    near_tick = tick_bbox is not None and r.intersects(tick_bbox + (-150, -80, 150, 80))
+                    if any(k.lower() in t.lower() for k in kw) or near_tick:
+                        if r.y0 > ref_h * 0.4:
+                            if sig_valid_rect is not None and r.y0 < sig_valid_rect.y0 - 10:
+                                continue
+                            sig_rect = r if sig_rect is None else (sig_rect | r)
+
+        date_rect = None
+        date_baseline = None
+        date_fs = None
+        raw = page.get_text("rawdict")
+        for b in raw.get("blocks", []):
+            for l in b.get("lines", []):
+                chars = []
+                for s in l.get("spans", []):
+                    fs0 = s.get("size", 7)
+                    for ch in s.get("chars", []):
+                        chars.append((ch["c"], fitz.Rect(ch["bbox"]), ch["origin"], fs0))
+                if not chars:
+                    continue
+                ls = "".join(c[0] for c in chars)
+                m = re.search(r"\d{4}\.\d{1,2}\.\d{1,2}", ls)
+                if m and chars[m.start()][1].y0 > ref_h * 0.45:
+                    matched = chars[m.start():m.end()]
+                    rect = fitz.Rect(matched[0][1])
+                    for c in matched[1:]:
+                        rect |= c[1]
+                    date_rect = rect
+                    date_baseline = matched[0][2][1]
+                    date_fs = max(4.0, matched[0][3])
+                    sig_rect = rect if sig_rect is None else (sig_rect | rect)
                     break
+            if date_rect:
+                break
+
+        if date_rect is None:
+            try:
+                for annot in page.annots():
+                    content = annot.info.get("content", "") or ""
+                    r = fitz.Rect(annot.rect)
+                    if r.y0 > ref_h * 0.45:
+                        near_tick = tick_bbox is not None and r.intersects(tick_bbox + (-150, -80, 150, 80))
+                        if near_tick or any(k.lower() in content.lower() for k in kw):
+                            sig_rect = r if sig_rect is None else (sig_rect | r)
+                            if content:
+                                lines = content.splitlines()
+                                N = max(len(lines), 1)
+                                has_sv = any("Signature valid" in ln for ln in lines)
+                                first_h = r.height * 0.28 if (has_sv and N > 1) else r.height / N
+                                rest_h = (r.height - first_h) / max(N - 1, 1)
+                                for i, ln in enumerate(lines):
+                                    mm = re.search(r"\d{4}\.\d{1,2}\.\d{1,2}", ln)
+                                    if not mm:
+                                        continue
+                                    if i == 0:
+                                        ly0 = r.y0
+                                        lh = first_h
+                                    else:
+                                        ly0 = r.y0 + first_h + (i - 1) * rest_h
+                                        lh = rest_h
+                                    ly1 = ly0 + lh
+                                    fs = max(4.0, lh * 0.65)
+                                    prefix = ln[:mm.start()]
+                                    pw = fitz.get_text_length(prefix, fontname="helv", fontsize=fs)
+                                    dw = fitz.get_text_length(mm.group(0), fontname="helv", fontsize=fs)
+                                    x0 = r.x0 + 2 + pw
+                                    date_rect = fitz.Rect(x0, ly0 + lh * 0.12, x0 + dw, ly1 - lh * 0.12)
+                                    date_baseline = ly1 - lh * 0.22
+                                    date_fs = fs
+                                    break
+            except Exception:
+                pass
 
         upper_date = extract_upper_date_from_text(page.get_text())
+
+        limit_y = sig_valid_rect.y0 if sig_valid_rect is not None else (sig_rect.y0 if sig_rect else None)
+        this_fard_bottom = find_this_fard_bottom(page, ref_h, limit_y=limit_y)
     finally:
         ref_doc.close()
 
@@ -468,26 +483,22 @@ def extract_reference():
     if sig_rect is None:
         sig_rect = fitz.Rect(600, 760, 960, 860)
 
-    # Tight top clamp: do NOT include 'This fard / halka patwari' line above
-    min_top = None
-    if this_fard_bottom is not None:
-        min_top = this_fard_bottom + 0.5
+    x0 = max(0.0, sig_rect.x0 - 15.0)
+    x1 = min(ref_w, sig_rect.x1 + 25.0)
+    y1 = min(ref_h, sig_rect.y1 + 15.0)
+
+    desired_y0 = sig_rect.y0 - 8.0
     if sig_valid_rect is not None:
-        sv_top = sig_valid_rect.y0 - 0.3
-        min_top = sv_top if min_top is None else max(min_top, sv_top)
+        desired_y0 = min(desired_y0, sig_valid_rect.y0 - 8.0)
+    min_y0 = (this_fard_bottom + 2.5) if this_fard_bottom is not None else 0.0
+    y0 = max(0.0, desired_y0, min_y0)
+    if y0 >= y1 - 2.0:
+        y0 = max(0.0, sig_rect.y0 - 2.0)
 
-    if min_top is not None:
-        sig_rect.y0 = max(sig_rect.y0, min_top)
-
-    sig_rect = fitz.Rect(
-        max(0, sig_rect.x0 - 2),
-        max(0, sig_rect.y0),
-        min(ref_w, sig_rect.x1 + 2),
-        min(ref_h, sig_rect.y1 + 2)
-    )
+    sig_rect = fitz.Rect(x0, y0, x1, y1)
 
     return (qr_bytes, qr_bbox, ref_w, ref_h, upper_date, sig_rect,
-            fallback_date_rect, fallback_baseline_y, fallback_fs)
+            date_rect, date_baseline, date_fs)
 
 def find_existing_qr(page):
     ph = page.rect.height
@@ -528,84 +539,7 @@ def count_pages(data):
     finally:
         doc.close()
 
-# ================= REPLACE DATE IN FARD PDF OBJECTS =================
-def replace_dates_in_pdf_objects(ref_doc, new_date_str):
-    replaced = False
-    old_pat_ascii = re.compile(rb"(?<!\d)\d{4}\.\d{1,2}\.\d{1,2}(?!\d)")
-    new_b = new_date_str.encode("ascii")
-    new_hex_b = new_date_str.encode("ascii").hex().encode("ascii")
-
-    def hex_repl(m):
-        try:
-            raw = bytes.fromhex(m.group(1).decode("ascii"))
-            if re.fullmatch(rb"\d{4}\.\d{1,2}\.\d{1,2}", raw):
-                return b"<" + new_hex_b + b">"
-        except Exception:
-            pass
-        return m.group(0)
-
-    page = ref_doc[0]
-
-    # 1. Annotations
-    try:
-        for annot in page.annots():
-            content = annot.info.get("content", "") or ""
-            if content and re.search(r"\d{4}\.\d{1,2}\.\d{1,2}", content):
-                new_content = re.sub(r"\d{4}\.\d{1,2}\.\d{1,2}", new_date_str, content)
-                annot.set_info(content=new_content)
-                replaced = True
-
-            try:
-                t, v = ref_doc.xref_get_key(annot.xref, "RC")
-                if t != "null" and v and re.search(r"\d{4}\.\d{1,2}\.\d{1,2}", v):
-                    nv = re.sub(r"\d{4}\.\d{1,2}\.\d{1,2}", new_date_str, v)
-                    ref_doc.xref_set_key(annot.xref, "RC", nv)
-                    replaced = True
-            except Exception:
-                pass
-
-            try:
-                ap_type, ap_val = ref_doc.xref_get_key(annot.xref, "AP/N")
-                ap_xref = None
-                if ap_type == "xref":
-                    ap_xref = int(ap_val.split()[0])
-                elif ap_type == "dict":
-                    m = re.search(r"/N\s+(\d+)\s+0\s+R", ap_val)
-                    if m:
-                        ap_xref = int(m.group(1))
-                if ap_xref:
-                    stream = ref_doc.xref_stream(ap_xref)
-                    if stream:
-                        nstream = old_pat_ascii.sub(new_b, stream)
-                        nstream = re.sub(rb"<([0-9a-fA-F]+)>", hex_repl, nstream)
-                        if nstream != stream:
-                            ref_doc.update_stream(ap_xref, nstream)
-                            replaced = True
-            except Exception:
-                pass
-    except Exception:
-        pass
-
-    # 2. Page content streams
-    for xref in page.get_contents():
-        try:
-            stream = ref_doc.xref_stream(xref)
-            if not stream:
-                continue
-            nstream = old_pat_ascii.sub(new_b, stream)
-            nstream = re.sub(rb"<([0-9a-fA-F]+)>", hex_repl, nstream)
-            if nstream != stream:
-                ref_doc.update_stream(xref, nstream)
-                replaced = True
-        except Exception:
-            pass
-
-    try:
-        ref_doc.reload_page(page)
-    except Exception:
-        pass
-    return replaced
-
+# ================= FALLBACK DATE REDRAW =================
 def write_date_fallback_on_output(page, target_sig, sig_rect,
                                   date_rect, baseline_y, fs, date_tuple):
     if not date_tuple:
@@ -641,8 +575,9 @@ def write_date_fallback_on_output(page, target_sig, sig_rect,
         out_fs = max(4.5, min(7.5, target_sig.height * 0.09))
         out_base_y = d_out.y1 - out_fs * 0.2
 
-    erase = d_out + (-0.5, -0.5, 0.5, 0.5)
+    erase = d_out + (-0.8, -0.8, 0.8, 0.8)
     page.draw_rect(erase, color=None, fill=(1, 1, 1), overlay=True)
+
     page.insert_text(
         fitz.Point(d_out.x0 + 0.3, out_base_y),
         new_date_str,
@@ -652,9 +587,111 @@ def write_date_fallback_on_output(page, target_sig, sig_rect,
         overlay=True
     )
 
+# ================= RECEIPT GENERATOR =================
+def generate_receipt_pdf(tx_no, applicant_name, mobile, dt_str, fees=RECEIPT_FEES):
+    req_id = str(random.randint(1000000, 9999999))
+    bank_txn = str(random.randint(100000000000, 999999999999))
+    rcpt_no = str(random.randint(1000000, 9999999))
+    mobile_display = f"91{mobile}" if len(str(mobile)) == 10 else str(mobile)
+
+    doc = fitz.open()
+    page = doc.new_page(width=595, height=842)
+
+    # Logo / Emblem placeholder (blue circle)
+    cx, cy, r = 68, 68, 34
+    page.draw_circle(fitz.Point(cx, cy), r, color=(0.05, 0.25, 0.55), width=2.5)
+    page.draw_circle(fitz.Point(cx, cy), r - 6, color=(0.05, 0.25, 0.55), width=1.0)
+    page.insert_textbox(
+        fitz.Rect(cx - 28, cy - 10, cx + 28, cy + 14),
+        "GOVT OF\nPUNJAB",
+        fontsize=6.5, fontname="helv", color=(0.05, 0.25, 0.55), align=1
+    )
+
+    # Header text
+    page.insert_textbox(
+        fitz.Rect(170, 40, 560, 75),
+        "Department of Revenue, Rehabilitation & Disaster Management\nGovt. Of Punjab",
+        fontsize=11, fontname="tiro", color=(0, 0, 0), align=1
+    )
+    page.insert_textbox(
+        fitz.Rect(40, 98, 555, 118),
+        "Receipt",
+        fontsize=12, fontname="tibo", color=(0, 0, 0), align=1
+    )
+
+    x0, x1 = 40, 555
+    label_fs = 9.5
+    val_fs = 9.5
+
+    def draw_row(y, h, grey, c1_lbl, c1_val, c2_lbl, c2_val):
+        rect = fitz.Rect(x0, y, x1, y + h)
+        if grey:
+            page.draw_rect(rect, color=None, fill=(0.94, 0.94, 0.94))
+        page.draw_rect(rect, color=(0.82, 0.82, 0.82), width=0.5)
+        baseline = y + h - 7
+        if c1_lbl:
+            page.insert_text(fitz.Point(48, baseline), c1_lbl, fontsize=label_fs, fontname="tiro")
+        if c1_val:
+            page.insert_text(fitz.Point(145, baseline), str(c1_val), fontsize=val_fs, fontname="tiro")
+        if c2_lbl:
+            page.insert_text(fitz.Point(295, baseline), c2_lbl, fontsize=label_fs, fontname="tiro")
+        if c2_val:
+            page.insert_text(fitz.Point(415, baseline), str(c2_val), fontsize=val_fs, fontname="tiro")
+
+    y = 130
+    rh = 24
+    draw_row(y, rh, True, "Request ID:", req_id, "Bank Transaction ID:", bank_txn)
+    y += rh
+    draw_row(y, rh, False, "Receipt Number:", rcpt_no, "Receipt Date:", dt_str)
+    y += rh
+    draw_row(y, rh, True, "", "", "Fard Transaction No:", tx_no)
+    y += rh
+
+    # Applicant Detail header
+    rect = fitz.Rect(x0, y, x1, y + rh)
+    page.draw_rect(rect, color=(0.82, 0.82, 0.82), width=0.5)
+    page.insert_textbox(
+        fitz.Rect(x0 + 5, y + 5, x1 - 5, y + rh),
+        "Applicant Detail",
+        fontsize=10, fontname="tibo", align=1
+    )
+    y += rh
+
+    draw_row(y, rh, True, "Applicant Name:", applicant_name, "", "")
+    y += rh
+    draw_row(y, rh, False, "Mobile Number:", mobile_display, "", "")
+    y += rh
+
+    # Total Fees row
+    rect = fitz.Rect(x0, y, x1, y + rh)
+    page.draw_rect(rect, color=None, fill=(0.94, 0.94, 0.94))
+    page.draw_rect(rect, color=(0.82, 0.82, 0.82), width=0.5)
+    page.insert_text(fitz.Point(48, y + rh - 7), "Total Fees", fontsize=label_fs, fontname="tibo")
+    page.insert_text(fitz.Point(495, y + rh - 7), str(fees), fontsize=val_fs, fontname="tibo")
+    y += rh
+
+    # Footer note
+    page.insert_textbox(
+        fitz.Rect(x0, y + 14, x1, y + 34),
+        "Please note: This is an electronically generated receipt and does not require any signatures.",
+        fontsize=9, fontname="tibo", color=(0, 0, 0)
+    )
+    page.insert_textbox(
+        fitz.Rect(x0, y + 40, x1, y + 70),
+        "You can verify the authenticity of Fard and latest version at\nhttps://jamabandi.punjab.gov.in/VerifyFard.aspx",
+        fontsize=9, fontname="tiro", color=(0.0, 0.0, 0.75)
+    )
+
+    out = io.BytesIO()
+    doc.save(out, garbage=3, deflate=True)
+    doc.close()
+    return out.getvalue()
+
+# ================= MAIN PROCESS =================
 def process_pdf(data):
     (qr_bytes, qr_bbox_ref, ref_w, ref_h, upper_date_ref, sig_rect,
-     fallback_date_rect, fallback_baseline_y, fallback_fs) = extract_reference()
+     date_rect, date_baseline, date_fs) = extract_reference()
+
     doc = fitz.open(stream=data, filetype="pdf")
     try:
         if doc.needs_pass:
@@ -669,16 +706,8 @@ def process_pdf(data):
 
         remove_watermark(doc)
 
-        new_date_str = None
-        if date_tuple:
-            dd, mm, yyyy = date_tuple
-            new_date_str = f"{int(yyyy):04d}.{int(mm):02d}.{int(dd):02d}"
-
         ref_doc = fitz.open(str(FARD_PATH))
-        replaced_in_ref = False
         try:
-            if new_date_str:
-                replaced_in_ref = replace_dates_in_pdf_objects(ref_doc, new_date_str)
             try:
                 ref_doc.bake()
             except Exception:
@@ -705,39 +734,22 @@ def process_pdf(data):
                 page.insert_image(qr_rect, stream=qr_bytes, overlay=True, keep_proportion=True)
 
                 if pno == 0:
-                    # Dynamic clamp below 'This fard / halka patwari' line on output page
-                    out_fard_bottom = find_this_fard_bottom(page, ph)
-                    clip_sig = fitz.Rect(sig_rect)
-
-                    if out_fard_bottom is not None:
-                        min_y0_out = out_fard_bottom + 0.5
-                        min_y0_ref = sig_rect.y0 + (min_y0_out - min_y0_out) / max(sy, 1e-6)
-                        # Calculate target y0 from sig_rect first
-                        cand_y0 = sig_rect.y0 * sy
-                        if cand_y0 < min_y0_out:
-                            delta_ref = (min_y0_out - cand_y0) / max(sy, 1e-6)
-                            clip_sig.y0 = min(clip_sig.y1 - 1.0, clip_sig.y0 + delta_ref)
-
                     target_sig = fitz.Rect(
-                        clip_sig.x0 * sx, clip_sig.y0 * sy,
-                        clip_sig.x1 * sx, clip_sig.y1 * sy
+                        sig_rect.x0 * sx, sig_rect.y0 * sy,
+                        sig_rect.x1 * sx, sig_rect.y1 * sy
                     ) & page.rect
 
                     if target_sig.width > 1 and target_sig.height > 1:
-                        # White erase old signature block (safe now since top is below 'This fard')
                         page.draw_rect(target_sig, color=None, fill=(1, 1, 1), overlay=True)
-
-                        # Paste fresh signature block from Fard.pdf
                         page.show_pdf_page(
                             target_sig, ref_doc2, 0,
-                            clip=clip_sig,
+                            clip=sig_rect,
                             overlay=True
                         )
-
-                        if (not replaced_in_ref) and date_tuple:
+                        if date_tuple:
                             write_date_fallback_on_output(
-                                page, target_sig, clip_sig,
-                                fallback_date_rect, fallback_baseline_y, fallback_fs,
+                                page, target_sig, sig_rect,
+                                date_rect, date_baseline, date_fs,
                                 date_tuple
                             )
         finally:
@@ -746,6 +758,15 @@ def process_pdf(data):
         out = io.BytesIO()
         doc.save(out, garbage=3, deflate=True)
         return out.getvalue(), tx_no
+    finally:
+        doc.close()
+
+def generate_preview_b64(data):
+    doc = fitz.open(stream=data, filetype="pdf")
+    try:
+        page = doc[0]
+        pix = page.get_pixmap(dpi=100)
+        return base64.b64encode(pix.tobytes("png")).decode("ascii")
     finally:
         doc.close()
 
@@ -1297,6 +1318,71 @@ def api_count_pages():
     except Exception as e:
         return jsonify({"ok": False, "error": str(e)}), 500
 
+@app.route("/api/preview", methods=["POST"])
+def api_preview():
+    uid = session.get("user_id")
+    if not uid:
+        return jsonify({"ok": False, "error": "login required"}), 401
+
+    f = request.files.get("pdf_file")
+    if not f:
+        return jsonify({"ok": False, "error": "No file"}), 400
+
+    data = f.read()
+    if not data.startswith(b"%PDF"):
+        return jsonify({"ok": False, "error": "Invalid PDF"}), 400
+    if len(data) > MAX_UPLOAD:
+        return jsonify({"ok": False, "error": "Too large"}), 413
+
+    entered_pin = request.form.get("pin", "").strip()
+
+    try:
+        rec = find_user_by_id(uid)
+        if not rec:
+            return jsonify({"ok": False, "error": "User not found"}), 404
+
+        stored_pin = rec.get("payment_pin", "")
+        if not stored_pin:
+            return jsonify({"ok": False, "error": "ਪਹਿਲਾਂ ਆਪਣਾ 6-ਅੰਕਾਂ ਦਾ PIN ਸੈੱਟ ਕਰੋ", "need_setup": True}), 400
+        if not entered_pin:
+            return jsonify({"ok": False, "error": "PIN ਭਰੋ", "need_pin": True}), 400
+        if stored_pin != hash_password(entered_pin):
+            return jsonify({"ok": False, "error": "PIN ਗਲਤ ਹੈ"}), 400
+
+        pages = count_pages(data)
+        total = pages * PRICE_PER_PAGE
+        wallet = float(rec.get("wallet", 0) or 0)
+
+        if wallet < total:
+            return jsonify({
+                "ok": False,
+                "error": f"ਵਾਲਿਟ ਵਿੱਚ ਕਾਫ਼ੀ ਪੈਸੇ ਨਹੀਂ ਹਨ। ਲੋੜ: ₹{total}, ਮੌਜੂਦ: ₹{wallet}। ਕਿਰਪਾ ਕਰਕੇ ਰੀਚਾਰਜ ਕਰੋ।",
+                "need_recharge": True, "wallet": wallet, "required": total
+            }), 402
+
+        # Check unverified fard early
+        tmp_doc = fitz.open(stream=data, filetype="pdf")
+        try:
+            if is_unverified_fard(tmp_doc):
+                return jsonify({
+                    "ok": False,
+                    "error": "ਇਹ ਗੈਰ ਪ੍ਰਮਾਣਿਤ ਫਰਦ ਹੈ (QR ਕੋਡ ਨਹੀਂ ਮਿਲਿਆ)। ਕਿਰਪਾ ਕਰਕੇ ਪ੍ਰਮਾਣਿਤ ਫਰਦ ਅੱਪਲੋਡ ਕਰੋ।"
+                }), 400
+        finally:
+            tmp_doc.close()
+
+        preview_b64 = generate_preview_b64(data)
+        return jsonify({
+            "ok": True,
+            "pages": pages,
+            "total": total,
+            "wallet": wallet,
+            "preview_b64": preview_b64
+        })
+    except Exception as e:
+        traceback.print_exc()
+        return jsonify({"ok": False, "error": str(e)}), 500
+
 @app.route("/upload", methods=["POST"])
 def upload():
     uid = session.get("user_id")
@@ -1315,6 +1401,13 @@ def upload():
 
     filename = f.filename or "document.pdf"
     entered_pin = request.form.get("pin", "").strip()
+    applicant_name = request.form.get("applicant_name", "").strip()
+    applicant_mobile = request.form.get("applicant_mobile", "").strip()
+
+    if not applicant_name:
+        return jsonify({"ok": False, "error": "ਬਿਨੈਕਾਰ ਦਾ ਨਾਮ ਭਰੋ"}), 400
+    if not validate_mobile(applicant_mobile):
+        return jsonify({"ok": False, "error": "ਬਿਨੈਕਾਰ ਦਾ 10 ਅੰਕਾਂ ਦਾ ਮੋਬਾਈਲ ਨੰਬਰ ਭਰੋ"}), 400
 
     try:
         rec = find_user_by_id(uid)
@@ -1353,28 +1446,34 @@ def upload():
                             wallet, wallet, status="processing_failed")
             raise proc_err
 
+        if not tx_no:
+            tx_no = f"LRF26-{random.randint(10000000, 99999999)}"
+
         pin = str(random.randint(100000, 999999))
         tx_id = log_transaction(rec, filename, pages, PRICE_PER_PAGE, total,
                                 wallet, new_bal, status="success", pin=pin)
 
-        if tx_no:
-            safe_tx = re.sub(r"[^A-Za-z0-9\-_]", "", tx_no)
-            download_name = f"Fard_{safe_tx}.pdf"
-        else:
-            base = re.sub(r"\.pdf$", "", filename, flags=re.I)
-            download_name = f"{base}_ready.pdf"
+        safe_tx = re.sub(r"[^A-Za-z0-9\-_]", "", tx_no)
+        fard_filename = f"Fard_{safe_tx}.pdf"
+        receipt_filename = f"Receipt_{safe_tx}.pdf"
 
-        resp = send_file(
-            io.BytesIO(result), mimetype="application/pdf",
-            as_attachment=True, download_name=download_name
+        dt_str = datetime.now().strftime("%m/%d/%Y %I:%M:%S %p")
+        receipt_bytes = generate_receipt_pdf(
+            tx_no, applicant_name, applicant_mobile, dt_str, fees=RECEIPT_FEES
         )
-        resp.headers["X-Pages"] = str(pages)
-        resp.headers["X-Cost"] = str(total)
-        resp.headers["X-New-Balance"] = str(new_bal)
-        resp.headers["X-Tx-Id"] = tx_id or ""
-        resp.headers["X-Pin"] = pin
-        resp.headers["X-Filename"] = download_name
-        return resp
+
+        return jsonify({
+            "ok": True,
+            "tx_no": tx_no,
+            "pages": pages,
+            "cost": total,
+            "new_balance": new_bal,
+            "pin": pin,
+            "fard_filename": fard_filename,
+            "receipt_filename": receipt_filename,
+            "fard_b64": base64.b64encode(result).decode("ascii"),
+            "receipt_b64": base64.b64encode(receipt_bytes).decode("ascii")
+        })
 
     except Exception as e:
         traceback.print_exc()
