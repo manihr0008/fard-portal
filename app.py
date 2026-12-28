@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Fard PDF Portal - Final Backend (PIN-persistence fixed)
+Fard PDF Portal - Backend (PIN persistence fixed + QR restored)
 """
 
 import io, os, re, json, uuid, time, base64, random, hashlib, traceback, threading, requests
@@ -43,6 +43,22 @@ TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
 TELEGRAM_ADMIN_CHAT_ID = os.environ.get("TELEGRAM_ADMIN_CHAT_ID", "")
 ADMIN_PIN = os.environ.get("ADMIN_PIN", "")
 SCOPES = ["https://www.googleapis.com/auth/spreadsheets"]
+
+# ★ FIXED COLUMN INDICES — matches your create_user() layout exactly ★
+COL_USER_ID      = 1
+COL_NAME         = 2
+COL_FATHER       = 3
+COL_MOBILE       = 4
+COL_GMAIL        = 5
+COL_ADDRESS      = 6
+COL_PASSWORD     = 7
+COL_WALLET       = 8
+COL_CREATED      = 9
+COL_PIN_HASH     = 10
+COL_HAS_PIN      = 11
+COL_OTP_HASH     = 12
+COL_OTP_EXPIRY   = 13
+COL_VERIFIED     = 14
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "change-me-in-production")
@@ -108,52 +124,6 @@ def _get_recharge_sheet():
         ])
     return ws
 
-def _headers():
-    try:
-        return [str(h).strip() for h in get_gsheet().row_values(1)]
-    except Exception:
-        return []
-
-def _find_col(name_list):
-    """Return 1-based col index for first matching header name (case-insensitive)."""
-    if isinstance(name_list, str):
-        name_list = [name_list]
-    lnames = {n.strip().lower() for n in name_list}
-    for i, h in enumerate(_headers(), start=1):
-        if h.strip().lower() in lnames:
-            return i
-    return None
-
-def _resolve_pin_cols():
-    """Find the sheet columns for pin_hash and has_pin.
-    Uses header name matching first, then falls back to numeric positions."""
-    pin_hash_col = _find_col(["pin_hash", "pinhash", "pin hash", "pin"])
-    has_pin_col  = _find_col(["has_pin", "haspin", "has pin", "pin_set", "pinset", "pin set"])
-    # Fallbacks — adjust if your sheet header naming differs
-    if pin_hash_col is None:
-        pin_hash_col = 10
-    if has_pin_col is None:
-        has_pin_col = 11
-    return {"pin_hash": pin_hash_col, "has_pin": has_pin_col}
-
-def _resolve_otp_cols():
-    otp_hash_col = _find_col(["otp_hash", "otphash", "otp hash", "otp", "otp_code"])
-    otp_exp_col  = _find_col(["otp_expiry", "otpexpiry", "otp expiry", "otp_exp"])
-    if otp_hash_col is None:
-        otp_hash_col = 12
-    if otp_exp_col is None:
-        otp_exp_col = 13
-    return {"otp_hash": otp_hash_col, "otp_expiry": otp_exp_col}
-
-def _resolve_pwd_col():
-    return _find_col(["password", "password_hash", "pass", "pwd"]) or 7
-
-def _resolve_verified_col():
-    return _find_col(["verified", "is_verified", "verify", "email_verified"]) or 14
-
-def _resolve_wallet_col():
-    return _find_col(["wallet", "balance", "wallet_balance"]) or 8
-
 def get_all_users(force=False):
     now = time.time()
     if not force and _sheet_cache["data"] is not None and (now - _sheet_cache["ts"]) < CACHE_TTL:
@@ -192,7 +162,7 @@ def find_user_by_email(email):
     return None
 
 def update_wallet(row, bal):
-    get_gsheet().update_cell(row, _resolve_wallet_col(), float(bal))
+    get_gsheet().update_cell(row, COL_WALLET, float(bal))
     invalidate_cache()
 
 def generate_user_id():
@@ -224,10 +194,9 @@ def create_user(d):
 
 def mark_verified(row):
     sh = get_gsheet()
-    otp_cols = _resolve_otp_cols()
-    sh.update_cell(row, _resolve_verified_col(), 1)
-    sh.update_cell(row, otp_cols["otp_hash"], "")
-    sh.update_cell(row, otp_cols["otp_expiry"], "")
+    sh.update_cell(row, COL_VERIFIED, 1)
+    sh.update_cell(row, COL_OTP_HASH, "")
+    sh.update_cell(row, COL_OTP_EXPIRY, "")
     invalidate_cache()
 
 def log_transaction(user, filename, pages, price_per_page, total_cost,
@@ -247,72 +216,76 @@ def log_transaction(user, filename, pages, price_per_page, total_cost,
         traceback.print_exc()
         return None
 
-# ================= ★★★ PIN PERSISTENCE (THE FIX) ★★★ =================
+# ================= ★★★ PIN PERSISTENCE — HARDCODED COLUMNS ★★★ =================
+def _check_has_pin_row(row_num):
+    """Read raw row from sheet — check COL_PIN_HASH (10) and COL_HAS_PIN (11)."""
+    try:
+        # Fresh worksheet instance to bypass any gspread caching
+        sh = _client().open_by_key(SHEET_ID).sheet1
+        vals = sh.row_values(row_num)
+        # Check has_pin flag (col 11 → index 10)
+        if len(vals) > (COL_HAS_PIN - 1):
+            v10 = str(vals[COL_HAS_PIN - 1]).strip().lower()
+            if v10 in ("1", "true", "yes", "y", "set", "on"):
+                return True
+        # Check pin_hash presence (col 10 → index 9)
+        if len(vals) > (COL_PIN_HASH - 1):
+            v9 = str(vals[COL_PIN_HASH - 1]).strip()
+            if v9 and v9.lower() not in ("0", "false", "no", "none", "-", "n/a"):
+                return True
+    except Exception as e:
+        print(f"[_check_has_pin_row] error for row {row_num}: {e}")
+        traceback.print_exc()
+    return False
+
+def save_user_pin(user_rec, pin_plain):
+    """Write PIN hash to col 10 and set flag=1 in col 11. Verify read-back."""
+    sh = get_gsheet()
+    row = user_rec["_row"]
+    pin_hash = hash_password(pin_plain)
+    sh.update_cell(row, COL_PIN_HASH, pin_hash)
+    sh.update_cell(row, COL_HAS_PIN, 1)
+    invalidate_cache()
+
+    # Log what actually got written — helps debug
+    try:
+        vals = sh.row_values(row)
+        c10 = vals[COL_PIN_HASH - 1] if len(vals) >= COL_PIN_HASH else "N/A"
+        c11 = vals[COL_HAS_PIN - 1] if len(vals) >= COL_HAS_PIN else "N/A"
+        print(f"[PIN SAVE] row={row} col10={str(c10)[:20]}... col11='{c11}'")
+        if not _check_has_pin_row(row):
+            print(f"[PIN SAVE][WARN] _check_has_pin_row still returned False!")
+    except Exception as e:
+        print(f"[PIN SAVE][verify error] {e}")
+
+def verify_user_pin(user_rec, pin_plain):
+    if not user_rec or not pin_plain:
+        return False
+    try:
+        sh = _client().open_by_key(SHEET_ID).sheet1
+        vals = sh.row_values(user_rec["_row"])
+        if len(vals) >= COL_PIN_HASH:
+            stored = str(vals[COL_PIN_HASH - 1]).strip()
+            if stored and stored == hash_password(pin_plain):
+                return True
+    except Exception:
+        traceback.print_exc()
+    return False
+
 def user_has_pin(rec):
-    """Robustly determine if the user has a PIN set — reads from any
-    pin-related column."""
+    """Fallback header-based check (kept for compatibility)."""
     if not rec:
         return False
-    # 1. Explicit flag columns
     for k, v in rec.items():
         kl = str(k).strip().lower()
         if kl in ("has_pin", "haspin", "has pin", "pin_set", "pinset", "pin set"):
-            sv = str(v).strip().lower()
-            if sv in ("1", "true", "yes", "y", "set", "on"):
+            if str(v).strip().lower() in ("1", "true", "yes", "y", "set", "on"):
                 return True
-    # 2. Any pin-hash column with non-empty value
     for k, v in rec.items():
         kl = str(k).strip().lower()
-        if "pin" in kl and "hash" in kl and str(v).strip():
-            return True
-    # 3. Fallback — column literally named "pin"
-    for k, v in rec.items():
-        kl = str(k).strip().lower()
-        if kl == "pin" and str(v).strip():
+        if "pin" in kl and str(v).strip():
             return True
     return False
-
-def verify_user_pin(rec, pin_plain):
-    """Verify a plaintext PIN against the stored hash."""
-    if not rec or not pin_plain:
-        return False
-    stored = None
-    for k, v in rec.items():
-        kl = str(k).strip().lower()
-        if "pin" in kl and "hash" in kl and str(v).strip():
-            stored = str(v).strip()
-            break
-        if kl == "pin" and str(v).strip():
-            stored = str(v).strip()
-            break
-    if not stored:
-        return False
-    return stored == hash_password(pin_plain)
-
-def save_user_pin(user_rec, pin_plain):
-    """Persist PIN hash + set has_pin flag. Uses header-based column lookup
-    with numeric fallback, updates both fields, then invalidates cache."""
-    sh = get_gsheet()
-    cols = _resolve_pin_cols()
-    row = user_rec["_row"]
-    pin_hash = hash_password(pin_plain)
-
-    # Write pin hash
-    sh.update_cell(row, cols["pin_hash"], pin_hash)
-    # Set has_pin flag
-    sh.update_cell(row, cols["has_pin"], 1)
-
-    # Invalidate cache so /api/me immediately returns has_pin: true
-    invalidate_cache()
-
-    # Safety: re-read to verify persistence (log if something is wrong)
-    try:
-        u2 = find_user_by_id(user_rec.get("user_id"))
-        if u2 and not user_has_pin(u2):
-            print(f"[WARN] PIN saved but has_pin still false for {user_rec.get('user_id')}. "
-                  f"Check columns: pin_hash={cols['pin_hash']}, has_pin={cols['has_pin']}")
-    except Exception:
-        pass
 
 # ================= VALIDATION =================
 def validate_mobile(m):
@@ -332,7 +305,7 @@ def validate_password(pw):
         return False, "ਪਾਸਵਰਡ ਵਿੱਚ ਨੰਬਰ ਹੋਣਾ ਚਾਹੀਦਾ ਹੈ"
     return True, ""
 
-# ================= OTP VIA APPS SCRIPT =================
+# ================= OTP =================
 def send_otp_email(to_email, otp_code, purpose="verify"):
     if not APPS_SCRIPT_URL:
         raise RuntimeError("APPS_SCRIPT_URL not configured")
@@ -344,7 +317,7 @@ def send_otp_email(to_email, otp_code, purpose="verify"):
     if r.status_code >= 400:
         raise RuntimeError(f"Apps Script error {r.status_code}: {r.text[:200]}")
 
-# ================= PDF PROCESSING =================
+# ================= ★★★ PDF + QR PROCESSING (RESTORED) ★★★ =================
 def is_unverified_fard(doc):
     for pno in range(doc.page_count):
         page = doc[pno]
@@ -413,6 +386,141 @@ def extract_tx_no_from_text(txt):
         return m.group(1).upper()
     return None
 
+def find_this_fard_bottom(page, ref_h, limit_y=None):
+    bottom = None
+    for b in page.get_text("dict")["blocks"]:
+        for l in b.get("lines", []):
+            for s in l.get("spans", []):
+                t = s.get("text", "")
+                low = t.lower()
+                if ("halka patwari" in low or "upto date" in low or
+                    "record updated" in low or "is as per record" in low or
+                    "ਮਾਲ ਰਿਕਾਰਡ" in t):
+                    r = fitz.Rect(s["bbox"])
+                    if r.y0 > ref_h * 0.3:
+                        if limit_y is not None and r.y0 > limit_y:
+                            continue
+                        bottom = r.y1 if bottom is None else max(bottom, r.y1)
+    return bottom
+
+def extract_reference():
+    """Extract QR bytes, bbox, sig rect, dates from reference Fard.pdf."""
+    if not FARD_PATH.is_file():
+        raise RuntimeError("Fard.pdf missing on server")
+    ref_doc = fitz.open(str(FARD_PATH))
+    try:
+        page = ref_doc[0]
+        ref_w, ref_h = page.rect.width, page.rect.height
+        qr_bytes = None
+        qr_bbox = None
+        tick_bbox = None
+
+        for info in page.get_image_info(xrefs=True):
+            xr = info.get("xref", 0)
+            if xr == QR_XREF and qr_bytes is None:
+                try:
+                    qr_bytes = ref_doc.extract_image(xr)["image"]
+                    qr_bbox = fitz.Rect(info["bbox"])
+                except Exception:
+                    pass
+
+        if qr_bytes is None:
+            for info in page.get_image_info(xrefs=True):
+                xr = info.get("xref", 0)
+                w_px = info.get("width", 0)
+                h_px = info.get("height", 0)
+                if abs(w_px - 784) < 150 and abs(h_px - 784) < 150:
+                    try:
+                        qr_bytes = ref_doc.extract_image(xr)["image"]
+                        qr_bbox = fitz.Rect(info["bbox"])
+                        break
+                    except Exception:
+                        pass
+
+        for info in page.get_image_info(xrefs=True):
+            xr = info.get("xref", 0)
+            if xr == TICK_XREF:
+                tick_bbox = fitz.Rect(info["bbox"])
+                break
+
+        sig_rect = fitz.Rect(tick_bbox) if tick_bbox is not None else None
+        kw = ("Signature valid", "Digitally signed", "Date:", "Reason:", "Location:")
+
+        for b in page.get_text("dict")["blocks"]:
+            for l in b.get("lines", []):
+                for s in l.get("spans", []):
+                    t = s.get("text", "")
+                    if any(k.lower() in t.lower() for k in kw):
+                        r = fitz.Rect(s["bbox"])
+                        if r.y0 > ref_h * 0.4:
+                            sig_rect = r if sig_rect is None else (sig_rect | r)
+
+        upper_date = extract_upper_date_from_text(page.get_text())
+        this_fard_bottom = find_this_fard_bottom(page, ref_h)
+    finally:
+        ref_doc.close()
+
+    if not qr_bytes:
+        raise RuntimeError("QR image not found in Fard.pdf")
+    if qr_bbox is None:
+        qr_bbox = fitz.Rect(610, 776, 680, 846)
+    if sig_rect is None:
+        sig_rect = fitz.Rect(600, 760, 960, 860)
+
+    x0 = max(0.0, sig_rect.x0 - 20.0)
+    x1 = ref_w - 1.0
+    y1 = min(ref_h, sig_rect.y1 + 20.0)
+    desired_y0 = sig_rect.y0 - 10.0
+    min_y0 = (this_fard_bottom + 2.5) if this_fard_bottom is not None else 0.0
+    y0 = max(0.0, desired_y0, min_y0)
+    if y0 >= y1 - 2.0:
+        y0 = max(0.0, sig_rect.y0 - 2.0)
+    if qr_bbox is not None and (y0 < qr_bbox.y1 and y1 > qr_bbox.y0):
+        if x0 < qr_bbox.x1 + 5.0:
+            x0 = qr_bbox.x1 + 5.0
+    sig_rect = fitz.Rect(x0, y0, x1, y1)
+
+    return qr_bytes, qr_bbox, ref_w, ref_h, upper_date, sig_rect
+
+def find_existing_qr(page):
+    ph = page.rect.height
+    best = None
+    for info in page.get_image_info(xrefs=True):
+        r = fitz.Rect(info["bbox"])
+        if r.width <= 10 or r.height <= 10:
+            continue
+        if 40 <= r.width <= 110 and 40 <= r.height <= 110:
+            aspect = r.width / max(r.height, 1e-6)
+            if 0.8 <= aspect <= 1.25 and r.y0 > ph * 0.65:
+                if best is None or r.width * r.height > best.width * best.height:
+                    best = r
+    return best
+
+def compute_qr_placement(page, qr_bbox_ref, ref_w, ref_h):
+    pw, ph = page.rect.width, page.rect.height
+    sx, sy = pw / ref_w, ph / ref_h
+    existing = find_existing_qr(page)
+    if existing:
+        qr_rect = existing
+        erase_rect = fitz.Rect(
+            existing.x0 - ERASE_PAD, existing.y0 - ERASE_PAD,
+            existing.x1 + ERASE_PAD, existing.y1 + ERASE_PAD
+        )
+    else:
+        qr_rect = fitz.Rect(
+            qr_bbox_ref.x0 * sx, qr_bbox_ref.y0 * sy,
+            qr_bbox_ref.x1 * sx, qr_bbox_ref.y1 * sy
+        )
+        erase_rect = None
+    return qr_rect, erase_rect
+
+def count_pages(data):
+    doc = fitz.open(stream=data, filetype="pdf")
+    try:
+        return doc.page_count
+    finally:
+        doc.close()
+
 def replace_dates_in_pdf_objects(doc, new_date_str):
     replaced = False
     old_pat_ascii = re.compile(rb"(?<!\d)\d{4}\.\d{1,2}\.\d{1,2}(?!\d)")
@@ -438,36 +546,8 @@ def replace_dates_in_pdf_objects(doc, new_date_str):
                     new_content = re.sub(r"\d{4}\.\d{1,2}\.\d{1,2}", new_date_str, content)
                     annot.set_info(content=new_content)
                     replaced = True
-                try:
-                    t, v = doc.xref_get_key(annot.xref, "RC")
-                    if t != "null" and v and re.search(r"\d{4}\.\d{1,2}\.\d{1,2}", v):
-                        nv = re.sub(r"\d{4}\.\d{1,2}\.\d{1,2}", new_date_str, v)
-                        doc.xref_set_key(annot.xref, "RC", nv)
-                        replaced = True
-                except Exception:
-                    pass
-                try:
-                    ap_type, ap_val = doc.xref_get_key(annot.xref, "AP/N")
-                    ap_xref = None
-                    if ap_type == "xref":
-                        ap_xref = int(ap_val.split()[0])
-                    elif ap_type == "dict":
-                        m = re.search(r"/N\s+(\d+)\s+0\s+R", ap_val)
-                        if m:
-                            ap_xref = int(m.group(1))
-                    if ap_xref:
-                        stream = doc.xref_stream(ap_xref)
-                        if stream:
-                            nstream = old_pat_ascii.sub(new_b, stream)
-                            nstream = re.sub(rb"<([0-9a-fA-F\s]+)>", hex_repl, nstream)
-                            if nstream != stream:
-                                doc.update_stream(ap_xref, nstream)
-                                replaced = True
-                except Exception:
-                    pass
         except Exception:
             pass
-
         for xref in page.get_contents():
             try:
                 stream = doc.xref_stream(xref)
@@ -486,24 +566,18 @@ def replace_dates_in_pdf_objects(doc, new_date_str):
             pass
     return replaced
 
-def count_pages(data):
-    doc = fitz.open(stream=data, filetype="pdf")
-    try:
-        return doc.page_count
-    finally:
-        doc.close()
-
 def process_pdf(data):
-    """Validate, strip watermark, normalize dates. Returns processed PDF bytes."""
+    """Full pipeline: validate, remove watermark, replace QR + dates, embed reference QR."""
+    qr_bytes, qr_bbox_ref, ref_w, ref_h, upper_date_ref, sig_rect_ref = extract_reference()
     doc = fitz.open(stream=data, filetype="pdf")
     try:
         if doc.needs_pass:
             raise RuntimeError("Password protected PDF")
         if is_unverified_fard(doc):
-            raise RuntimeError("ਇਹ ਗੈਰ ਪ੍ਰਮਾਣਿਤ ਫਰਦ ਹੈ (QR ਕੋਡ ਨਹੀਂ ਮਿਲਿਆ)। ਕਿਰਪਾ ਕਰਕੇ ਪ੍ਰਮਾਣਿਤ ਫਰਦ ਅੱਪਲੋਡ ਕਰੋ।")
+            raise RuntimeError("ਇਹ ਗੈਰ ਪ੍ਰਮਾਣਿਤ ਫਰਦ ਹੈ (QR ਕੋਡ ਨਹੀਂ ਮਿਲਿਆ)")
 
         all_text = "\n".join(doc[p].get_text() for p in range(doc.page_count))
-        date_tuple = extract_upper_date_from_text(all_text)
+        date_tuple = extract_upper_date_from_text(all_text) or upper_date_ref
 
         remove_watermark(doc)
 
@@ -511,6 +585,17 @@ def process_pdf(data):
             dd, mm, yyyy = date_tuple
             new_date_str = f"{int(yyyy):04d}.{int(mm):02d}.{int(dd):02d}"
             replace_dates_in_pdf_objects(doc, new_date_str)
+
+        # ★ QR REPLACEMENT on first page — RESTORED ★
+        page = doc[0]
+        qr_rect, erase_rect = compute_qr_placement(page, qr_bbox_ref, ref_w, ref_h)
+        if erase_rect:
+            page.draw_rect(erase_rect, color=None, fill=(1, 1, 1), overlay=True)
+        try:
+            page.insert_image(qr_rect, stream=qr_bytes, overlay=True)
+        except Exception as e:
+            print(f"[QR embed] failed: {e}")
+            traceback.print_exc()
 
         buf = io.BytesIO()
         doc.save(buf, garbage=3, deflate=True)
@@ -528,12 +613,10 @@ def render_first_page_png(pdf_bytes, dpi=110):
 
 def generate_receipt_pdf(tx_no, applicant_name, applicant_mobile, pages,
                         total_cost, user_rec):
-    """Generate a simple text receipt."""
     doc = fitz.open()
     page = doc.new_page(width=595, height=842)
     y = 60
-    page.insert_text((50, y), "Fard Portal - Receipt", fontsize=20, fontname="helv")
-    y += 30
+    page.insert_text((50, y), "Fard Portal - Receipt", fontsize=20, fontname="helv"); y += 30
     page.insert_text((50, y), f"Receipt No: {tx_no}", fontsize=12, fontname="helv"); y += 22
     page.insert_text((50, y), f"Date: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}", fontsize=11, fontname="helv"); y += 25
     page.insert_text((50, y), f"User ID: {user_rec.get('user_id', '')}", fontsize=11, fontname="helv"); y += 20
@@ -543,7 +626,6 @@ def generate_receipt_pdf(tx_no, applicant_name, applicant_mobile, pages,
     page.insert_text((50, y), f"Price/Page: Rs. {PRICE_PER_PAGE}", fontsize=11, fontname="helv"); y += 20
     page.insert_text((50, y), f"Total: Rs. {total_cost}", fontsize=13, fontname="helv"); y += 30
     page.insert_text((50, y), "Note: This is a computer-generated receipt.", fontsize=10, fontname="helv")
-
     buf = io.BytesIO()
     doc.save(buf, garbage=3, deflate=True)
     doc.close()
@@ -551,11 +633,9 @@ def generate_receipt_pdf(tx_no, applicant_name, applicant_mobile, pages,
 
 def generate_tx_no():
     now = datetime.now()
-    yy = now.strftime("%y")
-    seq = str(random.randint(10000000, 99999999))
-    return f"LRF{yy}-{seq}"
+    return f"LRF{now.strftime('%y')}-{random.randint(10000000, 99999999)}"
 
-# ================= SESSION HELPERS =================
+# ================= SESSION =================
 def current_user():
     uid = session.get("user_id")
     if not uid:
@@ -571,7 +651,6 @@ def root():
 def healthz():
     return jsonify({"ok": True})
 
-# ---- AUTH ----
 @app.route("/api/register", methods=["POST"])
 def api_register():
     data = request.get_json() or {}
@@ -585,7 +664,7 @@ def api_register():
     if not all([name, father_name, mobile, gmail, address, password]):
         return jsonify({"ok": False, "error": "ਸਾਰੇ ਖੇਤਰ ਭਰੋ"})
     if not validate_mobile(mobile):
-        return jsonify({"ok": False, "error": "ਮੋਬਾਈਲ ਨੰਬਰ 10 ਅੰਕਾਂ ਦਾ ਹੋਵੇ (6-9 ਨਾਲ ਸ਼ੁਰੂ)"})
+        return jsonify({"ok": False, "error": "ਮੋਬਾਈਲ ਨੰਬਰ 10 ਅੰਕਾਂ ਦਾ ਹੋਵੇ"})
     if not validate_gmail(gmail):
         return jsonify({"ok": False, "error": "ਸਹੀ Gmail ਪਤਾ ਭਰੋ"})
     ok, err = validate_password(password)
@@ -601,13 +680,11 @@ def api_register():
         "mobile": mobile, "gmail": gmail,
         "address": address, "password": password,
     })
-
     try:
         send_otp_email(gmail, otp, "verify")
     except Exception as e:
         traceback.print_exc()
         return jsonify({"ok": False, "error": "OTP email failed: " + str(e)})
-
     return jsonify({"ok": True, "email": gmail, "need_verify": True})
 
 @app.route("/api/login", methods=["POST"])
@@ -620,7 +697,6 @@ def api_login():
     if not user:
         return jsonify({"ok": False, "error": "ਯੂਜ਼ਰ ਨਹੀਂ ਮਿਲਿਆ"})
 
-    pwd_col = _resolve_pwd_col()
     stored_pwd = user.get("password") or user.get("password_hash") or ""
     if str(stored_pwd) != hash_password(password):
         return jsonify({"ok": False, "error": "ਪਾਸਵਰਡ ਗਲਤ ਹੈ"})
@@ -644,43 +720,40 @@ def api_me():
     u = current_user()
     if not u:
         return jsonify({"ok": False})
+    # ★ Use raw-row check — reads columns 10/11 directly ★
+    has_pin = _check_has_pin_row(u["_row"])
+    print(f"[/api/me] user={u.get('user_id')} row={u['_row']} has_pin={has_pin}")
     return jsonify({
         "ok": True,
         "user": {
             "user_id": u.get("user_id", ""),
             "name": u.get("name", ""),
             "wallet": float(u.get("wallet") or 0),
-            "has_pin": user_has_pin(u),   # ← robust check
+            "has_pin": has_pin,
         }
     })
 
-# ---- EMAIL VERIFY ----
 @app.route("/api/verify-email", methods=["POST"])
 def api_verify_email():
     data = request.get_json() or {}
     email = (data.get("email") or "").strip()
     otp = (data.get("otp") or "").strip()
-
     user = find_user_by_email(email)
     if not user:
         return jsonify({"ok": False, "error": "ਯੂਜ਼ਰ ਨਹੀਂ ਮਿਲਿਆ"})
 
-    otp_cols = _resolve_otp_cols()
     stored_hash = str(user.get("otp_hash", "") or user.get("otp", "")).strip()
     expiry_str = str(user.get("otp_expiry", "") or user.get("otp_exp", "")).strip()
-
     if not stored_hash:
         return jsonify({"ok": False, "error": "OTP ਖਤਮ ਹੋ ਗਿਆ"})
     if hash_password(otp) != stored_hash:
         return jsonify({"ok": False, "error": "OTP ਗਲਤ ਹੈ"})
-
     try:
         expiry = datetime.strptime(expiry_str, "%Y-%m-%d %H:%M:%S")
         if datetime.now() > expiry:
             return jsonify({"ok": False, "error": "OTP ਮਿਆਦ ਖਤਮ"})
     except Exception:
         pass
-
     mark_verified(user["_row"])
     return jsonify({"ok": True})
 
@@ -695,20 +768,16 @@ def api_resend_verify():
     otp = str(random.randint(100000, 999999))
     otp_hash = hashlib.sha256(otp.encode()).hexdigest()
     expiry = (datetime.now() + timedelta(minutes=10)).strftime("%Y-%m-%d %H:%M:%S")
-
     sh = get_gsheet()
-    otp_cols = _resolve_otp_cols()
-    sh.update_cell(user["_row"], otp_cols["otp_hash"], otp_hash)
-    sh.update_cell(user["_row"], otp_cols["otp_expiry"], expiry)
+    sh.update_cell(user["_row"], COL_OTP_HASH, otp_hash)
+    sh.update_cell(user["_row"], COL_OTP_EXPIRY, expiry)
     invalidate_cache()
-
     try:
         send_otp_email(email, otp, "verify")
     except Exception as e:
         return jsonify({"ok": False, "error": str(e)})
     return jsonify({"ok": True, "message": "OTP ਦੁਬਾਰਾ ਭੇਜਿਆ ਗਿਆ"})
 
-# ---- FORGOT PASSWORD ----
 @app.route("/api/forgot-password", methods=["POST"])
 def api_forgot_password():
     data = request.get_json() or {}
@@ -716,17 +785,13 @@ def api_forgot_password():
     user = find_user_by_email(email)
     if not user:
         return jsonify({"ok": False, "error": "ਇਹ Gmail ਰਜਿਸਟਰਡ ਨਹੀਂ"})
-
     otp = str(random.randint(100000, 999999))
     otp_hash = hashlib.sha256(otp.encode()).hexdigest()
     expiry = (datetime.now() + timedelta(minutes=10)).strftime("%Y-%m-%d %H:%M:%S")
-
     sh = get_gsheet()
-    otp_cols = _resolve_otp_cols()
-    sh.update_cell(user["_row"], otp_cols["otp_hash"], otp_hash)
-    sh.update_cell(user["_row"], otp_cols["otp_expiry"], expiry)
+    sh.update_cell(user["_row"], COL_OTP_HASH, otp_hash)
+    sh.update_cell(user["_row"], COL_OTP_EXPIRY, expiry)
     invalidate_cache()
-
     try:
         send_otp_email(email, otp, "forgot")
     except Exception as e:
@@ -741,17 +806,9 @@ def api_verify_otp():
     user = find_user_by_email(email)
     if not user:
         return jsonify({"ok": False, "error": "ਯੂਜ਼ਰ ਨਹੀਂ ਮਿਲਿਆ"})
-
     stored_hash = str(user.get("otp_hash", "") or user.get("otp", "")).strip()
     if hash_password(otp) != stored_hash:
         return jsonify({"ok": False, "error": "OTP ਗਲਤ ਹੈ"})
-    try:
-        expiry = datetime.strptime(str(user.get("otp_expiry", "") or user.get("otp_exp", "")).strip(),
-                                  "%Y-%m-%d %H:%M:%S")
-        if datetime.now() > expiry:
-            return jsonify({"ok": False, "error": "OTP ਮਿਆਦ ਖਤਮ"})
-    except Exception:
-        pass
     return jsonify({"ok": True})
 
 @app.route("/api/reset-password", methods=["POST"])
@@ -760,27 +817,22 @@ def api_reset_password():
     email = (data.get("email") or "").strip()
     otp = (data.get("otp") or "").strip()
     password = (data.get("password") or "").strip()
-
     user = find_user_by_email(email)
     if not user:
         return jsonify({"ok": False, "error": "ਯੂਜ਼ਰ ਨਹੀਂ ਮਿਲਿਆ"})
-
     stored_hash = str(user.get("otp_hash", "") or user.get("otp", "")).strip()
     if hash_password(otp) != stored_hash:
         return jsonify({"ok": False, "error": "OTP ਗਲਤ ਹੈ"})
     ok, err = validate_password(password)
     if not ok:
         return jsonify({"ok": False, "error": err})
-
     sh = get_gsheet()
-    otp_cols = _resolve_otp_cols()
-    sh.update_cell(user["_row"], _resolve_pwd_col(), hash_password(password))
-    sh.update_cell(user["_row"], otp_cols["otp_hash"], "")
-    sh.update_cell(user["_row"], otp_cols["otp_expiry"], "")
+    sh.update_cell(user["_row"], COL_PASSWORD, hash_password(password))
+    sh.update_cell(user["_row"], COL_OTP_HASH, "")
+    sh.update_cell(user["_row"], COL_OTP_EXPIRY, "")
     invalidate_cache()
     return jsonify({"ok": True})
 
-# ---- SETUP PIN (★★★ FIXED ★★★) ----
 @app.route("/api/setup-pin", methods=["POST"])
 def api_setup_pin():
     u = current_user()
@@ -792,9 +844,9 @@ def api_setup_pin():
         return jsonify({"ok": False, "error": "PIN 6 ਅੰਕਾਂ ਦਾ ਹੋਵੇ"})
     try:
         save_user_pin(u, pin)
-        # Confirm the write
-        u2 = find_user_by_id(u.get("user_id"))
-        return jsonify({"ok": True, "has_pin": user_has_pin(u2) if u2 else True})
+        # Fresh read-back confirm
+        has_pin_now = _check_has_pin_row(u["_row"])
+        return jsonify({"ok": True, "has_pin": has_pin_now})
     except Exception as e:
         traceback.print_exc()
         return jsonify({"ok": False, "error": str(e)})
@@ -827,23 +879,16 @@ def api_recharge_create():
                 used_paise.add(p)
         available = [p for p in range(1, 100) if p not in used_paise]
         if not available:
-            return jsonify({"ok": False, "error": "ਬਹੁਤ ਸਾਰੇ pending, 1 min ਬਾਅਦ ਕੋਸ਼ਿਸ਼ ਕਰੋ"})
+            return jsonify({"ok": False, "error": "ਬਹੁਤ ਸਾਰੇ pending"})
         paise = random.choice(available)
         payable_amount = round(int(round(amount)) + (paise / 100.0), 2)
-
         order_id = "RC" + str(int(now))[-6:] + str(random.randint(1000, 9999))
         order = {
-            "order_id": order_id,
-            "user_id": str(u.get("user_id", "")),
-            "name": u.get("name", ""),
-            "mobile": u.get("mobile", ""),
-            "row": u.get("_row"),
-            "base_amount": amount,
-            "payable_amount": payable_amount,
-            "created_ts": now,
-            "expires_ts": expires_ts,
-            "status": "pending",
-            "matched_ts": None,
+            "order_id": order_id, "user_id": str(u.get("user_id", "")),
+            "name": u.get("name", ""), "mobile": u.get("mobile", ""),
+            "row": u.get("_row"), "base_amount": amount,
+            "payable_amount": payable_amount, "created_ts": now,
+            "expires_ts": expires_ts, "status": "pending", "matched_ts": None,
         }
         pending_recharges[order_id] = order
 
@@ -864,14 +909,10 @@ def api_recharge_create():
         f"&pn={quote(UPI_NAME)}"
         f"&am={payable_amount:.2f}&cu=INR&tn={quote(order_id)}"
     )
-
     return jsonify({
-        "ok": True,
-        "order_id": order_id,
-        "payable_amount": payable_amount,
-        "base_amount": amount,
-        "upi_uri": upi_uri,
-        "expires_in": RECHARGE_EXPIRY_SECONDS,
+        "ok": True, "order_id": order_id,
+        "payable_amount": payable_amount, "base_amount": amount,
+        "upi_uri": upi_uri, "expires_in": RECHARGE_EXPIRY_SECONDS,
     })
 
 @app.route("/api/recharge/status", methods=["GET"])
@@ -901,12 +942,10 @@ def telegram_webhook():
         text = (message.get("text") or "").strip()
         if not text:
             return jsonify({"ok": True})
-
         m = re.search(r"(?:Rs\.?\s*|₹\s*)(\d+(?:\.\d{1,2})?)", text)
         if not m:
             return jsonify({"ok": True})
         amount = float(m.group(1))
-
         _cleanup_expired_orders()
         matched = None
         with _recharge_lock:
@@ -916,7 +955,6 @@ def telegram_webhook():
                     o["status"] = "completed"
                     o["matched_ts"] = time.time()
                     break
-
         if matched:
             user = find_user_by_id(matched["user_id"])
             if user:
@@ -938,7 +976,6 @@ def telegram_webhook():
         traceback.print_exc()
         return jsonify({"ok": True})
 
-# ---- PDF PREVIEW ----
 @app.route("/api/preview", methods=["POST"])
 def api_preview():
     u = current_user()
@@ -959,25 +996,20 @@ def api_preview():
     total = pages * PRICE_PER_PAGE
     if float(u.get("wallet") or 0) < total:
         return jsonify({"ok": False, "error": f"ਵਾਲਿਟ ਵਿੱਚ ਕਾਫ਼ੀ ਬੈਲੰਸ ਨਹੀਂ। ਲੋੜੀਂਦਾ: ₹{total}"})
-
     try:
         processed = process_pdf(data)
     except Exception as e:
         return jsonify({"ok": False, "error": str(e)})
-
     try:
         png = render_first_page_png(processed, dpi=110)
     except Exception as e:
         return jsonify({"ok": False, "error": "Preview error: " + str(e)})
-
     return jsonify({
         "ok": True,
         "preview_b64": base64.b64encode(png).decode("ascii"),
-        "pages": pages,
-        "total": total,
+        "pages": pages, "total": total,
     })
 
-# ---- FINAL UPLOAD ----
 @app.route("/upload", methods=["POST"])
 def upload_final():
     u = current_user()
@@ -989,7 +1021,6 @@ def upload_final():
     pin = request.form.get("pin", "").strip()
     applicant_name = (request.form.get("applicant_name") or "").strip()
     applicant_mobile = (request.form.get("applicant_mobile") or "").strip()
-
     if not applicant_name:
         return jsonify({"ok": False, "error": "ਕਿਰਪਾ ਕਰਕੇ ਬਿਨੈਕਾਰ ਦਾ ਨਾਮ ਭਰੋ"})
     if not validate_mobile(applicant_mobile):
@@ -1006,7 +1037,6 @@ def upload_final():
     wallet_before = float(u.get("wallet") or 0)
     if wallet_before < total_cost:
         return jsonify({"ok": False, "error": f"ਵਾਲਿਟ ਵਿੱਚ ਕਾਫ਼ੀ ਬੈਲੰਸ ਨਹੀਂ। ਲੋੜੀਂਦਾ: ₹{total_cost}"})
-
     try:
         processed = process_pdf(data)
     except Exception as e:
@@ -1022,25 +1052,40 @@ def upload_final():
     except Exception:
         pass
     tx_no = extract_tx_no_from_text(all_text) or generate_tx_no()
-
     receipt_pdf = generate_receipt_pdf(tx_no, applicant_name, applicant_mobile,
                                        pages, total_cost, u)
-
     wallet_after = wallet_before - total_cost
     update_wallet(u["_row"], wallet_after)
     log_transaction(u, f.filename or "upload.pdf", pages, PRICE_PER_PAGE,
                     total_cost, wallet_before, wallet_after, "success", pin)
-
     return jsonify({
-        "ok": True,
-        "tx_no": tx_no,
+        "ok": True, "tx_no": tx_no,
         "fard_b64": base64.b64encode(processed).decode("ascii"),
         "fard_filename": f"Fard_{tx_no}.pdf",
         "receipt_b64": base64.b64encode(receipt_pdf).decode("ascii"),
         "receipt_filename": f"Receipt_{tx_no}.pdf",
     })
 
-# ================= RENDER KEEP-ALIVE =================
+# ---- DEBUG endpoint (temporary) ----
+@app.route("/api/_debug/pin_row")
+def api_debug_pin_row():
+    u = current_user()
+    if not u:
+        return jsonify({"ok": False, "error": "Login required"})
+    try:
+        sh = _client().open_by_key(SHEET_ID).sheet1
+        vals = sh.row_values(u["_row"])
+        return jsonify({
+            "ok": True, "row": u["_row"],
+            "total_cols": len(vals),
+            "col10_pin_hash": (str(vals[COL_PIN_HASH - 1])[:30] if len(vals) >= COL_PIN_HASH else "MISSING"),
+            "col11_has_pin": (str(vals[COL_HAS_PIN - 1]) if len(vals) >= COL_HAS_PIN else "MISSING"),
+            "check_result": _check_has_pin_row(u["_row"]),
+        })
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)})
+
+# ================= KEEP-ALIVE =================
 _keep_alive_started = False
 def _keep_alive_loop():
     url = os.environ.get("RENDER_EXTERNAL_URL", "").strip()
