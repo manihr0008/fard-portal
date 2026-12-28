@@ -4,7 +4,6 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>ਈਜ਼ੀ ਸੇਵਾ / Easy Service</title>
-<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js"></script>
 <style>
   :root{
@@ -78,7 +77,6 @@
   .btn-outline{background:#fff;border:1.5px solid #1a73e8;color:#1a73e8}
   .btn-primary{background:linear-gradient(135deg,#1558b0,#2b8cf0);color:#fff}
   .btn-primary:disabled{opacity:.6;cursor:not-allowed}
-  .btn-success{background:linear-gradient(135deg,#1b8a3c,#2ea44f);color:#fff}
   .file-pill{display:none;margin:8px auto 0;padding:6px 12px;background:var(--green-bg);
     border:1px solid #81c784;border-radius:18px;color:var(--green);font-weight:600;
     font-size:12px;max-width:95%;word-break:break-all}
@@ -116,7 +114,6 @@
     z-index:100;align-items:center;justify-content:center;padding:12px;overflow-y:auto}
   .modal-box{background:#fff;border-radius:12px;padding:20px;width:100%;max-width:420px;
     max-height:92vh;overflow-y:auto;box-shadow:0 10px 40px rgba(0,0,0,.3)}
-  .modal-box.wide{max-width:900px}
   .modal-box h3{margin-bottom:12px;color:#0b3d91;font-size:17px}
   .modal-box input{width:100%;padding:11px;margin-bottom:8px;border:1px solid #ccc;
     border-radius:7px;font-size:14.5px;font-family:inherit}
@@ -148,7 +145,7 @@
   .pay-amount-big{font-size:26px;font-weight:800;color:#0b3d91;margin:6px 0}
   .qr-timer{font-weight:700;color:#c62828;font-size:14px;margin-bottom:8px}
   .qr-canvas-wrap{display:flex;justify-content:center;margin:10px 0}
-  .qr-canvas-wrap canvas,.qr-canvas-wrap img{max-width:220px;border:6px solid #fff;
+  .qr-canvas-wrap canvas{max-width:230px;border:6px solid #fff;
     border-radius:10px;box-shadow:0 2px 12px rgba(0,0,0,.15)}
 
   .req-banner{
@@ -206,12 +203,7 @@
   .succ-en-green{font-size:20px;font-weight:700;color:#2e9e2e;margin-bottom:6px}
   .succ-en-tx{font-size:14px;font-weight:700;color:#111;margin-bottom:22px}
   .succ-btns{display:flex;justify-content:center;gap:16px;flex-wrap:wrap;margin-bottom:20px}
-  .succ-btn-fard{
-    background:#2e9e2e;color:#fff;border:2px solid #14532d;border-radius:22px;
-    padding:10px 26px;font-size:14px;font-weight:700;cursor:pointer;
-    box-shadow:0 3px 10px rgba(46,158,46,.3);
-  }
-  .succ-btn-receipt{
+  .succ-btn-fard,.succ-btn-receipt{
     background:#2e9e2e;color:#fff;border:2px solid #14532d;border-radius:22px;
     padding:10px 26px;font-size:14px;font-weight:700;cursor:pointer;
     box-shadow:0 3px 10px rgba(46,158,46,.3);
@@ -384,7 +376,7 @@
           <div class="pdf-viewer-box">
             <div class="pdf-viewer-top">
               <span>Jambandi</span>
-              <span id="previewMeta">1 / 1 &nbsp; 78%</span>
+              <span id="previewMeta">1 / 1</span>
             </div>
             <div class="pdf-viewer-body">
               <img id="pdfPreviewImg" src="" alt="PDF Preview" />
@@ -403,8 +395,6 @@
             <svg class="succ-icon" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
               <circle cx="50" cy="34" r="24" fill="#43a047"/>
               <path d="M38 34 L46 42 L63 25" stroke="#fff" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-              <path d="M20 62 C24 58, 30 58, 34 62 L46 72 C48 74, 48 77, 46 79 C44 81, 41 81, 39 79 L30 71 L30 84 C30 88, 26 91, 22 90 C18 89, 16 85, 16 80 L16 68 C16 65, 18 63, 20 62 Z" fill="#43a047"/>
-              <path d="M34 62 L46 72 C48 74, 51 74, 53 72 L66 62 C70 59, 74 62, 73 66 C72 68, 70 70, 68 71 L52 82 C48 85, 43 84, 40 81 L28 70 Z" fill="#2e7d32"/>
             </svg>
 
             <div class="succ-pa-green">ਡਿਜੀਟਲ ਫਰਦ ਸਫਲਤਾਪੂਰਵਕ ਤਿਆਰ ਹੋ ਗਿਆ ਹੈ!</div>
@@ -450,7 +440,7 @@
   </main>
 </div>
 
-<!-- WALLET RECHARGE MODAL -->
+<!-- WALLET RECHARGE MODAL (100% Dynamic QR, no static qr.png) -->
 <div id="walletModal" class="modal-bg">
   <div class="modal-box">
     <h3>💰 Wallet Recharge</h3>
@@ -485,7 +475,6 @@
 
       <div class="qr-canvas-wrap" id="wmQrWrap">
         <canvas id="wmQrCanvas"></canvas>
-        <img id="wmQrImg" src="/qr.png" style="display:none;" alt="QR" />
       </div>
 
       <div style="font-size:12px;color:#555;margin-bottom:8px;">
@@ -803,12 +792,10 @@ async function doLogout(){
 }
 refreshMe();
 
-/* ================= WALLET RECHARGE FLOW ================= */
+/* ================= WALLET RECHARGE FLOW (Dynamic QR only) ================= */
 let rechargeTimerInt = null;
 let rechargePollInt = null;
 let activeOrderId = null;
-let cachedUpiPa = null;
-let cachedUpiPn = null;
 
 function openWalletModal(){
   if (rechargeTimerInt) clearInterval(rechargeTimerInt);
@@ -831,36 +818,6 @@ function resetRechargeFlow(){
   document.getElementById('wmSuccessBox').style.display = 'none';
   document.getElementById('wmError').textContent = '';
   document.getElementById('wmCustomAmt').value = '';
-}
-
-async function decodeQrPngUpi(){
-  if (cachedUpiPa) return { pa: cachedUpiPa, pn: cachedUpiPn };
-  try {
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.src = '/qr.png?v=' + Date.now();
-    await new Promise((res, rej) => { img.onload = res; img.onerror = rej; });
-    const cv = document.createElement('canvas');
-    cv.width = img.naturalWidth;
-    cv.height = img.naturalHeight;
-    const ctx = cv.getContext('2d');
-    ctx.drawImage(img, 0, 0);
-    const imgData = ctx.getImageData(0, 0, cv.width, cv.height);
-    if (window.jsQR) {
-      const code = window.jsQR(imgData.data, cv.width, cv.height);
-      if (code && code.data) {
-        const uri = code.data;
-        const m = uri.match(/[?&]pa=([^&]+)/i);
-        const mn = uri.match(/[?&]pn=([^&]+)/i);
-        if (m) {
-          cachedUpiPa = decodeURIComponent(m[1]);
-          cachedUpiPn = mn ? decodeURIComponent(mn[1]) : 'Online Service Portal';
-          return { pa: cachedUpiPa, pn: cachedUpiPn };
-        }
-      }
-    }
-  } catch (e) {}
-  return null;
 }
 
 function startCustomRecharge(){
@@ -896,34 +853,15 @@ async function startRecharge(amount){
     document.getElementById('wmOrderId').textContent = j.order_id;
     document.getElementById('wmStatusText').textContent = 'Payment SMS ਆਉਣ ਦੀ ਉਡੀਕ ਹੋ ਰਹੀ ਹੈ...';
 
-    const canvas = document.getElementById('wmQrCanvas');
-    const imgEl = document.getElementById('wmQrImg');
-    canvas.style.display = 'none';
-    imgEl.style.display = 'none';
-
-    // Build UPI URI: use backend URI if UPI_ID env set, else decode qr.png
-    let upiUri = j.upi_uri || '';
+    const upiUri = (j.upi_uri || '').trim();
     if (!upiUri) {
-      const decoded = await decodeQrPngUpi();
-      if (decoded && decoded.pa) {
-        upiUri = `upi://pay?pa=${encodeURIComponent(decoded.pa)}&pn=${encodeURIComponent(decoded.pn || 'Online Service Portal')}&am=${j.payable_amount}&cu=INR&tn=${j.order_id}`;
-      }
+      document.getElementById('wmError').textContent = 'UPI ਲਿੰਕ ਨਹੀਂ ਮਿਲਿਆ';
+      return;
     }
 
-    if (upiUri && window.QRCode) {
-      try {
-        await QRCode.toCanvas(canvas, upiUri, { width: 220, margin: 1 });
-        canvas.style.display = 'block';
-      } catch (e) {
-        imgEl.style.display = 'block';
-        imgEl.src = '/qr.png?t=' + Date.now();
-      }
-    } else if (j.has_qr_png) {
-      imgEl.style.display = 'block';
-      imgEl.src = '/qr.png?t=' + Date.now();
-    }
+    const canvas = document.getElementById('wmQrCanvas');
+    await QRCode.toCanvas(canvas, upiUri, { width: 240, margin: 1 });
 
-    // Start 5-min countdown
     let left = parseInt(j.expires_in || 300, 10);
     updateRechargeTimer(left);
     if (rechargeTimerInt) clearInterval(rechargeTimerInt);
@@ -938,7 +876,6 @@ async function startRecharge(amount){
       }
     }, 1000);
 
-    // Poll every 2.5 sec
     if (rechargePollInt) clearInterval(rechargePollInt);
     rechargePollInt = setInterval(pollRechargeStatus, 2500);
   } catch (e) {
@@ -1132,7 +1069,6 @@ async function savePin(){
 }
 
 let pendingFile = null;
-let pendingPin = null;
 const pinVerifyModal = document.getElementById('pinVerifyModal');
 function openPinVerify(file){
   pendingFile = file;
@@ -1151,7 +1087,6 @@ async function submitWithPin(){
   if (!file) { msg.textContent = 'ਫਾਈਲ ਨਹੀਂ ਹੈ'; return; }
   pinVerifyModal.style.display = 'none';
   pendingFile = null;
-  pendingPin = pin;
   await loadPreviewAndForm(file, pin);
 }
 
