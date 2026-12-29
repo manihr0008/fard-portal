@@ -3,7 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
-<title>Fard Portal</title>
+<title>Easy Sewa</title>
+<meta name="theme-color" content="#047857">
 <style>
 /* ========== GLOBAL ========== */
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -16,7 +17,7 @@ input, select { font-family: inherit; }
 
 /* ========== TOP BAR ========== */
 .topbar {
-  background: linear-gradient(135deg, #6b46c1, #8b5cf6);
+  background: linear-gradient(135deg, #047857, #10b981);
   color: white; padding: 14px 18px;
   display: flex; justify-content: space-between; align-items: center;
   position: sticky; top: 0; z-index: 100;
@@ -38,7 +39,7 @@ input, select { font-family: inherit; }
   box-shadow: 0 8px 30px rgba(0,0,0,0.12);
 }
 .auth-card h2 {
-  margin: 0 0 6px; text-align: center; font-size: 22px; color: #6b46c1;
+  margin: 0 0 6px; text-align: center; font-size: 22px; color: #047857;
 }
 .auth-card .subtitle {
   text-align: center; color: #888; font-size: 13px;
@@ -56,14 +57,14 @@ input, select { font-family: inherit; }
   font-size: 14px; outline: none; transition: border 0.2s;
   background: #fafafa;
 }
-.field input:focus { border-color: #6b46c1; background: #fff; }
+.field input:focus { border-color: #047857; background: #fff; }
 
 .btn-primary {
   width: 100%; padding: 14px;
-  background: linear-gradient(135deg, #6b46c1, #8b5cf6);
+  background: linear-gradient(135deg, #047857, #10b981);
   color: white; border: none; border-radius: 12px;
   font-size: 15px; font-weight: 700;
-  box-shadow: 0 6px 18px rgba(107,70,193,0.35);
+  box-shadow: 0 6px 18px rgba(4,120,87,0.35);
   margin-top: 6px;
   transition: transform 0.15s;
 }
@@ -72,7 +73,7 @@ input, select { font-family: inherit; }
 
 .btn-link {
   display: block; text-align: center; margin-top: 14px;
-  color: #6b46c1; font-size: 13px; text-decoration: none;
+  color: #047857; font-size: 13px; text-decoration: none;
   font-weight: 600; background: none; border: none; width: 100%;
   padding: 8px;
 }
@@ -81,7 +82,7 @@ input, select { font-family: inherit; }
   margin-top: 14px; gap: 8px;
 }
 .auth-links a {
-  color: #6b46c1; font-size: 12.5px; font-weight: 600;
+  color: #047857; font-size: 12.5px; font-weight: 600;
   text-decoration: none;
 }
 
@@ -92,10 +93,10 @@ input, select { font-family: inherit; }
   box-shadow: 0 4px 14px rgba(0,0,0,0.08);
 }
 .wallet-box {
-  background: linear-gradient(135deg, #6b46c1, #8b5cf6);
+  background: linear-gradient(135deg, #047857, #10b981);
   color: white; padding: 22px; border-radius: 16px;
   text-align: center; margin-bottom: 16px;
-  box-shadow: 0 6px 20px rgba(107,70,193,0.3);
+  box-shadow: 0 6px 20px rgba(4,120,87,0.3);
 }
 .wallet-box .label { font-size: 12px; opacity: 0.85; letter-spacing: 0.5px; }
 .wallet-box .amount { font-size: 38px; font-weight: 900; margin: 6px 0; }
@@ -113,7 +114,7 @@ input, select { font-family: inherit; }
 }
 .dash-btn:active { transform: scale(0.96); }
 .dash-btn .icon { font-size: 26px; }
-.dash-btn.recharge { border-color: #6b46c1; color: #6b46c1; }
+.dash-btn.recharge { border-color: #047857; color: #047857; }
 .dash-btn.pin { border-color: #f59e0b; color: #f59e0b; }
 .dash-btn.history { border-color: #10b981; color: #10b981; }
 .dash-btn.logout { border-color: #ef4444; color: #ef4444; }
@@ -130,15 +131,15 @@ input, select { font-family: inherit; }
   box-shadow: 0 4px 14px rgba(0,0,0,0.08);
 }
 .file-drop {
-  border: 2px dashed #c4b5fd; border-radius: 14px;
+  border: 2px dashed #6ee7b7; border-radius: 14px;
   padding: 26px 16px; text-align: center;
-  background: #faf5ff; cursor: pointer;
+  background: #f0fdf6; cursor: pointer;
   transition: all 0.2s; margin-bottom: 14px;
 }
-.file-drop:hover { border-color: #6b46c1; background: #f3e8ff; }
+.file-drop:hover { border-color: #047857; background: #ecfdf5; }
 .file-drop input { display: none; }
 .file-drop .icon { font-size: 42px; margin-bottom: 6px; }
-.file-drop .label { font-size: 13px; color: #6b46c1; font-weight: 600; }
+.file-drop .label { font-size: 13px; color: #047857; font-weight: 600; }
 .file-drop .hint { font-size: 11px; color: #888; margin-top: 4px; }
 .file-drop .filename {
   margin-top: 10px; font-size: 12px; color: #16a34a;
@@ -228,33 +229,33 @@ input, select { font-family: inherit; }
 }
 .rc-plan:active { transform: scale(0.97); }
 .rc-plan.selected {
-  border-color: #6b46c1;
-  background: linear-gradient(135deg, #f3e8ff 0%, #e9d5ff 100%);
-  box-shadow: 0 4px 14px rgba(107,70,193,0.25);
+  border-color: #047857;
+  background: linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%);
+  box-shadow: 0 4px 14px rgba(4,120,87,0.25);
 }
 .rc-plan-amt { font-size: 22px; font-weight: 800; color: #1a1a1a; }
-.rc-plan.selected .rc-plan-amt { color: #6b46c1; }
+.rc-plan.selected .rc-plan-amt { color: #047857; }
 .rc-plan-tag {
   position: absolute; top: -9px; right: 8px;
   background: #ff6b35; color: white; font-size: 9px;
   padding: 3px 8px; border-radius: 10px; font-weight: 700;
   letter-spacing: 0.3px;
 }
-.rc-plan-custom { border-style: dashed; border-color: #c4b5fd; }
+.rc-plan-custom { border-style: dashed; border-color: #6ee7b7; }
 
 #rcCustomInput {
   width: 100%; padding: 14px 16px; border: 2px solid #e5e5e5;
   border-radius: 12px; font-size: 16px; margin-bottom: 16px;
   outline: none; transition: border 0.2s;
 }
-#rcCustomInput:focus { border-color: #6b46c1; }
+#rcCustomInput:focus { border-color: #047857; }
 
 .rc-continue {
   width: 100%; padding: 16px;
-  background: linear-gradient(135deg,#6b46c1,#8b5cf6);
+  background: linear-gradient(135deg,#047857,#10b981);
   color: white; border: none; border-radius: 14px;
   font-size: 16px; font-weight: 700;
-  box-shadow: 0 6px 20px rgba(107,70,193,0.35);
+  box-shadow: 0 6px 20px rgba(4,120,87,0.35);
   transition: transform 0.15s;
 }
 .rc-continue:active { transform: scale(0.98); }
@@ -306,8 +307,8 @@ input, select { font-family: inherit; }
 }
 .upi-app-btn:active { transform: scale(0.94); }
 .upi-app-btn:hover {
-  border-color: #6b46c1;
-  box-shadow: 0 4px 12px rgba(107,70,193,0.18);
+  border-color: #047857;
+  box-shadow: 0 4px 12px rgba(4,120,87,0.18);
 }
 .upi-app-btn img { width: 32px; height: 32px; object-fit: contain; }
 .upi-app-btn span {
@@ -326,7 +327,7 @@ input, select { font-family: inherit; }
 .upi-icon-bhim    { background: #f37021; }
 .upi-icon-amazon  { background: #ff9900; }
 .upi-icon-cred    { background: #0a0a0a; }
-.upi-icon-other   { background: #6b46c1; }
+.upi-icon-other   { background: #047857; }
 
 .rc-copy-upi {
   display: flex; justify-content: space-between; align-items: center;
@@ -340,7 +341,7 @@ input, select { font-family: inherit; }
   word-break: break-all;
 }
 .rc-copy-btn {
-  padding: 8px 16px; background: #6b46c1; color: white;
+  padding: 8px 16px; background: #047857; color: white;
   border: none; border-radius: 8px; font-size: 12px;
   font-weight: 700; flex-shrink: 0;
 }
@@ -384,21 +385,146 @@ input, select { font-family: inherit; }
   .upi-app-btn { padding: 8px 4px; }
   .upi-app-btn img, .upi-icon { width: 28px; height: 28px; font-size: 13px; }
 }
+
+/* ========== EASY SEWA THEME ========== */
+body { background: #f6fbf8; color: #0f2a1f; overflow-x: hidden; }
+body::before, body::after {
+  content: ""; position: fixed; z-index: -1; width: 340px; height: 340px; border-radius: 50%;
+  background: radial-gradient(circle, rgba(16,185,129,.28), transparent 68%);
+  animation: float 12s ease-in-out infinite alternate; pointer-events: none;
+}
+body::before { top: -110px; left: -120px; }
+body::after { bottom: -120px; right: -130px; animation-delay: -6s; }
+@keyframes float { to { transform: translate(60px, 45px) scale(1.15); } }
+.ic { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; vertical-align: -.15em; }
+
+.topbar { background: rgba(255,255,255,.86); color: #064e3b; backdrop-filter: blur(14px); box-shadow: 0 1px 0 #d1fae5; }
+.topbar h1 { display: flex; align-items: center; gap: 10px; font-weight: 800; }
+.topbar .user-chip { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
+.logo { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 11px; background: linear-gradient(135deg,#047857,#34d399); box-shadow: 0 6px 16px rgba(4,120,87,.3); }
+.logo svg { width: 22px; height: 22px; fill: none; stroke: #fff; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.brand { display: flex; flex-direction: column; align-items: center; gap: 8px; margin-bottom: 18px; font-size: 24px; }
+.brand .logo { width: 62px; height: 62px; border-radius: 20px; animation: bob 3s ease-in-out infinite; }
+.brand .logo svg { width: 38px; height: 38px; stroke-dasharray: 24; animation: draw 1s .3s both; }
+.brand em { font-style: normal; color: #10b981; }
+@keyframes bob { 50% { transform: translateY(-7px); } }
+@keyframes draw { from { stroke-dashoffset: 24; } to { stroke-dashoffset: 0; } }
+
+.auth-card, .dash-card, .upload-box { border: 1px solid #e3f4ec; box-shadow: 0 14px 40px rgba(6,78,59,.09); border-radius: 24px; }
+.screen.active > * { animation: rise .55s cubic-bezier(.2,.8,.2,1) both; }
+.screen.active > :nth-child(2) { animation-delay: .07s; }
+.screen.active > :nth-child(3) { animation-delay: .14s; }
+.screen.active > :nth-child(4) { animation-delay: .21s; }
+.screen.active > :nth-child(5) { animation-delay: .28s; }
+@keyframes rise { from { opacity: 0; transform: translateY(26px) scale(.97); } }
+
+.field input, #rcCustomInput { background: #f8fcfa; border: 1.5px solid #dcefe6; border-radius: 13px; transition: .25s; }
+.field input:focus, #rcCustomInput:focus { box-shadow: 0 0 0 4px rgba(16,185,129,.16); transform: translateY(-1px); }
+
+.btn-primary, .rc-continue, .download-btn, .rc-success-btn, .rc-copy-btn, .dash-btn, .rc-plan, .upi-app-btn { position: relative; overflow: hidden; }
+.rc-plan { overflow: visible; }
+.btn-primary, .rc-continue, .download-btn, .rc-success-btn { border-radius: 15px; transition: transform .2s, box-shadow .2s; }
+.btn-primary:hover, .rc-continue:hover, .download-btn:hover, .rc-success-btn:hover { transform: translateY(-2px); box-shadow: 0 12px 26px rgba(4,120,87,.35); }
+.btn-primary:active, .rc-continue:active, .download-btn:active { transform: scale(.97); }
+.btn-primary::after, .rc-continue::after, .download-btn::after {
+  content: ""; position: absolute; top: 0; bottom: 0; left: -60%; width: 40%;
+  background: linear-gradient(100deg, transparent, rgba(255,255,255,.45), transparent);
+  transform: skewX(-20deg); animation: shine 3.2s ease-in-out infinite; pointer-events: none;
+}
+@keyframes shine { 0%,55% { left: -60%; } 100% { left: 130%; } }
+.btn-primary:disabled::after { animation-duration: 1s; }
+.ripple { position: absolute; border-radius: 50%; background: rgba(52,211,153,.4); transform: scale(0); animation: ripple .6s ease-out forwards; pointer-events: none; }
+@keyframes ripple { to { transform: scale(2.6); opacity: 0; } }
+
+.wallet-box { position: relative; overflow: hidden; background: linear-gradient(135deg,#064e3b,#047857,#10b981,#047857); background-size: 300% 300%; animation: flow 8s ease infinite; border-radius: 24px; }
+.wallet-box::after { content: ""; position: absolute; width: 180px; height: 180px; right: -50px; top: -70px; border-radius: 50%; border: 28px solid rgba(255,255,255,.09); }
+@keyframes flow { 50% { background-position: 100% 100%; } }
+
+.dash-btn { border: 1.5px solid #dcefe6; border-radius: 18px; background: linear-gradient(180deg,#fff,#f4fcf8); transition: .25s; }
+.dash-btn:hover { transform: translateY(-4px); box-shadow: 0 12px 24px rgba(4,120,87,.16); border-color: #10b981; }
+.dash-btn .icon { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 15px; background: #d1fae5; color: #047857; transition: .25s; }
+.dash-btn:hover .icon { transform: rotate(-8deg) scale(1.1); }
+.dash-btn.recharge, .dash-btn.pin { border-color: #dcefe6; color: #065f46; }
+.dash-btn.logout { flex-direction: row; justify-content: center; border-color: #fecaca; background: #fff; }
+.dash-btn.logout .icon { background: none; color: #ef4444; width: auto; height: auto; }
+.section-title { max-width: 500px; margin-left: auto; margin-right: auto; color: #064e3b; }
+
+.file-drop { border-width: 2px; border-radius: 18px; }
+.file-drop:hover { transform: translateY(-2px); }
+.file-drop .icon { color: #059669; animation: bob 2.4s ease-in-out infinite; }
+.pages-info { background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; }
+.download-btn.receipt { background: #fff; color: #047857; border: 2px solid #10b981; }
+
+.rc-header h2, .rc-success-title { color: #065f46; }
+.rc-plan-tag { background: #064e3b; }
+.rc-plan:hover { transform: translateY(-3px); border-color: #10b981; }
+.rc-amt-banner { background: linear-gradient(135deg,#ecfdf5,#d1fae5); border-color: #10b981; }
+.rc-amt-label, .rc-amt-note, .rc-amt-value { color: #065f46; }
+.rc-timer { background: #f0fdf4; color: #166534; animation: pulse 2s ease-in-out infinite; }
+@keyframes pulse { 50% { box-shadow: 0 0 0 6px rgba(16,185,129,.14); } }
+.rc-success-icon svg { width: 90px; height: 90px; fill: none; stroke: #10b981; stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; }
+.rc-success-icon circle { stroke-dasharray: 151; animation: circ .7s ease both; }
+.rc-success-icon path { stroke-dasharray: 32; stroke-dashoffset: 32; animation: tick .4s .6s ease forwards; }
+@keyframes circ { from { stroke-dashoffset: 151; } }
+@keyframes tick { to { stroke-dashoffset: 0; } }
+
+.toast { bottom: 24px; border-radius: 14px; background: #064e3b; pointer-events: none; transform: translate(-50%, 20px); transition: .35s cubic-bezier(.2,1.4,.4,1); }
+.toast.show { transform: translate(-50%, 0); }
+.toast.error { background: #dc2626; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; animation-delay: 0s !important; transition-duration: .01ms !important; }
+}
+
+/* ========== ULTRA ========== */
+.splash { position: fixed; inset: 0; z-index: 100000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; background: linear-gradient(145deg,#022c22,#047857); color: #fff; font-size: 28px; pointer-events: none; animation: bye .5s 1.3s forwards; }
+.splash .logo { width: 84px; height: 84px; border-radius: 26px; animation: pop .7s cubic-bezier(.2,1.6,.4,1) both; }
+.splash .logo svg { width: 52px; height: 52px; stroke-dasharray: 24; animation: draw .7s .4s both; }
+.splash i { width: 150px; height: 4px; border-radius: 4px; background: linear-gradient(90deg,#6ee7b7 50%,rgba(255,255,255,.2) 50%) 100% 0 / 200% 100%; animation: load 1.2s forwards; }
+@keyframes pop { from { transform: scale(0) rotate(-40deg); } }
+@keyframes load { to { background-position: 0 0; } }
+@keyframes bye { to { opacity: 0; visibility: hidden; } }
+.wallet-box { transition: transform .2s; }
+.steps { display: flex; list-style: none; padding: 0; margin: 0 0 18px; counter-reset: s; }
+.steps li { flex: 1; text-align: center; font-size: 11.5px; font-weight: 700; color: #94a3a0; counter-increment: s; position: relative; }
+.steps li::before { content: counter(s); display: grid; place-items: center; width: 30px; height: 30px; margin: 0 auto 6px; border-radius: 50%; background: #e7f3ed; position: relative; z-index: 1; transition: .4s; }
+.steps li + li::after { content: ""; position: absolute; top: 14px; right: 50%; width: 100%; height: 3px; background: #e7f3ed; transition: .4s; }
+.steps li.on { color: #047857; }
+.steps li.on::before { background: linear-gradient(135deg,#047857,#34d399); color: #fff; box-shadow: 0 0 0 5px rgba(16,185,129,.15); }
+.steps li.on::after { background: #10b981; }
+.file-drop.over { transform: scale(1.04); border-color: #047857; background: #d1fae5; }
+.eye { position: absolute; right: 8px; bottom: 8px; border: 0; background: #e7f6ee; color: #047857; border-radius: 8px; padding: 5px 9px; font-size: 11px; font-weight: 700; }
+.field.has-eye { position: relative; }
+.field.has-eye input { padding-right: 68px; }
+.dots { display: flex; justify-content: center; gap: 10px; margin-top: 9px; }
+.dots i { width: 11px; height: 11px; border-radius: 50%; border: 2px solid #a7f3d0; transition: .25s cubic-bezier(.2,2,.4,1); }
+.dots i.on { background: #059669; border-color: #059669; transform: scale(1.3); }
+.confetti { position: fixed; top: -12px; width: 9px; height: 14px; z-index: 100001; pointer-events: none; animation: fall 2.2s ease-in forwards; }
+@keyframes fall { to { transform: translateY(105vh) rotate(720deg); opacity: .3; } }
+@media (min-width: 900px) {
+  #screenDash.active { display: grid; grid-template-columns: 380px 500px; grid-template-rows: auto auto auto 1fr; justify-content: center; align-items: start; column-gap: 24px; }
+  #screenDash > * { grid-column: 1; width: 100%; margin-top: 0 !important; }
+  #screenDash > .section-title { display: none; }
+  #screenDash > .upload-box { grid-column: 2; grid-row: 1 / span 4; }
+}
+@media (prefers-reduced-motion: reduce) { .splash { display: none; } .confetti { display: none; } }
 </style>
 </head>
 <body>
+<div class="splash" aria-hidden="true"><span class="logo"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><b>Easy Sewa</b><i></i></div>
 
 <!-- ========== TOP BAR ========== -->
 <div class="topbar" id="topbar" style="display:none;">
-  <h1>📄 Fard Portal</h1>
+  <h1><span class="logo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>Easy Sewa</h1>
   <div class="user-chip" id="userChip">—</div>
 </div>
 
 <!-- ========== LOGIN SCREEN ========== -->
 <div class="screen active" id="screenLogin">
   <div class="auth-card">
+    <div class="brand"><span class="logo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><b>Easy <em>Sewa</em></b></div>
     <h2>Login</h2>
-    <div class="subtitle">Fard Portal ਵਿੱਚ ਤੁਹਾਡਾ ਸਵਾਗਤ ਹੈ</div>
+    <div class="subtitle">Easy Sewa ਵਿੱਚ ਤੁਹਾਡਾ ਸਵਾਗਤ ਹੈ</div>
     <div class="field">
       <label>Mobile / Gmail</label>
       <input type="text" id="loginId" placeholder="9876543210 ਜਾਂ name@gmail.com">
@@ -418,6 +544,7 @@ input, select { font-family: inherit; }
 <!-- ========== REGISTER SCREEN ========== -->
 <div class="screen" id="screenRegister">
   <div class="auth-card">
+    <div class="brand"><span class="logo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><b>Easy <em>Sewa</em></b></div>
     <h2>Register</h2>
     <div class="subtitle">ਨਵਾਂ ਖਾਤਾ ਬਣਾਓ</div>
     <div class="field"><label>Full Name</label><input id="regName" placeholder="ਤੁਹਾਡਾ ਨਾਮ"></div>
@@ -434,6 +561,7 @@ input, select { font-family: inherit; }
 <!-- ========== VERIFY OTP SCREEN ========== -->
 <div class="screen" id="screenVerify">
   <div class="auth-card">
+    <div class="brand"><span class="logo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><b>Easy <em>Sewa</em></b></div>
     <h2>Verify Email</h2>
     <div class="subtitle" id="verifySubtitle">OTP ਤੁਹਾਡੀ ਈਮੇਲ 'ਤੇ ਭੇਜਿਆ ਗਿਆ ਹੈ</div>
     <div class="field"><label>OTP</label><input id="verifyOtp" placeholder="6-ਅੰਕਾਂ ਦਾ ਕੋਡ" maxlength="6"></div>
@@ -446,6 +574,7 @@ input, select { font-family: inherit; }
 <!-- ========== FORGOT PASSWORD ========== -->
 <div class="screen" id="screenForgot">
   <div class="auth-card">
+    <div class="brand"><span class="logo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><b>Easy <em>Sewa</em></b></div>
     <h2>Forgot Password</h2>
     <div class="subtitle">ਈਮੇਲ ਭੇਜੋ, OTP ਮਿਲੇਗਾ</div>
     <div class="field"><label>Gmail</label><input id="forgotEmail" placeholder="name@gmail.com"></div>
@@ -457,6 +586,7 @@ input, select { font-family: inherit; }
 <!-- ========== RESET PASSWORD ========== -->
 <div class="screen" id="screenReset">
   <div class="auth-card">
+    <div class="brand"><span class="logo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><b>Easy <em>Sewa</em></b></div>
     <h2>Reset Password</h2>
     <div class="subtitle">OTP ਅਤੇ ਨਵਾਂ ਪਾਸਵਰਡ ਭਰੋ</div>
     <div class="field"><label>OTP</label><input id="resetOtp" placeholder="6-ਅੰਕਾਂ ਦਾ ਕੋਡ" maxlength="6"></div>
@@ -468,7 +598,7 @@ input, select { font-family: inherit; }
 
 <!-- ========== DASHBOARD ========== -->
 <div class="screen" id="screenDash">
-  <div class="dash-card" style="padding:0;background:none;box-shadow:none;">
+  <div class="dash-card" style="padding:0;background:none;box-shadow:none;border:0;">
     <div class="wallet-box">
       <div class="label">WALLET BALANCE</div>
       <div class="amount" id="walletAmt">₹0</div>
@@ -479,20 +609,21 @@ input, select { font-family: inherit; }
   <div class="dash-card">
     <div class="dash-grid">
       <button class="dash-btn recharge" onclick="openRecharge()">
-        <span class="icon">💰</span><span>Recharge</span>
+        <span class="icon"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h12v4M3 7v11a2 2 0 0 0 2 2h15V9H5a2 2 0 0 1-2-2z"/><path d="M16 14.5h.5"/></svg></span><span>Recharge</span>
       </button>
       <button class="dash-btn pin" onclick="openPinSetup()">
-        <span class="icon">🔐</span><span>Setup PIN</span>
+        <span class="icon"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></span><span>PIN ਬਦਲੋ</span>
       </button>
     </div>
   </div>
 
-  <div class="section-title">📄 ਫਰਦ ਅੱਪਲੋਡ ਕਰੋ</div>
+  <div class="section-title"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg> ਫਰਦ ਅੱਪਲੋਡ ਕਰੋ</div>
 
   <div class="upload-box">
+    <ol class="steps" id="steps"><li class="on">Upload</li><li>Preview</li><li>Download</li></ol>
     <div class="file-drop" onclick="document.getElementById('pdfInput').click()">
       <input type="file" id="pdfInput" accept=".pdf" onchange="onPdfSelected(this)">
-      <div class="icon">📄</div>
+      <div class="icon"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg></div>
       <div class="label">PDF ਫਾਈਲ ਚੁਣੋ</div>
       <div class="hint">Fard PDF (ਪ੍ਰਮਾਣਿਤ QR ਵਾਲੀ)</div>
       <div class="filename" id="fileName"></div>
@@ -534,7 +665,7 @@ input, select { font-family: inherit; }
 
   <div class="dash-card" style="margin-top:14px;">
     <button class="dash-btn logout" style="width:100%;" onclick="doLogout()">
-      <span class="icon">🚪</span><span>Logout</span>
+      <span class="icon"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H5v16h5M15 8l4 4-4 4M19 12H9"/></svg></span><span>Logout</span>
     </button>
   </div>
 </div>
@@ -543,10 +674,14 @@ input, select { font-family: inherit; }
 <div class="modal-overlay" id="pinModal">
   <div class="recharge-card" style="max-width:380px;">
     <div class="rc-header">
-      <h2>🔐 Setup PIN</h2>
+      <h2 id="pinTitle">Change PIN</h2>
       <button class="rc-close" onclick="closePinSetup()">✕</button>
     </div>
     <div style="padding:20px 22px;">
+      <div class="field" id="pinOldWrap">
+        <label>Old PIN</label>
+        <input id="pinOld" type="password" maxlength="6" inputmode="numeric" autocomplete="off" placeholder="ਪੁਰਾਣਾ PIN">
+      </div>
       <div class="field">
         <label>New 6-Digit PIN</label>
         <input id="pinNew" type="password" maxlength="6" inputmode="numeric" placeholder="••••••">
@@ -555,7 +690,8 @@ input, select { font-family: inherit; }
         <label>Confirm PIN</label>
         <input id="pinConfirm" type="password" maxlength="6" inputmode="numeric" placeholder="••••••">
       </div>
-      <button class="btn-primary" onclick="savePin()">Save PIN</button>
+      <button class="btn-primary" id="pinSave" onclick="savePin()">Save PIN</button>
+      <button class="btn-link" id="pinMode" onclick="setPinMode(!pinFirstTime)"></button>
     </div>
   </div>
 </div>
@@ -564,7 +700,7 @@ input, select { font-family: inherit; }
 <div id="rechargeModal" class="modal-overlay">
   <div class="recharge-card">
     <div class="rc-header">
-      <h2>💰 Wallet Recharge</h2>
+      <h2>Wallet Recharge</h2>
       <button class="rc-close" onclick="closeRecharge()">✕</button>
     </div>
 
@@ -662,7 +798,7 @@ input, select { font-family: inherit; }
     <!-- STEP 3: Success -->
     <div id="rcStep3" style="display:none;">
       <div class="rc-success">
-        <div class="rc-success-icon">✅</div>
+        <div class="rc-success-icon"><svg viewBox="0 0 52 52"><circle cx="26" cy="26" r="24"/><path d="M15 27l7 7 15-15"/></svg></div>
         <div class="rc-success-title">Payment Received!</div>
         <div class="rc-success-amt" id="rcSuccessAmt">₹0</div>
         <div class="rc-success-msg">Added to your wallet successfully</div>
@@ -676,6 +812,101 @@ input, select { font-family: inherit; }
 <div class="toast" id="toast"></div>
 
 <script>
+// ============================================
+// ANIMATIONS
+// ============================================
+function countUp(el, to) {
+  const start = performance.now();
+  const step = now => {
+    const p = Math.min((now - start) / 900, 1);
+    el.textContent = '₹' + (to * (1 - Math.pow(1 - p, 3))).toFixed(2);
+    if (p < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+document.addEventListener('pointerdown', e => {
+  const b = e.target.closest('.btn-primary, .rc-continue, .dash-btn, .upi-app-btn, .rc-copy-btn');
+  if (!b || b.disabled) return;
+  const r = b.getBoundingClientRect(), d = Math.max(r.width, r.height);
+  const s = document.createElement('span');
+  s.className = 'ripple';
+  s.style.cssText = `width:${d}px;height:${d}px;left:${e.clientX - r.left - d/2}px;top:${e.clientY - r.top - d/2}px`;
+  b.appendChild(s);
+  setTimeout(() => s.remove(), 600);
+});
+
+// Password show / hide
+['loginPwd', 'regPwd', 'resetPwd'].forEach(id => {
+  const input = document.getElementById(id);
+  const btn = document.createElement('button');
+  btn.type = 'button'; btn.className = 'eye'; btn.textContent = 'Show';
+  btn.onclick = () => {
+    const hidden = input.type === 'password';
+    input.type = hidden ? 'text' : 'password';
+    btn.textContent = hidden ? 'Hide' : 'Show';
+  };
+  input.parentElement.classList.add('has-eye');
+  input.parentElement.appendChild(btn);
+});
+
+// PIN dots
+['pinOld', 'pinNew', 'pinConfirm', 'uploadPin'].forEach(id => {
+  const input = document.getElementById(id);
+  const dots = document.createElement('div');
+  dots.className = 'dots';
+  dots.innerHTML = '<i></i>'.repeat(6);
+  input.after(dots);
+  input.addEventListener('input', () => {
+    input.value = input.value.replace(/\D/g, '');
+    [...dots.children].forEach((d, i) => d.classList.toggle('on', i < input.value.length));
+  });
+});
+
+// Enter key
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Enter' || e.target.tagName !== 'INPUT') return;
+  const box = e.target.closest('#pinModal, .auth-card');
+  box?.querySelector('.btn-primary')?.click();
+});
+
+// Drag & drop
+const drop = document.querySelector('.file-drop');
+['dragenter', 'dragover'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave', 'drop'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.remove('over'); }));
+drop.addEventListener('drop', e => onPdfSelected({ files: e.dataTransfer.files }));
+
+// Progress steps
+function updateSteps() {
+  const shown = id => document.getElementById(id).style.display !== 'none';
+  const level = shown('downloadArea') ? 3 : shown('previewResult') ? 2 : 1;
+  document.querySelectorAll('#steps li').forEach((li, i) => li.classList.toggle('on', i < level));
+}
+['downloadArea', 'previewResult'].forEach(id =>
+  new MutationObserver(updateSteps).observe(document.getElementById(id), { attributes: true }));
+
+// 3D wallet tilt
+const wallet = document.querySelector('.wallet-box');
+wallet.addEventListener('pointermove', e => {
+  const r = wallet.getBoundingClientRect();
+  const x = (e.clientX - r.left) / r.width - .5, y = (e.clientY - r.top) / r.height - .5;
+  wallet.style.transform = `perspective(700px) rotateY(${x * 12}deg) rotateX(${-y * 12}deg)`;
+});
+['pointerleave', 'pointerup', 'pointercancel'].forEach(t => wallet.addEventListener(t, () => wallet.style.transform = ''));
+
+// Confetti on payment success
+const success = document.getElementById('rcStep3');
+new MutationObserver(() => {
+  if (success.style.display !== 'block') return;
+  for (let i = 0; i < 60; i++) {
+    const c = document.createElement('span');
+    c.className = 'confetti';
+    c.style.cssText = `left:${Math.random() * 100}vw;background:${['#047857', '#34d399', '#a7f3d0', '#facc15'][i % 4]};animation-delay:${Math.random() * .6}s`;
+    document.body.appendChild(c);
+    setTimeout(() => c.remove(), 3000);
+  }
+}).observe(success, { attributes: true });
+
 // ============================================
 // HELPERS
 // ============================================
@@ -723,7 +954,7 @@ async function doLogin() {
     await loadDashboard();
   } else if (res.need_verify) {
     document.getElementById('verifySubtitle').textContent = `OTP ਭੇਜਿਆ ਗਿਆ ਹੈ ${res.email} 'ਤੇ`;
-    document.getElementById('verifyEmail').value = res.email;
+    pendingVerifyEmail = res.email;
     showScreen('screenVerify');
     toast('ਈਮੇਲ ਵੈਰੀਫਾਈ ਕਰੋ', '');
   } else {
@@ -732,7 +963,6 @@ async function doLogin() {
 }
 
 let pendingVerifyEmail = '';
-document.getElementById('verifyEmail')?.setAttribute('value','');
 
 async function doRegister() {
   const data = {
@@ -832,7 +1062,7 @@ async function loadDashboard() {
   currentUser = res.user;
   document.getElementById('topbar').style.display = 'flex';
   document.getElementById('userChip').textContent = currentUser.name;
-  document.getElementById('walletAmt').textContent = '₹' + currentUser.wallet.toFixed(2);
+  countUp(document.getElementById('walletAmt'), currentUser.wallet);
   document.getElementById('walletUser').textContent = `${currentUser.user_id} • ${currentUser.name}`;
   showScreen('screenDash');
 }
@@ -847,25 +1077,44 @@ async function doLogout() {
 // ============================================
 // PIN SETUP
 // ============================================
+let pinFirstTime = false;
+
+function setPinMode(first) {
+  pinFirstTime = first;
+  document.getElementById('pinTitle').textContent = first ? 'Create PIN' : 'Change PIN';
+  document.getElementById('pinOldWrap').style.display = first ? 'none' : 'block';
+  document.getElementById('pinMode').textContent = first ? 'PIN ਪਹਿਲਾਂ ਹੀ ਹੈ? ਬਦਲੋ' : 'ਪਹਿਲੀ ਵਾਰ PIN ਬਣਾਉਣਾ ਹੈ?';
+}
 function openPinSetup() {
+  ['pinOld', 'pinNew', 'pinConfirm'].forEach(id => {
+    const el = document.getElementById(id);
+    el.value = '';
+    el.dispatchEvent(new Event('input'));
+  });
+  setPinMode(currentUser?.has_pin === false);
   document.getElementById('pinModal').classList.add('active');
-  document.getElementById('pinNew').value = '';
-  document.getElementById('pinConfirm').value = '';
 }
 function closePinSetup() { document.getElementById('pinModal').classList.remove('active'); }
 
 async function savePin() {
+  const old_pin = document.getElementById('pinOld').value.trim();
   const pin = document.getElementById('pinNew').value.trim();
-  const confirm = document.getElementById('pinConfirm').value.trim();
-  if (!/^\d{6}$/.test(pin)) return toast('PIN 6 ਅੰਕਾਂ ਦਾ ਹੋਵੇ', 'error');
-  if (pin !== confirm) return toast('PIN ਮੈਚ ਨਹੀਂ', 'error');
+  const confirmPin = document.getElementById('pinConfirm').value.trim();
+  if (!pinFirstTime && !/^\d{6}$/.test(old_pin)) return toast('ਪੁਰਾਣਾ 6-ਅੰਕਾਂ ਦਾ PIN ਭਰੋ', 'error');
+  if (!/^\d{6}$/.test(pin)) return toast('ਨਵਾਂ PIN 6 ਅੰਕਾਂ ਦਾ ਹੋਵੇ', 'error');
+  if (pin !== confirmPin) return toast('PIN ਮੈਚ ਨਹੀਂ', 'error');
+  if (!pinFirstTime && pin === old_pin) return toast('ਨਵਾਂ PIN ਵੱਖਰਾ ਰੱਖੋ', 'error');
 
+  const btn = document.getElementById('pinSave');
+  btn.disabled = true; btn.textContent = 'Saving...';
   const res = await api('/api/setup-pin', {
     method: 'POST', headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({ pin })
+    body: JSON.stringify(pinFirstTime ? { pin } : { old_pin, pin })
   });
+  btn.disabled = false; btn.textContent = 'Save PIN';
   if (res.ok) {
-    toast('PIN ਸੈੱਟ ਹੋ ਗਿਆ', 'success');
+    if (currentUser) currentUser.has_pin = true;
+    toast('PIN ਸੇਵ ਹੋ ਗਿਆ', 'success');
     closePinSetup();
   } else {
     toast(res.error || 'Fail', 'error');
@@ -995,7 +1244,7 @@ function startStatusPolling(orderId) {
 function showRechargeSuccess(amt) {
   document.getElementById('rcStep2').style.display = 'none';
   document.getElementById('rcStep3').style.display = 'block';
-  document.getElementById('rcSuccessAmt').textContent = '₹' + am;
+  document.getElementById('rcSuccessAmt').textContent = '₹' + amt;
 }
 
 async function copyUpiId() {
