@@ -1,5 +1,12 @@
 """
-Easy Sewa — hardened app.py (FIXED)
+Easy Sewa — hardened app.py (FULLY FIXED)
+- Async background jobs (fixes worker timeout)
+- Crypto-safe OTP
+- Kerned watermark fallback
+- CSRF protection
+- IST timezone
+- PIN lock with 423 status
+- Sheets mirror sync
 """
 
 import os, io, re, json, time, uuid, math, random, hashlib, secrets, sqlite3
@@ -484,7 +491,6 @@ WM_BAKED = b"[(                  )]TJ"
 WM_KERN_PATTERN = re.compile(
     rb"\[\s*\(\s*Not\s*\)\s*-?\d*\s*\(\s*For\s*\)\s*-?\d*\s*\(\s*Legal\s*\)\s*-?\d*\s*\(\s*Purpose\s*\)\s*\]\s*TJ"
 )
-# FIXED: str regex (was rb with ₹ — crashed on Python 3.14)
 FEE_LINE_RE = re.compile(r"(Fee\s*(?:Rs\.?|₹|:)?\s*)([\d,]+)(\s*/-)")
 TXN_RE = re.compile(rb"(Transaction\s*No\.?\s*:?\s*)([A-Za-z0-9\-/]+)")
 DATE_SLOT_RE = re.compile(rb"(\d{2}/\d{2}/\d{4})(\s*)$")
@@ -688,7 +694,7 @@ def send_otp(email, code, purpose):
         raise RuntimeError(f"email fail {r.status_code}")
 
 def issue_otp(email, purpose):
-    # FIXED: crypto-safe OTP (was random.randint)
+    # crypto-safe OTP
     code = f"{secrets.randbelow(1000000):06d}"
     exp = iso(now_ist() + timedelta(minutes=OTP_TTL_MIN))
     q("DELETE FROM otps WHERE email=? AND purpose=?", (email, purpose))
@@ -1175,7 +1181,7 @@ def telegram(secret):
     return jsonify(ok=True)
 
 # ============================================================
-# BOOT  (FIXED: module-level so gunicorn tੇ vi chalde ne)
+# BOOT — FIXED: async sheets import, module-level start
 # ============================================================
 def keepalive():
     url = _env("KEEPALIVE_URL")
@@ -1199,18 +1205,24 @@ def start_background():
             return
         _bg_started = True
 
-    # Sheets import — force= True so restart to baad DB sync ho jaye
-    try:
-        import_from_sheets(force=True)
-    except Exception as e:
-        log.warning("initial sheets import fail: %s", e)
-
-    for fn in (cleanup_rl, reap_orders, keepalive):
+    # FIXED: Sheets import in background thread (was blocking worker boot)
+    def _sheets_job():
         try:
-            t = threading.Thread(target=fn, daemon=True, name=fn.__name__)
-            t.start()
+            import_from_sheets(force=True)
         except Exception as e:
-            log.warning("thread %s start fail: %s", fn.__name__, e)
+            log.warning("initial sheets import fail: %s", e)
+
+    jobs = [
+        ("sheets_import", _sheets_job),
+        ("cleanup_rl", cleanup_rl),
+        ("reap_orders", reap_orders),
+        ("keepalive", keepalive),
+    ]
+    for name, fn in jobs:
+        try:
+            threading.Thread(target=fn, daemon=True, name=name).start()
+        except Exception as e:
+            log.warning("thread %s start fail: %s", name, e)
 
     log.info("background jobs started — db=%s", DB_PATH)
 
