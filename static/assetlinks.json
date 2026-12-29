@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "com.easysewa.app",
+        "sha256_cert_fingerprints": ["5B:42:3F:46:70:01:9E:90:27:0A:92:A4:E7:B4:FD:15:BA:ED:CC:BD:3F:8A:DA:F1:7D:E3:FB:A3:30:44:2F:DE"]
+      }
+    }]
