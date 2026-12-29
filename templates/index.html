@@ -1,272 +1,1736 @@
+<!DOCTYPE html>
+<html lang="pa">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>Easy Sewa</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/static/icon-192.png">
+<link rel="apple-touch-icon" href="/static/apple-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0057d9">
+<style>
+/* ========== GLOBAL ========== */
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+body {
+  margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  background: #f3f4f6; color: #1a1a1a; min-height: 100vh;
+}
+button { font-family: inherit; cursor: pointer; }
+input, select { font-family: inherit; }
 
+/* ========== TOP BAR ========== */
+.topbar {
+  background: linear-gradient(135deg, #0057d9, #0a84ff);
+  color: white; padding: 14px 18px;
+  display: flex; justify-content: space-between; align-items: center;
+  position: sticky; top: 0; z-index: 100;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+}
+.topbar h1 { margin: 0; font-size: 18px; font-weight: 700; }
+.topbar .user-chip {
+  background: rgba(255,255,255,0.2); padding: 6px 12px;
+  border-radius: 20px; font-size: 12px; font-weight: 600;
+}
 
-<div class="splash"><span class="logo"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg></span><b>Easy Sewa</b></div>
+/* ========== AUTH SCREENS ========== */
+.screen { display: none; min-height: calc(100vh - 56px); padding: 24px 16px; }
+.screen.active { display: block; }
 
-<button class="theme" id="themeBtn" type="button" aria-label="Dark mode"><svg class="ic" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"></path></svg></button>
+.auth-card {
+  max-width: 400px; margin: 20px auto;
+  background: white; border-radius: 20px; padding: 28px 22px;
+  box-shadow: 0 8px 30px rgba(0,0,0,0.12);
+}
+.auth-card h2 {
+  margin: 0 0 6px; text-align: center; font-size: 22px; color: #0057d9;
+}
+.auth-card .subtitle {
+  text-align: center; color: #888; font-size: 13px;
+  margin-bottom: 22px;
+}
+
+.field { margin-bottom: 14px; }
+.field label {
+  display: block; font-size: 12px; color: #555;
+  font-weight: 600; margin-bottom: 5px;
+}
+.field input {
+  width: 100%; padding: 12px 14px;
+  border: 2px solid #e5e7eb; border-radius: 10px;
+  font-size: 14px; outline: none; transition: border 0.2s;
+  background: #fafafa;
+}
+.field input:focus { border-color: #0057d9; background: #fff; }
+
+.btn-primary {
+  width: 100%; padding: 14px;
+  background: linear-gradient(135deg, #0057d9, #0a84ff);
+  color: white; border: none; border-radius: 12px;
+  font-size: 15px; font-weight: 700;
+  box-shadow: 0 6px 18px rgba(0,87,217,0.35);
+  margin-top: 6px;
+  transition: transform 0.15s;
+}
+.btn-primary:active { transform: scale(0.98); }
+.btn-primary:disabled { opacity: 0.6; cursor: not-allowed; }
+
+.btn-link {
+  display: block; text-align: center; margin-top: 14px;
+  color: #0057d9; font-size: 13px; text-decoration: none;
+  font-weight: 600; background: none; border: none; width: 100%;
+  padding: 8px;
+}
+.auth-links {
+  display: flex; justify-content: space-between;
+  margin-top: 14px; gap: 8px;
+}
+.auth-links a {
+  color: #0057d9; font-size: 12.5px; font-weight: 600;
+  text-decoration: none;
+}
+
+/* ========== DASHBOARD ========== */
+.dash-card {
+  max-width: 500px; margin: 0 auto 16px;
+  background: white; border-radius: 18px; padding: 20px;
+  box-shadow: 0 4px 14px rgba(0,0,0,0.08);
+}
+.wallet-box {
+  background: linear-gradient(135deg, #0057d9, #0a84ff);
+  color: white; padding: 22px; border-radius: 16px;
+  text-align: center; margin-bottom: 16px;
+  box-shadow: 0 6px 20px rgba(0,87,217,0.3);
+}
+.wallet-box .label { font-size: 12px; opacity: 0.85; letter-spacing: 0.5px; }
+.wallet-box .amount { font-size: 38px; font-weight: 900; margin: 6px 0; }
+.wallet-box .user-info { font-size: 12.5px; opacity: 0.9; }
+
+.dash-grid {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 12px;
+}
+.dash-btn {
+  padding: 18px 10px; border-radius: 14px;
+  background: white; border: 2px solid #e5e7eb;
+  font-size: 14px; font-weight: 700; color: #444;
+  display: flex; flex-direction: column; align-items: center;
+  gap: 8px; transition: all 0.15s;
+}
+.dash-btn:active { transform: scale(0.96); }
+.dash-btn .icon { font-size: 26px; }
+.dash-btn.recharge { border-color: #0057d9; color: #0057d9; }
+.dash-btn.pin { border-color: #f59e0b; color: #f59e0b; }
+.dash-btn.history { border-color: #0a84ff; color: #0a84ff; }
+.dash-btn.logout { border-color: #ef4444; color: #ef4444; }
+
+.section-title {
+  font-size: 15px; font-weight: 700; margin: 22px 0 12px;
+  color: #1a1a1a; padding-left: 4px;
+}
+
+/* ========== UPLOAD FORM ========== */
+.upload-box {
+  background: white; border-radius: 18px; padding: 20px;
+  max-width: 500px; margin: 0 auto;
+  box-shadow: 0 4px 14px rgba(0,0,0,0.08);
+}
+.file-drop {
+  border: 2px dashed #8cc8ff; border-radius: 14px;
+  padding: 26px 16px; text-align: center;
+  background: #f2f8ff; cursor: pointer;
+  transition: all 0.2s; margin-bottom: 14px;
+}
+.file-drop:hover { border-color: #0057d9; background: #eaf4ff; }
+.file-drop input { display: none; }
+.file-drop .icon { font-size: 42px; margin-bottom: 6px; }
+.file-drop .label { font-size: 13px; color: #0057d9; font-weight: 600; }
+.file-drop .hint { font-size: 11px; color: #888; margin-top: 4px; }
+.file-drop .filename {
+  margin-top: 10px; font-size: 12px; color: #0062e6;
+  font-weight: 600; word-break: break-all;
+}
+
+.preview-box {
+  margin-top: 14px; text-align: center;
+  background: #f9fafb; border-radius: 12px; padding: 10px;
+}
+.preview-box img {
+  max-width: 100%; border-radius: 8px;
+  box-shadow: 0 2px 10px rgba(0,0,0,0.12);
+}
+
+.pages-info {
+  background: #fef3c7; padding: 12px 14px;
+  border-radius: 10px; margin: 12px 0;
+  font-size: 13px; color: #92400e; font-weight: 600;
+  display: flex; justify-content: space-between;
+}
+
+.download-btn {
+  display: block; width: 100%; padding: 14px;
+  background: linear-gradient(135deg, #0062e6, #2f9bff);
+  color: white; border: none; border-radius: 12px;
+  font-size: 15px; font-weight: 700;
+  margin-top: 10px; text-decoration: none;
+  text-align: center;
+}
+.download-btn.receipt {
+  background: linear-gradient(135deg, #f59e0b, #fbbf24);
+}
+
+/* ========== RECHARGE MODAL ========== */
+.modal-overlay {
+  position: fixed; inset: 0;
+  background: rgba(0,0,0,0.6);
+  display: none; align-items: center; justify-content: center;
+  z-index: 9999; padding: 16px;
+  backdrop-filter: blur(4px);
+}
+.modal-overlay.active { display: flex; }
+
+.recharge-card {
+  background: #fff; border-radius: 20px;
+  width: 100%; max-width: 440px;
+  max-height: 92vh; overflow-y: auto;
+  box-shadow: 0 20px 60px rgba(0,0,0,0.35);
+  animation: rcSlideUp 0.3s ease;
+}
+@keyframes rcSlideUp {
+  from { transform: translateY(30px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
+.rc-header {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 18px 22px; border-bottom: 1px solid #eee;
+  position: sticky; top: 0; background: #fff; z-index: 10;
+  border-radius: 20px 20px 0 0;
+}
+.rc-header h2 { margin: 0; font-size: 19px; color: #1a1a1a; }
+.rc-close {
+  background: #f5f5f5; border: none; width: 34px; height: 34px;
+  border-radius: 50%; cursor: pointer; font-size: 16px; color: #666;
+  display: flex; align-items: center; justify-content: center;
+}
+
+#rcStep1, #rcStep2, #rcStep3 { padding: 20px 22px; }
+
+.rc-label {
+  font-size: 12px; color: #888; text-transform: uppercase;
+  letter-spacing: 0.6px; margin-bottom: 12px; font-weight: 700;
+}
+
+.rc-plans {
+  display: grid; grid-template-columns: repeat(2, 1fr);
+  gap: 12px; margin-bottom: 16px;
+}
+.rc-plan {
+  position: relative; padding: 20px 12px; border-radius: 14px;
+  border: 2px solid #e5e5e5; background: #fff;
+  cursor: pointer; transition: all 0.2s;
+  display: flex; flex-direction: column; align-items: center;
+  gap: 4px;
+}
+.rc-plan:active { transform: scale(0.97); }
+.rc-plan.selected {
+  border-color: #0057d9;
+  background: linear-gradient(135deg, #eaf4ff 0%, #d6eaff 100%);
+  box-shadow: 0 4px 14px rgba(0,87,217,0.25);
+}
+.rc-plan-amt { font-size: 22px; font-weight: 800; color: #1a1a1a; }
+.rc-plan.selected .rc-plan-amt { color: #0057d9; }
+.rc-plan-tag {
+  position: absolute; top: -9px; right: 8px;
+  background: #ff6b35; color: white; font-size: 9px;
+  padding: 3px 8px; border-radius: 10px; font-weight: 700;
+  letter-spacing: 0.3px;
+}
+.rc-plan-custom { border-style: dashed; border-color: #8cc8ff; }
+
+#rcCustomInput {
+  width: 100%; padding: 14px 16px; border: 2px solid #e5e5e5;
+  border-radius: 12px; font-size: 16px; margin-bottom: 16px;
+  outline: none; transition: border 0.2s;
+}
+#rcCustomInput:focus { border-color: #0057d9; }
+
+.rc-continue {
+  width: 100%; padding: 16px;
+  background: linear-gradient(135deg,#0057d9,#0a84ff);
+  color: white; border: none; border-radius: 14px;
+  font-size: 16px; font-weight: 700;
+  box-shadow: 0 6px 20px rgba(0,87,217,0.35);
+  transition: transform 0.15s;
+}
+.rc-continue:active { transform: scale(0.98); }
+
+.rc-amt-banner {
+  background: linear-gradient(135deg, #fff7ed, #fed7aa);
+  border-radius: 16px; padding: 16px; text-align: center;
+  margin-bottom: 12px; border: 2px dashed #fb923c;
+}
+.rc-amt-label {
+  font-size: 11px; color: #9a3412; font-weight: 700;
+  letter-spacing: 0.5px;
+}
+.rc-amt-value {
+  font-size: 34px; font-weight: 900; color: #c2410c;
+  margin: 4px 0;
+}
+.rc-amt-note { font-size: 10.5px; color: #9a3412; }
+
+.rc-timer {
+  text-align: center; padding: 10px; background: #fef3c7;
+  border-radius: 10px; margin-bottom: 14px;
+  font-size: 14px; color: #92400e; font-weight: 600;
+}
+
+.rc-qr-wrap { text-align: center; margin-bottom: 18px; }
+.rc-qr-wrap img {
+  width: 190px; height: 190px; padding: 10px;
+  background: #fff; border-radius: 16px;
+  border: 2px solid #e5e5e5;
+  box-shadow: 0 4px 14px rgba(0,0,0,0.1);
+}
+.rc-qr-hint { font-size: 11.5px; color: #888; margin-top: 8px; }
+
+.rc-upi-apps { margin-bottom: 14px; }
+.rc-upi-title {
+  font-size: 13px; font-weight: 700; color: #555;
+  margin-bottom: 12px; text-align: center;
+}
+.rc-upi-grid {
+  display: grid; grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+}
+.upi-app-btn {
+  background: #fff; border: 2px solid #eee; border-radius: 12px;
+  padding: 10px 4px; cursor: pointer;
+  display: flex; flex-direction: column; align-items: center;
+  gap: 4px; transition: all 0.15s;
+}
+.upi-app-btn:active { transform: scale(0.94); }
+.upi-app-btn:hover {
+  border-color: #0057d9;
+  box-shadow: 0 4px 12px rgba(0,87,217,0.18);
+}
+.upi-app-btn img { width: 32px; height: 32px; object-fit: contain; }
+.upi-app-btn span {
+  font-size: 10px; font-weight: 700; color: #444;
+  line-height: 1.2;
+}
+
+.upi-icon {
+  width: 32px; height: 32px; border-radius: 8px;
+  display: flex; align-items: center; justify-content: center;
+  font-weight: 800; font-size: 14px; color: white;
+}
+.upi-icon-gpay    { background: #4285F4; }
+.upi-icon-phonepe { background: #5f259f; }
+.upi-icon-paytm   { background: #00b9f5; }
+.upi-icon-bhim    { background: #f37021; }
+.upi-icon-amazon  { background: #ff9900; }
+.upi-icon-cred    { background: #0a0a0a; }
+.upi-icon-other   { background: #0057d9; }
+
+.rc-copy-upi {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 12px 14px; background: #f9fafb; border-radius: 12px;
+  margin-bottom: 12px; border: 1px solid #e5e7eb;
+}
+.rc-copy-label { font-size: 10.5px; color: #888; margin-bottom: 2px; }
+.rc-copy-value {
+  font-size: 13px; font-weight: 700; color: #1a1a1a;
+  font-family: 'Courier New', monospace;
+  word-break: break-all;
+}
+.rc-copy-btn {
+  padding: 8px 16px; background: #0057d9; color: white;
+  border: none; border-radius: 8px; font-size: 12px;
+  font-weight: 700; flex-shrink: 0;
+}
+
+.rc-cancel {
+  width: 100%; padding: 12px; background: #f5f5f5;
+  border: none; border-radius: 12px; color: #666;
+  font-size: 14px; font-weight: 600;
+}
+
+.rc-success { text-align: center; padding: 24px 0; }
+.rc-success-icon { font-size: 68px; margin-bottom: 12px; }
+.rc-success-title { font-size: 21px; font-weight: 800; color: #0062e6; }
+.rc-success-amt { font-size: 34px; font-weight: 900; color: #1a1a1a; margin: 8px 0; }
+.rc-success-msg { color: #888; margin-bottom: 22px; font-size: 13px; }
+.rc-success-btn {
+  width: 100%; padding: 14px;
+  background: linear-gradient(135deg,#0062e6,#2f9bff);
+  color: white; border: none; border-radius: 12px;
+  font-size: 15px; font-weight: 700;
+}
+
+/* ========== TOAST ========== */
+.toast {
+  position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
+  background: #1a1a1a; color: white; padding: 12px 20px;
+  border-radius: 10px; font-size: 13px; font-weight: 600;
+  opacity: 0; transition: opacity 0.3s; z-index: 99999;
+  max-width: 90%; text-align: center;
+}
+.toast.show { opacity: 1; }
+.toast.error { background: #dc2626; }
+.toast.success { background: #0062e6; }
+
+/* ========== MOBILE ========== */
+@media (max-width: 420px) {
+  .rc-plans { gap: 10px; }
+  .rc-plan { padding: 18px 8px; }
+  .rc-plan-amt { font-size: 20px; }
+  .rc-upi-grid { gap: 8px; }
+  .upi-app-btn { padding: 8px 4px; }
+  .upi-app-btn img, .upi-icon { width: 28px; height: 28px; font-size: 13px; }
+}
+
+/* ========== EASY SEWA THEME ========== */
+body { background: #eef5ff; color: #0b1b36; overflow-x: hidden; }
+body::before, body::after {
+  content: ""; position: fixed; z-index: -1; width: 340px; height: 340px; border-radius: 50%;
+  background: radial-gradient(circle, rgba(10,132,255,.28), transparent 68%);
+  animation: float 12s ease-in-out infinite alternate; pointer-events: none;
+}
+body::before { top: -110px; left: -120px; }
+body::after { bottom: -120px; right: -130px; animation-delay: -6s; }
+@keyframes float { to { transform: translate(60px, 45px) scale(1.15); } }
+.ic { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; vertical-align: -.15em; }
+
+.topbar { background: rgba(255,255,255,.86); color: #062a63; backdrop-filter: blur(14px); box-shadow: 0 1px 0 #d6eaff; }
+.topbar h1 { display: flex; align-items: center; gap: 10px; font-weight: 800; }
+.topbar .user-chip { background: #eaf4ff; color: #0057d9; border: 1px solid #b8dbff; }
+.logo { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 11px; background: linear-gradient(135deg,#0057d9,#4db2ff); box-shadow: 0 6px 16px rgba(0,87,217,.3); }
+.logo svg { width: 22px; height: 22px; fill: none; stroke: #fff; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.brand { display: flex; flex-direction: column; align-items: center; gap: 8px; margin-bottom: 18px; font-size: 24px; }
+.brand .logo { width: 62px; height: 62px; border-radius: 20px; animation: bob 3s ease-in-out infinite; }
+.brand .logo svg { width: 38px; height: 38px; stroke-dasharray: 24; animation: draw 1s .3s both; }
+.brand em { font-style: normal; color: #0a84ff; }
+@keyframes bob { 50% { transform: translateY(-7px); } }
+@keyframes draw { from { stroke-dashoffset: 24; } to { stroke-dashoffset: 0; } }
+
+.auth-card, .dash-card, .upload-box { border: 1px solid #e0edfc; box-shadow: 0 14px 40px rgba(6,42,99,.09); border-radius: 24px; }
+.screen.active > * { animation: rise .55s cubic-bezier(.2,.8,.2,1) both; }
+.screen.active > :nth-child(2) { animation-delay: .07s; }
+.screen.active > :nth-child(3) { animation-delay: .14s; }
+.screen.active > :nth-child(4) { animation-delay: .21s; }
+.screen.active > :nth-child(5) { animation-delay: .28s; }
+@keyframes rise { from { opacity: 0; transform: translateY(26px) scale(.97); } }
+
+.field input, #rcCustomInput { background: #f7faff; border: 1.5px solid #d7e7fa; border-radius: 13px; transition: .25s; }
+.field input:focus, #rcCustomInput:focus { box-shadow: 0 0 0 4px rgba(10,132,255,.16); transform: translateY(-1px); }
+
+.btn-primary, .rc-continue, .download-btn, .rc-success-btn, .rc-copy-btn, .dash-btn, .rc-plan, .upi-app-btn { position: relative; overflow: hidden; }
+.rc-plan { overflow: visible; }
+.btn-primary, .rc-continue, .download-btn, .rc-success-btn { border-radius: 15px; transition: transform .2s, box-shadow .2s; }
+.btn-primary:hover, .rc-continue:hover, .download-btn:hover, .rc-success-btn:hover { transform: translateY(-2px); box-shadow: 0 12px 26px rgba(0,87,217,.35); }
+.btn-primary:active, .rc-continue:active, .download-btn:active { transform: scale(.97); }
+.btn-primary::after, .rc-continue::after, .download-btn::after {
+  content: ""; position: absolute; top: 0; bottom: 0; left: -60%; width: 40%;
+  background: linear-gradient(100deg, transparent, rgba(255,255,255,.45), transparent);
+  transform: skewX(-20deg); animation: shine 3.2s ease-in-out infinite; pointer-events: none;
+}
+@keyframes shine { 0%,55% { left: -60%; } 100% { left: 130%; } }
+.btn-primary:disabled::after { animation-duration: 1s; }
+.ripple { position: absolute; border-radius: 50%; background: rgba(77,178,255,.4); transform: scale(0); animation: ripple .6s ease-out forwards; pointer-events: none; }
+@keyframes ripple { to { transform: scale(2.6); opacity: 0; } }
+
+.wallet-box { position: relative; overflow: hidden; background: linear-gradient(135deg,#062a63,#0057d9,#0a84ff,#0057d9); background-size: 300% 300%; animation: flow 8s ease infinite; border-radius: 24px; }
+.wallet-box::after { content: ""; position: absolute; width: 180px; height: 180px; right: -50px; top: -70px; border-radius: 50%; border: 28px solid rgba(255,255,255,.09); }
+@keyframes flow { 50% { background-position: 100% 100%; } }
+
+.dash-btn { border: 1.5px solid #d7e7fa; border-radius: 18px; background: linear-gradient(180deg,#fff,#f3f8ff); transition: .25s; }
+.dash-btn:hover { transform: translateY(-4px); box-shadow: 0 12px 24px rgba(0,87,217,.16); border-color: #0a84ff; }
+.dash-btn .icon { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 15px; background: #d6eaff; color: #0057d9; transition: .25s; }
+.dash-btn:hover .icon { transform: rotate(-8deg) scale(1.1); }
+.dash-btn.recharge, .dash-btn.pin { border-color: #d7e7fa; color: #0a3d8f; }
+.dash-btn.logout { flex-direction: row; justify-content: center; border-color: #fecaca; background: #fff; }
+.dash-btn.logout .icon { background: none; color: #ef4444; width: auto; height: auto; }
+.section-title { max-width: 500px; margin-left: auto; margin-right: auto; color: #062a63; }
+
+.file-drop { border-width: 2px; border-radius: 18px; }
+.file-drop:hover { transform: translateY(-2px); }
+.file-drop .icon { color: #0071f0; animation: bob 2.4s ease-in-out infinite; }
+.pages-info { background: #eaf4ff; color: #0a3d8f; border: 1px solid #b8dbff; }
+.download-btn.receipt { background: #fff; color: #0057d9; border: 2px solid #0a84ff; }
+
+.rc-header h2, .rc-success-title { color: #0a3d8f; }
+.rc-plan-tag { background: #062a63; }
+.rc-plan:hover { transform: translateY(-3px); border-color: #0a84ff; }
+.rc-amt-banner { background: linear-gradient(135deg,#eaf4ff,#d6eaff); border-color: #0a84ff; }
+.rc-amt-label, .rc-amt-note, .rc-amt-value { color: #0a3d8f; }
+.rc-timer { background: #eef6ff; color: #0a3d8f; animation: pulse 2s ease-in-out infinite; }
+@keyframes pulse { 50% { box-shadow: 0 0 0 6px rgba(10,132,255,.14); } }
+.rc-success-icon svg { width: 90px; height: 90px; fill: none; stroke: #0a84ff; stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; }
+.rc-success-icon circle { stroke-dasharray: 151; animation: circ .7s ease both; }
+.rc-success-icon path { stroke-dasharray: 32; stroke-dashoffset: 32; animation: tick .4s .6s ease forwards; }
+@keyframes circ { from { stroke-dashoffset: 151; } }
+@keyframes tick { to { stroke-dashoffset: 0; } }
+
+.toast { bottom: 24px; border-radius: 14px; background: #062a63; pointer-events: none; transform: translate(-50%, 20px); transition: .35s cubic-bezier(.2,1.4,.4,1); }
+.toast.show { transform: translate(-50%, 0); }
+.toast.error { background: #dc2626; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; animation-delay: 0s !important; transition-duration: .01ms !important; }
+}
+
+/* ========== ULTRA ========== */
+.splash { position: fixed; inset: 0; z-index: 100000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; background: linear-gradient(145deg,#031636,#0057d9); color: #fff; font-size: 28px; pointer-events: none; animation: bye .5s 1.3s forwards; }
+.splash .logo { width: 84px; height: 84px; border-radius: 26px; animation: pop .7s cubic-bezier(.2,1.6,.4,1) both; }
+.splash .logo svg { width: 52px; height: 52px; stroke-dasharray: 24; animation: draw .7s .4s both; }
+.splash i { width: 150px; height: 4px; border-radius: 4px; background: linear-gradient(90deg,#8cc8ff 50%,rgba(255,255,255,.2) 50%) 100% 0 / 200% 100%; animation: load 1.2s forwards; }
+@keyframes pop { from { transform: scale(0) rotate(-40deg); } }
+@keyframes load { to { background-position: 0 0; } }
+@keyframes bye { to { opacity: 0; visibility: hidden; } }
+.wallet-box { transition: transform .2s; }
+.steps { display: flex; list-style: none; padding: 0; margin: 0 0 18px; counter-reset: s; }
+.steps li { flex: 1; text-align: center; font-size: 11.5px; font-weight: 700; color: #8b9bb4; counter-increment: s; position: relative; }
+.steps li::before { content: counter(s); display: grid; place-items: center; width: 30px; height: 30px; margin: 0 auto 6px; border-radius: 50%; background: #e4eefb; position: relative; z-index: 1; transition: .4s; }
+.steps li + li::after { content: ""; position: absolute; top: 14px; right: 50%; width: 100%; height: 3px; background: #e4eefb; transition: .4s; }
+.steps li.on { color: #0057d9; }
+.steps li.on::before { background: linear-gradient(135deg,#0057d9,#4db2ff); color: #fff; box-shadow: 0 0 0 5px rgba(10,132,255,.15); }
+.steps li.on::after { background: #0a84ff; }
+.file-drop.over { transform: scale(1.04); border-color: #0057d9; background: #d6eaff; }
+.eye { position: absolute; right: 8px; bottom: 8px; border: 0; background: #e6f1ff; color: #0057d9; border-radius: 8px; padding: 5px 9px; font-size: 11px; font-weight: 700; }
+.field.has-eye { position: relative; }
+.field.has-eye input { padding-right: 68px; }
+.dots { display: flex; justify-content: center; gap: 10px; margin-top: 9px; }
+.dots i { width: 11px; height: 11px; border-radius: 50%; border: 2px solid #b8dbff; transition: .25s cubic-bezier(.2,2,.4,1); }
+.dots i.on { background: #0071f0; border-color: #0071f0; transform: scale(1.3); }
+.confetti { position: fixed; top: -12px; width: 9px; height: 14px; z-index: 100001; pointer-events: none; animation: fall 2.2s ease-in forwards; }
+@keyframes fall { to { transform: translateY(105vh) rotate(720deg); opacity: .3; } }
+@media (min-width: 900px) {
+  #screenDash.active { display: grid; grid-template-columns: 380px 500px; grid-template-rows: auto auto auto 1fr; justify-content: center; align-items: start; column-gap: 24px; }
+  #screenDash > * { grid-column: 1; width: 100%; margin-top: 0 !important; }
+  #screenDash > .section-title { display: none; }
+  #screenDash > .upload-box { grid-column: 2; grid-row: 1 / span 4; }
+}
+@media (prefers-reduced-motion: reduce) { .splash { display: none; } .confetti { display: none; } }
+
+/* ========== iOS LIQUID GLASS ========== */
+:root {
+  --glass: linear-gradient(145deg, rgba(255,255,255,.72), rgba(255,255,255,.34));
+  --rim: inset 0 1.5px 1px rgba(255,255,255,.95), inset 0 -1px 1px rgba(255,255,255,.5), inset 0 0 22px rgba(255,255,255,.35);
+  --frost: blur(26px) saturate(190%);
+}
+body { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", Inter, "Segoe UI", Roboto, sans-serif; background: linear-gradient(160deg,#f7fbff,#dcebff 55%,#eef6ff) fixed; letter-spacing: -.01em; }
+body::before, body::after { display: none; }
+.orbs { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
+.orbs i { position: absolute; border-radius: 50%; filter: blur(6px); animation: float 11s ease-in-out infinite alternate; }
+.orbs i:nth-child(1) { width: 300px; height: 300px; top: -60px; left: -90px; background: linear-gradient(135deg,#0a84ff,#7fd0ff); }
+.orbs i:nth-child(2) { width: 260px; height: 260px; top: 45%; right: -110px; background: linear-gradient(135deg,#8ecbff,#2457e6); animation-delay: -4s; }
+.orbs i:nth-child(3) { width: 220px; height: 220px; bottom: -60px; left: 8%; background: linear-gradient(135deg,#4fd8ff,#0a6cff); animation-delay: -8s; }
+
+.auth-card, .dash-card, .upload-box, .recharge-card, .dock, .topbar, .hero li {
+  background: var(--glass); backdrop-filter: var(--frost); -webkit-backdrop-filter: var(--frost);
+  border: 1px solid rgba(255,255,255,.75); box-shadow: var(--rim), 0 20px 50px rgba(10,60,140,.14);
+}
+.auth-card, .dash-card, .upload-box { border-radius: 32px; }
+.auth-card:hover, .dash-card:hover, .upload-box:hover { background-image: radial-gradient(420px circle at var(--mx,50%) var(--my,0%), rgba(255,255,255,.65), transparent 45%), var(--glass); }
+.topbar { top: 10px; margin: 10px 12px 0; border-radius: 26px; padding: 10px 14px; }
+
+.field input, #rcCustomInput, .file-drop, .rc-copy-upi, .preview-box, .rc-timer, .pages-info, .rc-amt-banner {
+  background: rgba(255,255,255,.5); box-shadow: inset 0 2px 6px rgba(10,60,140,.07); border-radius: 18px;
+}
+.field input:focus { background: rgba(255,255,255,.92); }
+.btn-primary, .rc-continue, .download-btn, .rc-success-btn, .rc-copy-btn {
+  border-radius: 999px; background: linear-gradient(180deg,#3da2ff,#006ae6) !important; color: #fff;
+  border: 1px solid rgba(255,255,255,.45); box-shadow: inset 0 2px 2px rgba(255,255,255,.5), inset 0 -3px 8px rgba(0,30,100,.28), 0 12px 26px rgba(0,100,230,.32);
+}
+.download-btn.receipt { background: rgba(255,255,255,.65) !important; color: #0057d9; }
+.dash-btn, .rc-plan, .upi-app-btn, .rc-close, .rc-cancel {
+  background: var(--glass); box-shadow: var(--rim), 0 8px 18px rgba(10,60,140,.1); border: 1px solid rgba(255,255,255,.85);
+}
+.dash-btn { border-radius: 26px; }
+.dash-btn .icon { background: linear-gradient(180deg,#57b0ff,#0068e0); color: #fff; box-shadow: inset 0 2px 2px rgba(255,255,255,.5), 0 8px 16px rgba(0,100,230,.3); border-radius: 17px; }
+.dash-btn.logout .icon { background: none; box-shadow: none; color: #ef4444; }
+.rc-plan.selected { background: linear-gradient(180deg,#e3f1ff,#bfdcff); border-color: #0a84ff; }
+.rc-header { background: transparent; border-bottom-color: rgba(10,60,140,.08); }
+.recharge-card { background: linear-gradient(145deg, rgba(255,255,255,.9), rgba(235,244,255,.78)); border-radius: 34px; }
+.modal-overlay { background: rgba(6,30,70,.32); backdrop-filter: blur(10px) saturate(140%); }
+.wallet-box { border-radius: 32px; text-align: left; padding: 28px 26px; border: 1px solid rgba(255,255,255,.45); box-shadow: inset 0 2px 2px rgba(255,255,255,.45), inset 0 -10px 30px rgba(0,20,80,.3), 0 24px 45px rgba(0,87,217,.38); background-image: linear-gradient(135deg,#03296b,#0057d9,#35a7ff,#0057d9); }
+.wallet-box .amount { font-size: 46px; letter-spacing: -.03em; }
+.brand .logo, .logo { border-radius: 30%; box-shadow: inset 0 2px 2px rgba(255,255,255,.55), 0 10px 22px rgba(0,100,230,.35); }
+
+.hero { display: none; }
+.hero h2 { font-size: 54px; line-height: 1.15; margin: 0 0 16px; color: #062a63; }
+.hero em { font-style: normal; background: linear-gradient(90deg,#0057d9,#35b6ff); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.hero p { font-size: 17px; color: #4a5d7e; }
+.hero ul { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 12px; margin-top: 26px; }
+.hero li { padding: 12px 18px; border-radius: 999px; font-weight: 700; font-size: 14px; color: #0057d9; }
+
+.dock { display: none; position: fixed; left: 14px; right: 14px; bottom: calc(12px + env(safe-area-inset-bottom)); max-width: 440px; margin: auto; z-index: 500; border-radius: 999px; padding: 6px; }
+.dock button { flex: 1; border: 0; background: none; border-radius: 999px; padding: 8px 0; color: #4a5d7e; font-size: 10.5px; font-weight: 700; display: flex; flex-direction: column; align-items: center; gap: 3px; transition: .3s cubic-bezier(.2,1.6,.4,1); }
+.dock button .ic { font-size: 21px; }
+.dock button.on { background: rgba(255,255,255,.85); color: #0057d9; box-shadow: var(--rim), 0 4px 12px rgba(10,60,140,.15); }
+.dock button:active { transform: scale(1.15); }
+.toast { bottom: 100px; }
+
+@media (max-width: 899px) {
+  body:has(#screenDash.active) .dock { display: flex; }
+  #screenDash { padding-bottom: 110px; }
+  #screenDash > .dash-card:last-child { display: none; }
+  .modal-overlay { align-items: flex-end; padding: 8px; }
+}
+@media (min-width: 900px) {
+  #screenLogin.active { display: grid; grid-template-columns: 500px 420px; justify-content: center; align-items: center; gap: 60px; }
+  #screenLogin .auth-card { width: 100%; }
+  .hero { display: block; }
+  .topbar { max-width: 904px; margin-left: auto; margin-right: auto; }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .auth-card, .dash-card, .upload-box, .dock, .topbar { background: #fff; } }
+
+/* ========== POWER PACK ========== */
+.greet { font-size: 15px; font-weight: 700; margin-bottom: 14px; }
+.theme { position: fixed; right: 16px; top: 16px; z-index: 600; width: 40px; height: 40px; border-radius: 50%; border: 1px solid rgba(255,255,255,.6); background: var(--glass); backdrop-filter: var(--frost); -webkit-backdrop-filter: var(--frost); box-shadow: var(--rim), 0 8px 20px rgba(10,60,140,.18); color: #0057d9; font-size: 19px; display: grid; place-items: center; transition: transform .4s; }
+.theme:active { transform: rotate(180deg) scale(1.15); }
+body:has(#screenDash.active) .topbar { padding-right: 62px; }
+body:has(#screenDash.active) .theme { top: 20px; position: absolute; }
+@media (min-width: 900px) { body:has(#screenDash.active) .theme { right: calc(50% - 440px); } }
+.loader { position: fixed; inset: 0; z-index: 20000; display: none; place-items: center; background: rgba(6,30,70,.35); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+.loader.show { display: grid; }
+.loader > div { display: flex; flex-direction: column; align-items: center; gap: 18px; padding: 32px 38px; border-radius: 32px; background: rgba(255,255,255,.88); color: #062a63; box-shadow: 0 30px 70px rgba(0,30,90,.3); }
+.loader i { width: 66px; height: 66px; border-radius: 50%; background: conic-gradient(transparent 10%, #35b6ff, #0057d9); -webkit-mask: radial-gradient(circle, transparent 57%, #000 59%); mask: radial-gradient(circle, transparent 57%, #000 59%); animation: spin .9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.auth-card { position: relative; isolation: isolate; }
+.auth-card::before { content: ""; position: absolute; inset: -2px; border-radius: inherit; padding: 2px; background: conic-gradient(from var(--a), transparent 60%, #35b6ff, #0057d9, transparent 92%); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; animation: orbit 4s linear infinite; pointer-events: none; }
+@property --a { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+@keyframes orbit { to { --a: 360deg; } }
+
+/* ========== DARK ========== */
+body.dark { --glass: linear-gradient(145deg, rgba(40,70,125,.62), rgba(14,28,60,.48)); --rim: inset 0 1px 1px rgba(255,255,255,.2), inset 0 0 22px rgba(90,150,255,.08); background: linear-gradient(160deg,#030a18,#08204a 55%,#040e24) fixed; color: #eaf3ff; color-scheme: dark; }
+body.dark .orbs i { opacity: .6; }
+body.dark :is(.auth-card, .dash-card, .upload-box, .dock, .topbar, .hero li, .dash-btn, .rc-plan, .upi-app-btn, .rc-close, .rc-cancel) { border-color: rgba(160,200,255,.2); }
+body.dark .recharge-card, body.dark .loader > div { background: #0d1f42; color: #eaf3ff; }
+body.dark :is(input, .file-drop, .rc-copy-upi, .preview-box, .rc-timer, .pages-info, .rc-amt-banner, .download-btn.receipt) { background: rgba(5,15,38,.55) !important; color: #eaf3ff; border-color: rgba(120,170,255,.28); }
+body.dark :is(h2, h1, .hero h2, .section-title, .dash-btn, .rc-plan-amt, .rc-copy-value, .rc-success-amt, .field label, .hero p, .subtitle, .brand b, .rc-upi-title, .upi-app-btn span) { color: #eaf3ff; }
+body.dark :is(.rc-amt-value, .rc-amt-label, .rc-amt-note, .hero li, .auth-links a, .btn-link, .file-drop .label, .dock button, .steps li.on) { color: #7cc0ff; }
+body.dark :is(.dock button.on, .rc-plan.selected, .topbar .user-chip, .eye) { background: rgba(80,150,255,.28); color: #fff; }
+body.dark .dash-btn.logout { background: rgba(120,20,30,.25); color: #ff8b8b; }
+body.dark .theme { color: #ffd66b; }
+
+/* ========== APP ========== */
+.install { position: fixed; left: 12px; right: 12px; bottom: 90px; max-width: 420px; margin: auto; z-index: 9000; display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 26px; background: #fff; color: #062a63; box-shadow: 0 20px 50px rgba(0,30,90,.3); animation: rise .5s both; }
+.install[hidden] { display: none; }
+.install img { width: 46px; height: 46px; }
+.install span { flex: 1; display: flex; flex-direction: column; }
+.install button { border: 0; border-radius: 99px; padding: 10px 16px; background: #0a84ff; color: #fff; font-weight: 700; }
+.install #installNo { background: none; color: #8b9bb4; padding: 8px; }
+@media (display-mode: standalone) { .topbar { top: max(10px, env(safe-area-inset-top)); } }
+
+/* ========== PROTECT + APK ========== */
+body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: pan-x pan-y; }
+input, textarea, .rc-copy-value { -webkit-user-select: text; user-select: text; }
+img { -webkit-user-drag: none; pointer-events: none; }
+.apk { display: flex; align-items: center; justify-content: center; gap: 8px; max-width: 500px; margin: 14px auto 0; padding: 13px; border-radius: 999px; font-weight: 700; font-size: 14px; text-decoration: none; color: #0057d9; background: rgba(255,255,255,.65); border: 1.5px solid #0a84ff; }
+.apk[hidden] { display: none; }
+body.dark .apk { background: rgba(5,15,38,.55); color: #7cc0ff; }
+@media (min-width: 900px) { #screenDash > .apk { grid-row: 4; align-self: start; } }
+</style>
+</head>
+<body>
+<div class="splash" aria-hidden="true"><span class="logo"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><b>Easy Sewa</b><i></i></div>
+
+<button class="theme" id="themeBtn" type="button" aria-label="Dark mode"><svg class="ic" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 0 1 20 14.5z"/></svg></button>
 <div class="loader" id="loader" role="status"><div><i></i><b id="loaderText"></b></div></div>
 
-<div class="install" id="install" hidden=""><img src="/static/icon-192.png" alt=""><span><b>Easy Sewa App</b><small>ਫ਼ੋਨ ਵਿੱਚ ਇੰਸਟਾਲ ਕਰੋ</small></span><button id="installBtn" type="button">Install</button><button id="installNo" type="button">✕</button></div>
+<div class="install" id="install" hidden><img src="/static/icon-192.png" alt=""><span><b>Easy Sewa App</b><small>ਫ਼ੋਨ ਵਿੱਚ ਇੰਸਟਾਲ ਕਰੋ</small></span><button id="installBtn" type="button">Install</button><button id="installNo" type="button" aria-label="Close">✕</button></div>
 
-<div class="topbar" id="topbar" style="display:none">
-  <h1><span class="logo"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg></span>Easy Sewa</h1>
+<!-- ========== TOP BAR ========== -->
+<div class="topbar" id="topbar" style="display:none;">
+  <h1><span class="logo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>Easy Sewa</h1>
   <div class="user-chip" id="userChip">—</div>
 </div>
 
-
+<!-- ========== LOGIN SCREEN ========== -->
 <div class="screen active" id="screenLogin">
   <section class="hero">
     <h2>ਹਰ ਸੇਵਾ,<br><em>ਹੁਣ ਆਸਾਨ।</em></h2>
     <p>PDF ਅੱਪਲੋਡ ਕਰੋ, ਪ੍ਰੀਵਿਊ ਦੇਖੋ ਤੇ ਡਾਊਨਲੋਡ ਕਰੋ।</p>
-    <ul><li>PDF Preview</li><li>UPI Recharge</li><li>6-Digit PIN</li></ul>
+    <ul><li><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg> PDF Preview</li><li><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h12v4M3 7v11a2 2 0 0 0 2 2h15V9H5a2 2 0 0 1-2-2z"/></svg> UPI Recharge</li><li><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg> 6-Digit PIN</li></ul>
   </section>
   <div class="auth-card">
-    <div class="brand"><span class="logo"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg></span><b>Easy <em>Sewa</em></b></div>
+    <div class="brand"><span class="logo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><b>Easy <em>Sewa</em></b></div>
     <h2>Login</h2>
     <div class="subtitle">Easy Sewa ਵਿੱਚ ਤੁਹਾਡਾ ਸਵਾਗਤ ਹੈ</div>
     <div class="field">
       <label>Mobile / Gmail</label>
-      <input type="text" id="loginId" placeholder="9876543210 ਜਾਂ name@gmail.com" autocomplete="username">
+      <input type="text" id="loginId" placeholder="9876543210 ਜਾਂ name@gmail.com">
     </div>
-    <div class="field has-eye">
+    <div class="field">
       <label>Password</label>
-      <input type="password" id="loginPwd" placeholder="ਪਾਸਵਰਡ" autocomplete="current-password">
-      <button type="button" class="eye">Show</button>
+      <input type="password" id="loginPwd" placeholder="ਪਾਸਵਰਡ">
     </div>
-    <button class="btn-primary" id="loginBtn">Login</button>
+    <button class="btn-primary" onclick="doLogin()">Login</button>
     <div class="auth-links">
-      <a href="#" id="toRegister">Register</a>
-      <a href="#" id="toForgot">Forgot Password?</a>
+      <a href="#" onclick="showScreen('screenRegister');return false;">Register</a>
+      <a href="#" onclick="showScreen('screenForgot');return false;">Forgot Password?</a>
     </div>
-    <a class="apk" href="/static/EasySewa.apk" download="EasySewa.apk" hidden=""><svg class="ic" viewBox="0 0 24 24"><path d="M12 4v12M7 11l5 5 5-5M4 20h16"></path></svg> Download Android App</a>
+    <a class="apk" href="/static/EasySewa.apk" download="EasySewa.apk" hidden><svg class="ic" viewBox="0 0 24 24"><path d="M12 4v12M7 11l5 5 5-5M4 20h16"/></svg> Download Android App</a>
   </div>
 </div>
 
-
+<!-- ========== REGISTER SCREEN ========== -->
 <div class="screen" id="screenRegister">
   <div class="auth-card">
-    <div class="brand"><span class="logo"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg></span><b>Easy <em>Sewa</em></b></div>
+    <div class="brand"><span class="logo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><b>Easy <em>Sewa</em></b></div>
     <h2>Register</h2>
     <div class="subtitle">ਨਵਾਂ ਖਾਤਾ ਬਣਾਓ</div>
     <div class="field"><label>Full Name</label><input id="regName" placeholder="ਤੁਹਾਡਾ ਨਾਮ"></div>
     <div class="field"><label>Father Name</label><input id="regFather" placeholder="ਪਿਤਾ ਦਾ ਨਾਮ"></div>
-    <div class="field"><label>Mobile</label><input id="regMobile" placeholder="10-ਅੰਕਾਂ ਦਾ ਮੋਬਾਈਲ" maxlength="10" inputmode="numeric"></div>
-    <div class="field"><label>Gmail</label><input id="regGmail" placeholder="name@gmail.com" inputmode="email"></div>
+    <div class="field"><label>Mobile</label><input id="regMobile" placeholder="10-ਅੰਕਾਂ ਦਾ ਮੋਬਾਈਲ" maxlength="10"></div>
+    <div class="field"><label>Gmail</label><input id="regGmail" placeholder="name@gmail.com"></div>
     <div class="field"><label>Address</label><input id="regAddress" placeholder="ਪਤਾ"></div>
-    <div class="field has-eye"><label>Password</label><input id="regPwd" type="password" placeholder="ਘੱਟੋ-ਘੱਟ 8 ਅੱਖਰ"><button type="button" class="eye">Show</button></div>
-    <button class="btn-primary" id="regBtn">Register</button>
-    <button class="btn-link" id="regBack">← Back to Login</button>
+    <div class="field"><label>Password</label><input id="regPwd" type="password" placeholder="ਘੱਟੋ-ਘੱਟ 8 ਅੱਖਰ"></div>
+    <button class="btn-primary" onclick="doRegister()">Register</button>
+    <button class="btn-link" onclick="showScreen('screenLogin')">← Back to Login</button>
   </div>
 </div>
 
-
+<!-- ========== VERIFY OTP SCREEN ========== -->
 <div class="screen" id="screenVerify">
   <div class="auth-card">
-    <div class="brand"><span class="logo"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg></span><b>Easy <em>Sewa</em></b></div>
+    <div class="brand"><span class="logo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><b>Easy <em>Sewa</em></b></div>
     <h2>Verify Email</h2>
     <div class="subtitle" id="verifySubtitle">OTP ਤੁਹਾਡੀ ਈਮੇਲ 'ਤੇ ਭੇਜਿਆ ਗਿਆ ਹੈ</div>
-    <div class="field"><label>OTP</label><input id="verifyOtp" placeholder="6-ਅੰਕਾਂ ਦਾ ਕੋਡ" maxlength="6" inputmode="numeric"></div>
-    <button class="btn-primary" id="verifyBtn">Verify</button>
-    <button class="btn-link" id="resendBtn">OTP ਦੁਬਾਰਾ ਭੇਜੋ</button>
-    <button class="btn-link" id="verifyBack">← Back</button>
+    <div class="field"><label>OTP</label><input id="verifyOtp" placeholder="6-ਅੰਕਾਂ ਦਾ ਕੋਡ" maxlength="6"></div>
+    <button class="btn-primary" onclick="doVerifyEmail()">Verify</button>
+    <button class="btn-link" onclick="doResendOtp()">OTP ਦੁਬਾਰਾ ਭੇਜੋ</button>
+    <button class="btn-link" onclick="showScreen('screenLogin')">← Back</button>
   </div>
 </div>
 
-
+<!-- ========== FORGOT PASSWORD ========== -->
 <div class="screen" id="screenForgot">
   <div class="auth-card">
-    <div class="brand"><span class="logo"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg></span><b>Easy <em>Sewa</em></b></div>
+    <div class="brand"><span class="logo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><b>Easy <em>Sewa</em></b></div>
     <h2>Forgot Password</h2>
     <div class="subtitle">ਈਮੇਲ ਭੇਜੋ, OTP ਮਿਲੇਗਾ</div>
-    <div class="field"><label>Gmail</label><input id="forgotEmail" placeholder="name@gmail.com" inputmode="email"></div>
-    <button class="btn-primary" id="forgotBtn">Send OTP</button>
-    <button class="btn-link" id="forgotBack">← Back to Login</button>
+    <div class="field"><label>Gmail</label><input id="forgotEmail" placeholder="name@gmail.com"></div>
+    <button class="btn-primary" onclick="doForgotPassword()">Send OTP</button>
+    <button class="btn-link" onclick="showScreen('screenLogin')">← Back to Login</button>
   </div>
 </div>
 
-
+<!-- ========== RESET PASSWORD ========== -->
 <div class="screen" id="screenReset">
   <div class="auth-card">
-    <div class="brand"><span class="logo"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg></span><b>Easy <em>Sewa</em></b></div>
+    <div class="brand"><span class="logo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><b>Easy <em>Sewa</em></b></div>
     <h2>Reset Password</h2>
     <div class="subtitle">OTP ਅਤੇ ਨਵਾਂ ਪਾਸਵਰਡ ਭਰੋ</div>
-    <div class="field"><label>OTP</label><input id="resetOtp" placeholder="6-ਅੰਕਾਂ ਦਾ ਕੋਡ" maxlength="6" inputmode="numeric"></div>
-    <div class="field has-eye"><label>New Password</label><input id="resetPwd" type="password" placeholder="ਨਵਾਂ ਪਾਸਵਰਡ"><button type="button" class="eye">Show</button></div>
-    <button class="btn-primary" id="resetBtn">Reset</button>
-    <button class="btn-link" id="resetBack">← Back to Login</button>
+    <div class="field"><label>OTP</label><input id="resetOtp" placeholder="6-ਅੰਕਾਂ ਦਾ ਕੋਡ" maxlength="6"></div>
+    <div class="field"><label>New Password</label><input id="resetPwd" type="password" placeholder="ਨਵਾਂ ਪਾਸਵਰਡ"></div>
+    <button class="btn-primary" onclick="doResetPassword()">Reset</button>
+    <button class="btn-link" onclick="showScreen('screenLogin')">← Back to Login</button>
   </div>
 </div>
 
-
+<!-- ========== DASHBOARD ========== -->
 <div class="screen" id="screenDash">
-  <div class="dash-card" style="padding:0;background:none;box-shadow:none;border:0">
+  <div class="dash-card" style="padding:0;background:none;box-shadow:none;border:0;">
     <div class="wallet-box">
-      <div class="greet" id="greet">ਸਤਿ ਸ੍ਰੀ ਅਕਾਲ 🙏</div>
+      <div class="greet" id="greet"></div>
       <div class="label">WALLET BALANCE</div>
       <div class="amount" id="walletAmt">₹0</div>
       <div class="user-info" id="walletUser">—</div>
     </div>
   </div>
 
-  <div class="banner" id="unmatchedBanner" hidden=""></div>
-
   <div class="dash-card">
     <div class="dash-grid">
-      <button class="dash-btn recharge" id="btnRecharge"><span class="icon"><svg class="ic" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h12v4M3 7v11a2 2 0 0 0 2 2h15V9H5a2 2 0 0 1-2-2z"></path><path d="M16 14.5h.5"></path></svg></span><span>Recharge</span></button>
-      <button class="dash-btn pin" id="btnPin"><span class="icon"><svg class="ic" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg></span><span>PIN ਬਦਲੋ</span></button>
-      <button class="dash-btn history" id="btnHistory"><span class="icon"><svg class="ic" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7"></path><path d="M3 4v5h5"></path><path d="M12 8v4l3 2"></path></svg></span><span>History</span></button>
-      <button class="dash-btn logout" id="btnLogout"><span class="icon"><svg class="ic" viewBox="0 0 24 24"><path d="M10 4H5v16h5M15 8l4 4-4 4M19 12H9"></path></svg></span><span>Logout</span></button>
+      <button class="dash-btn recharge" onclick="openRecharge()">
+        <span class="icon"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h12v4M3 7v11a2 2 0 0 0 2 2h15V9H5a2 2 0 0 1-2-2z"/><path d="M16 14.5h.5"/></svg></span><span>Recharge</span>
+      </button>
+      <button class="dash-btn pin" onclick="openPinSetup()">
+        <span class="icon"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></span><span>PIN ਬਦਲੋ</span>
+      </button>
     </div>
   </div>
 
-  <a class="apk" href="/static/EasySewa.apk" download="EasySewa.apk" hidden=""><svg class="ic" viewBox="0 0 24 24"><path d="M12 4v12M7 11l5 5 5-5M4 20h16"></path></svg> Download Android App</a>
+  <a class="apk" href="/static/EasySewa.apk" download="EasySewa.apk" hidden><svg class="ic" viewBox="0 0 24 24"><path d="M12 4v12M7 11l5 5 5-5M4 20h16"/></svg> Download Android App</a>
 
-  <div class="section-title">📄 ਡਾਕੂਮੈਂਟ ਅੱਪਲੋਡ ਕਰੋ</div>
+  <div class="section-title"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg> ਡਾਕੂਮੈਂਟ ਅੱਪਲੋਡ ਕਰੋ</div>
 
   <div class="upload-box">
     <ol class="steps" id="steps"><li class="on">Upload</li><li>Preview</li><li>Download</li></ol>
-    <div class="file-drop" id="fileDrop">
-      <input type="file" id="pdfInput" accept="application/pdf">
-      <div class="icon"><svg class="ic" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"></path></svg></div>
+    <div class="file-drop" onclick="document.getElementById('pdfInput').click()">
+      <input type="file" id="pdfInput" accept=".pdf" onchange="onPdfSelected(this)">
+      <div class="icon"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg></div>
       <div class="label">PDF ਫਾਈਲ ਚੁਣੋ</div>
-      <div class="hint">QR ਵਾਲੀ PDF · ਵੱਧ ਤੋਂ ਵੱਧ 60MB</div>
+      <div class="hint">QR ਵਾਲੀ PDF ਫਾਈਲ</div>
       <div class="filename" id="fileName"></div>
     </div>
 
-    <div class="field"><label>Applicant Name</label><input id="applicantName" placeholder="ਬਿਨੈਕਾਰ ਦਾ ਨਾਮ"></div>
-    <div class="field"><label>Applicant Mobile</label><input id="applicantMobile" placeholder="10-ਅੰਕਾਂ ਦਾ ਮੋਬਾਈਲ" maxlength="10" inputmode="numeric"></div>
-    <div class="field"><label>6-Digit PIN</label><input id="uploadPin" type="password" placeholder="PIN" maxlength="6" inputmode="numeric"><div class="dots"><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
+    <div class="field">
+      <label>Applicant Name</label>
+      <input id="applicantName" placeholder="ਬਿਨੈਕਾਰ ਦਾ ਨਾਮ">
+    </div>
+    <div class="field">
+      <label>Applicant Mobile</label>
+      <input id="applicantMobile" placeholder="10-ਅੰਕਾਂ ਦਾ ਮੋਬਾਈਲ" maxlength="10">
+    </div>
+    <div class="field">
+      <label>6-Digit PIN</label>
+      <input id="uploadPin" type="password" placeholder="PIN" maxlength="6" inputmode="numeric">
+    </div>
 
-    <button class="btn-primary" id="previewBtn">Preview</button>
+    <button class="btn-primary" onclick="doPreview()">Preview</button>
 
-    <div id="previewResult" style="display:none">
-      <div class="pages-info" id="pagesInfo">
+    <div id="previewResult" style="display:none;">
+      <div class="pages-info">
         <span>📑 Pages: <b id="prevPages">0</b></span>
         <span>💸 Cost: <b id="prevCost">₹0</b></span>
       </div>
-      <div class="preview-box"><img id="previewImg" alt="Preview"></div>
-      <button class="btn-primary" id="confirmBtn" style="margin-top:12px">✅ Confirm &amp; Pay</button>
+      <div class="preview-box">
+        <img id="previewImg" src="" alt="Preview">
+      </div>
+      <button class="btn-primary" style="background:linear-gradient(135deg,#0062e6,#2f9bff);margin-top:12px;" onclick="doUpload()">
+        ✅ Confirm & Pay
+      </button>
     </div>
 
-    <div id="downloadArea" style="display:none;margin-top:14px">
-      <a id="fardDownload" class="download-btn" download="">📄 Download PDF</a>
-      <a id="receiptDownload" class="download-btn receipt" download="">🧾 Download Receipt</a>
+    <div id="downloadArea" style="display:none;margin-top:14px;">
+      <a id="fardDownload" class="download-btn" download>📄 Download PDF</a>
+      <a id="receiptDownload" class="download-btn receipt" download>🧾 Download Receipt</a>
     </div>
   </div>
 
-  <div class="dash-card" style="margin-top:14px">
-    <button class="dash-btn logout" id="btnLogout2" style="width:100%">
-      <span class="icon"><svg class="ic" viewBox="0 0 24 24"><path d="M10 4H5v16h5M15 8l4 4-4 4M19 12H9"></path></svg></span><span>Logout</span>
+  <div class="dash-card" style="margin-top:14px;">
+    <button class="dash-btn logout" style="width:100%;" onclick="doLogout()">
+      <span class="icon"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H5v16h5M15 8l4 4-4 4M19 12H9"/></svg></span><span>Logout</span>
     </button>
   </div>
 </div>
 
+<div class="orbs" aria-hidden="true"><i></i><i></i><i></i></div>
 <nav class="dock">
-  <button class="on" data-dock="home"><svg class="ic" viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"></path></svg><span>Home</span></button>
-  <button data-dock="upload"><svg class="ic" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"></path></svg><span>Upload</span></button>
-  <button data-dock="recharge"><svg class="ic" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h12v4M3 7v11a2 2 0 0 0 2 2h15V9H5a2 2 0 0 1-2-2z"></path></svg><span>Recharge</span></button>
-  <button data-dock="pin"><svg class="ic" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg><span>PIN</span></button>
-  <button data-dock="logout"><svg class="ic" viewBox="0 0 24 24"><path d="M10 4H5v16h5M15 8l4 4-4 4M19 12H9"></path></svg><span>Logout</span></button>
+  <button class="on" onclick="scrollTo({top:0,behavior:'smooth'})"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg><span>Home</span></button>
+  <button onclick="document.querySelector('.upload-box').scrollIntoView({behavior:'smooth'})"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg><span>Upload</span></button>
+  <button onclick="openRecharge()"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h12v4M3 7v11a2 2 0 0 0 2 2h15V9H5a2 2 0 0 1-2-2z"/></svg><span>Recharge</span></button>
+  <button onclick="openPinSetup()"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span>PIN</span></button>
+  <button onclick="doLogout()"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H5v16h5M15 8l4 4-4 4M19 12H9"/></svg><span>Logout</span></button>
 </nav>
 
-
+<!-- ========== PIN SETUP MODAL ========== -->
 <div class="modal-overlay" id="pinModal">
-  <div class="recharge-card" style="max-width:380px">
-    <div class="rc-header"><h2 id="pinTitle">Change PIN</h2><button class="rc-close" data-close="pinModal">✕</button></div>
-    <div style="padding:20px 22px">
+  <div class="recharge-card" style="max-width:380px;">
+    <div class="rc-header">
+      <h2 id="pinTitle">Change PIN</h2>
+      <button class="rc-close" onclick="closePinSetup()">✕</button>
+    </div>
+    <div style="padding:20px 22px;">
       <div class="field" id="pinOldWrap">
         <label>Old PIN</label>
-        <input id="pinOld" type="password" maxlength="6" inputmode="numeric" autocomplete="off" placeholder="ਪੁਰਾਣਾ PIN"><div class="dots"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <input id="pinOld" type="password" maxlength="6" inputmode="numeric" autocomplete="off" placeholder="ਪੁਰਾਣਾ PIN">
       </div>
-      <div class="field"><label>New 6-Digit PIN</label><input id="pinNew" type="password" maxlength="6" inputmode="numeric" placeholder="••••••"><div class="dots"><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
-      <div class="field"><label>Confirm PIN</label><input id="pinConfirm" type="password" maxlength="6" inputmode="numeric" placeholder="••••••"><div class="dots"><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
-      <button class="btn-primary" id="pinSave">Save PIN</button>
-      <button class="btn-link" id="pinMode"></button>
+      <div class="field">
+        <label>New 6-Digit PIN</label>
+        <input id="pinNew" type="password" maxlength="6" inputmode="numeric" placeholder="••••••">
+      </div>
+      <div class="field">
+        <label>Confirm PIN</label>
+        <input id="pinConfirm" type="password" maxlength="6" inputmode="numeric" placeholder="••••••">
+      </div>
+      <button class="btn-primary" id="pinSave" onclick="savePin()">Save PIN</button>
+      <button class="btn-link" id="pinMode" onclick="setPinMode(!pinFirstTime)"></button>
     </div>
   </div>
 </div>
 
-
-<div class="modal-overlay" id="historyModal">
-  <div class="recharge-card" style="max-width:400px">
-    <div class="rc-header"><h2>Wallet History</h2><button class="rc-close" data-close="historyModal">✕</button></div>
-    <div style="padding:8px 22px 22px" id="histList"><div class="hist-empty">Loading…</div></div>
-  </div>
-</div>
-
-
-<div class="modal-overlay" id="rechargeModal">
+<!-- ========== RECHARGE MODAL ========== -->
+<div id="rechargeModal" class="modal-overlay">
   <div class="recharge-card">
-    <div class="rc-header"><h2>Wallet Recharge</h2><button class="rc-close" data-close="rechargeModal">✕</button></div>
+    <div class="rc-header">
+      <h2>Wallet Recharge</h2>
+      <button class="rc-close" onclick="closeRecharge()">✕</button>
+    </div>
 
     <div id="rcStep1">
       <div class="rc-label">Select Recharge Amount</div>
       <div class="rc-plans">
-        <button class="rc-plan" data-amount="300"><span class="rc-plan-amt">₹300</span><span class="rc-plan-tag">Popular</span></button>
-        <button class="rc-plan" data-amount="500"><span class="rc-plan-amt">₹500</span></button>
-        <button class="rc-plan" data-amount="1000"><span class="rc-plan-amt">₹1000</span></button>
-        <button class="rc-plan" data-amount="2000"><span class="rc-plan-amt">₹2000</span></button>
-        <button class="rc-plan" data-amount="5000"><span class="rc-plan-amt">₹5000</span><span class="rc-plan-tag">Best</span></button>
-        <button class="rc-plan rc-plan-custom" id="rcCustomBtn"><span class="rc-plan-amt">Custom</span></button>
+        <button class="rc-plan" data-amount="300" onclick="selectPlan(this)">
+          <span class="rc-plan-amt">₹300</span>
+          <span class="rc-plan-tag">Popular</span>
+        </button>
+        <button class="rc-plan" data-amount="500" onclick="selectPlan(this)">
+          <span class="rc-plan-amt">₹500</span>
+        </button>
+        <button class="rc-plan" data-amount="1000" onclick="selectPlan(this)">
+          <span class="rc-plan-amt">₹1000</span>
+        </button>
+        <button class="rc-plan" data-amount="2000" onclick="selectPlan(this)">
+          <span class="rc-plan-amt">₹2000</span>
+        </button>
+        <button class="rc-plan" data-amount="5000" onclick="selectPlan(this)">
+          <span class="rc-plan-amt">₹5000</span>
+          <span class="rc-plan-tag">Best</span>
+        </button>
+        <button class="rc-plan rc-plan-custom" onclick="showCustomAmount()">
+          <span class="rc-plan-amt">Custom</span>
+        </button>
       </div>
-      <div id="rcCustomWrap" style="display:none">
-        <input type="number" id="rcCustomInput" placeholder="₹300 – ₹50000" min="300" max="50000" inputmode="numeric">
+      <div id="rcCustomWrap" style="display:none;">
+        <input type="number" id="rcCustomInput" placeholder="Enter ₹300 – ₹50000" min="300" max="50000">
       </div>
-      <button class="rc-continue" id="rcContinue">Continue →</button>
+      <button class="rc-continue" onclick="createRechargeOrder()">Continue →</button>
     </div>
 
-    <div id="rcStep2" style="display:none">
+    <div id="rcStep2" style="display:none;">
       <div class="rc-amt-banner">
         <div class="rc-amt-label">PAY EXACTLY</div>
         <div class="rc-amt-value" id="rcPayAmount">₹0.00</div>
-        <div class="rc-amt-note">⚠️ ਪੈਸੇ (e.g. .41) ਵੀ ਭੇਜੋ — auto-match ਲਈ ਜ਼ਰੂਰੀ</div>
+        <div class="rc-amt-note">⚠️ Include paise (e.g. .41) — auto-match ਲਈ ਜ਼ਰੂਰੀ</div>
       </div>
 
-      <div class="rc-timer" id="rcTimerWrap">⏱ Time left: <b id="rcTimer">05:00</b></div>
+      <div class="rc-timer">⏱ Time left: <b id="rcTimer">05:00</b></div>
 
       <div class="rc-qr-wrap">
-        <img id="rcQrImg" alt="QR Code">
+        <img id="rcQrImg" src="" alt="QR Code">
         <div class="rc-qr-hint">Scan QR or use UPI apps below</div>
-      </div>
-
-      <div class="rc-expired" id="rcExpired">
-        <p>⏱ QR ਦੇ 5 ਮਿੰਟ ਪੂਰੇ — ਨਵਾਂ QR ਲਓ</p>
-        <button class="rc-continue" id="rcRefresh">🔄 ਨਵਾਂ QR ਬਣਾਓ</button>
       </div>
 
       <div class="rc-upi-apps">
         <div class="rc-upi-title">⚡ Pay with any UPI App</div>
         <div class="rc-upi-grid">
-          <button class="upi-app-btn" data-app="gpay"><div class="upi-icon upi-icon-gpay">G</div><span>GPay</span></button>
-          <button class="upi-app-btn" data-app="phonepe"><div class="upi-icon upi-icon-phonepe">पे</div><span>PhonePe</span></button>
-          <button class="upi-app-btn" data-app="paytm"><div class="upi-icon upi-icon-paytm">P</div><span>Paytm</span></button>
-          <button class="upi-app-btn" data-app="bhim"><div class="upi-icon upi-icon-bhim">B</div><span>BHIM</span></button>
-          <button class="upi-app-btn" data-app="amazon"><div class="upi-icon upi-icon-amazon">A</div><span>Amazon</span></button>
-          <button class="upi-app-btn" data-app="cred"><div class="upi-icon upi-icon-cred">C</div><span>CRED</span></button>
-          <button class="upi-app-btn" data-app="other"><div class="upi-icon upi-icon-other">₹</div><span>Other UPI</span></button>
+          <button class="upi-app-btn" onclick="openUPIApp('gpay')">
+            <div class="upi-icon upi-icon-gpay">G</div>
+            <span>GPay</span>
+          </button>
+          <button class="upi-app-btn" onclick="openUPIApp('phonepe')">
+            <div class="upi-icon upi-icon-phonepe">पे</div>
+            <span>PhonePe</span>
+          </button>
+          <button class="upi-app-btn" onclick="openUPIApp('paytm')">
+            <div class="upi-icon upi-icon-paytm">P</div>
+            <span>Paytm</span>
+          </button>
+          <button class="upi-app-btn" onclick="openUPIApp('bhim')">
+            <div class="upi-icon upi-icon-bhim">B</div>
+            <span>BHIM</span>
+          </button>
+          <button class="upi-app-btn" onclick="openUPIApp('amazon')">
+            <div class="upi-icon upi-icon-amazon">A</div>
+            <span>Amazon</span>
+          </button>
+          <button class="upi-app-btn" onclick="openUPIApp('cred')">
+            <div class="upi-icon upi-icon-cred">C</div>
+            <span>CRED</span>
+          </button>
+          <button class="upi-app-btn" onclick="openUPIApp('other')">
+            <div class="upi-icon upi-icon-other">₹</div>
+            <span>Other UPI</span>
+          </button>
         </div>
       </div>
 
       <div class="rc-copy-upi">
-        <div><div class="rc-copy-label">Or copy UPI ID</div><div class="rc-copy-value" id="rcUpiId">—</div></div>
-        <button class="rc-copy-btn" id="rcCopy">Copy</button>
+        <div>
+          <div class="rc-copy-label">Or copy UPI ID</div>
+          <div class="rc-copy-value" id="rcUpiId">—</div>
+        </div>
+        <button class="rc-copy-btn" onclick="copyUpiId()">Copy</button>
       </div>
 
-      <button class="rc-cancel" id="rcCancel">Cancel</button>
+      <button class="rc-cancel" onclick="closeRecharge()">Cancel</button>
     </div>
 
-    <div id="rcStep3" style="display:none">
+    <div id="rcStep3" style="display:none;">
       <div class="rc-success">
-        <div class="rc-success-icon"><svg viewBox="0 0 52 52"><circle cx="26" cy="26" r="24"></circle><path d="M15 27l7 7 15-15"></path></svg></div>
+        <div class="rc-success-icon"><svg viewBox="0 0 52 52"><circle cx="26" cy="26" r="24"/><path d="M15 27l7 7 15-15"/></svg></div>
         <div class="rc-success-title">Payment Received!</div>
         <div class="rc-success-amt" id="rcSuccessAmt">₹0</div>
-        <div class="rc-success-msg">ਤੁਹਾਡੇ wallet ਵਿੱਚ ਜੋੜ ਦਿੱਤਾ ਗਿਆ</div>
-        <button class="rc-success-btn" data-close="rechargeModal">Done</button>
+        <div class="rc-success-msg">Added to your wallet successfully</div>
+        <button class="rc-success-btn" onclick="closeRecharge()">Done</button>
       </div>
     </div>
   </div>
 </div>
 
+<!-- ========== TOAST ========== -->
 <div class="toast" id="toast"></div>
 
+<script>
+// ============================================
+// GLOBAL STATE
+// ============================================
+let currentUser = null;
+let pinFirstTime = true;
+let currentOrder = null;
+let pollTimer = null;
+let orderTimer = null;
+let verifyEmail = null;
+let resetEmail = null;
+let selectedAmount = null;
+let toastTimer = null;
 
+// ============================================
+// UTILITIES
+// ============================================
+function $(id) { return document.getElementById(id); }
 
+function toast(msg, type = "success") {
+  const el = $("toast");
+  el.textContent = msg;
+  el.className = "toast show " + type;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.className = "toast"; }, 3500);
+}
+
+function showScreen(id) {
+  document.querySelectorAll(".screen").forEach(s => s.classList.remove("active"));
+  const el = $(id);
+  if (el) el.classList.add("active");
+}
+
+function showLoader(text) {
+  $("loaderText").textContent = text || "Loading...";
+  $("loader").classList.add("show");
+}
+
+function hideLoader() {
+  $("loader").classList.remove("show");
+}
+
+function escapeHtml(s) {
+  return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  }[c]));
+}
+
+function fmtTime(sec) {
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
+}
+
+// ============================================
+// CSRF + API HELPER
+// ============================================
+function getCsrf() {
+  const m = document.cookie.match(/(?:^|;\s*)csrf=([^;]+)/);
+  return m ? decodeURIComponent(m[1]) : "";
+}
+
+async function api(url, opts) {
+  opts = opts || {};
+  const headers = Object.assign({ "X-CSRF": getCsrf() }, opts.headers || {});
+  const finalOpts = Object.assign({}, opts, {
+    headers: headers,
+    credentials: "same-origin"
+  });
+  try {
+    const r = await fetch(url, finalOpts);
+    let data;
+    try { data = await r.json(); }
+    catch (e) { data = { ok: false, error: "Invalid response" }; }
+    data._status = r.status;
+    return data;
+  } catch (e) {
+    return { ok: false, error: "Network error: " + e.message, _status: 0 };
+  }
+}
+
+// ============================================
+// ANIMATIONS
+// ============================================
+function countUp(el, to) {
+  const start = performance.now();
+  const step = (now) => {
+    const p = Math.min((now - start) / 900, 1);
+    el.textContent = "₹" + (to * (1 - Math.pow(1 - p, 3))).toFixed(2);
+    if (p < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+document.addEventListener("pointerdown", (e) => {
+  const b = e.target.closest(".btn-primary, .rc-continue, .dash-btn, .upi-app-btn, .rc-copy-btn");
+  if (!b || b.disabled) return;
+  const r = b.getBoundingClientRect();
+  const d = Math.max(r.width, r.height);
+  const s = document.createElement("span");
+  s.className = "ripple";
+  s.style.cssText = `width:${d}px;height:${d}px;left:${e.clientX - r.left - d/2}px;top:${e.clientY - r.top - d/2}px`;
+  b.appendChild(s);
+  setTimeout(() => s.remove(), 600);
+});
+
+// ============================================
+// PROTECTION
+// ============================================
+["copy", "cut", "contextmenu", "dragstart", "selectstart"].forEach(type =>
+  document.addEventListener(type, (e) => {
+    if (!e.target.closest || !e.target.closest("input, textarea, .rc-copy-value")) {
+      e.preventDefault();
+    }
+  })
+);
+["gesturestart", "gesturechange"].forEach(type =>
+  document.addEventListener(type, (e) => e.preventDefault())
+);
+document.addEventListener("wheel", (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
+document.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && ["+", "-", "=", "0"].includes(e.key)) {
+    e.preventDefault();
+  }
+});
+
+// ============================================
+// INIT
+// ============================================
+function init() {
+  // Theme
+  if (localStorage.getItem("theme") === "dark") {
+    document.body.classList.add("dark");
+  }
+  $("themeBtn").onclick = () => {
+    document.body.classList.toggle("dark");
+    localStorage.setItem("theme", document.body.classList.contains("dark") ? "dark" : "light");
+  };
+
+  // PWA install
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault();
+    window._installPrompt = e;
+    $("install").hidden = false;
+  });
+  $("installBtn").onclick = async () => {
+    if (!window._installPrompt) return;
+    window._installPrompt.prompt();
+    await window._installPrompt.userChoice;
+    window._installPrompt = null;
+    $("install").hidden = true;
+  };
+  $("installNo").onclick = () => { $("install").hidden = true; };
+
+  // Service worker
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("/sw.js").catch(() => {});
+  }
+
+  // File drop drag-over styling
+  const fd = document.querySelector(".file-drop");
+  if (fd) {
+    fd.addEventListener("dragover", (e) => { e.preventDefault(); fd.classList.add("over"); });
+    fd.addEventListener("dragleave", () => fd.classList.remove("over"));
+    fd.addEventListener("drop", (e) => {
+      e.preventDefault();
+      fd.classList.remove("over");
+      const files = e.dataTransfer.files;
+      if (files && files[0]) {
+        $("pdfInput").files = files;
+        onPdfSelected($("pdfInput"));
+      }
+    });
+  }
+
+  // Try auto-login
+  (async () => {
+    try {
+      const r = await api("/api/me");
+      if (r.ok) {
+        currentUser = r.user;
+        applyUser();
+        showScreen("screenDash");
+        checkUnmatched();
+      }
+    } catch (e) {}
+  })();
+}
+
+function applyUser() {
+  if (!currentUser) return;
+  countUp($("walletAmt"), Number(currentUser.wallet));
+  $("walletUser").textContent = currentUser.name + " · " + currentUser.user_id;
+  $("userChip").textContent = currentUser.name;
+  $("topbar").style.display = "";
+  $("greet").textContent = "ਸਤਿ ਸ੍ਰੀ ਅਕਾਲ, " + currentUser.name + " 🙏";
+}
+
+async function loadMe() {
+  const r = await api("/api/me");
+  if (!r.ok) {
+    currentUser = null;
+    showScreen("screenLogin");
+    return false;
+  }
+  currentUser = r.user;
+  applyUser();
+  return true;
+}
+
+async function checkUnmatched() {
+  try {
+    const r = await api("/api/recharge/last-unmatched");
+    if (r.ok && r.order) {
+      setTimeout(() => {
+        toast("⚠️ ₹" + r.order.base_amount + " payment ਮਿਲੀ — admin ਨਾਲ ਸੰਪਰਕ ਕਰੋ", "error");
+      }, 1500);
+    }
+  } catch (e) {}
+}
+
+// ============================================
+// AUTH — LOGIN
+// ============================================
+async function doLogin() {
+  const ident = ($("loginId").value || "").trim();
+  const pwd = $("loginPwd").value || "";
+  if (!ident || !pwd) { toast("ਈਮੇਲ/ਮੋਬਾਈਲ ਤੇ ਪਾਸਵਰਡ ਭਰੋ", "error"); return; }
+  showLoader("Login ho raha...");
+  try {
+    const r = await api("/api/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ identifier: ident, password: pwd })
+    });
+    if (r.ok) {
+      await loadMe();
+      showScreen("screenDash");
+      checkUnmatched();
+      toast("Login ਹੋ ਗਿਆ");
+      $("loginId").value = "";
+      $("loginPwd").value = "";
+    } else if (r.need_verify) {
+      verifyEmail = r.email;
+      $("verifySubtitle").textContent = "OTP ਭੇਜਿਆ: " + r.email;
+      showScreen("screenVerify");
+    } else {
+      toast(r.error || "Login fail", "error");
+    }
+  } catch (e) {
+    toast("Network error", "error");
+  }
+  hideLoader();
+}
+
+// ============================================
+// AUTH — REGISTER
+// ============================================
+async function doRegister() {
+  const body = {
+    name: ($("regName").value || "").trim(),
+    father_name: ($("regFather").value || "").trim(),
+    mobile: ($("regMobile").value || "").trim(),
+    gmail: ($("regGmail").value || "").trim().toLowerCase(),
+    address: ($("regAddress").value || "").trim(),
+    password: $("regPwd").value || ""
+  };
+  if (!body.name || !body.father_name || !body.mobile || !body.gmail || !body.address || !body.password) {
+    toast("ਸਾਰੇ ਖੇਤਰ ਭਰੋ", "error"); return;
+  }
+  if (!/^[6-9]\d{9}$/.test(body.mobile)) {
+    toast("ਸਹੀ 10-ਅੰਕਾਂ ਦਾ ਮੋਬਾਈਲ ਭਰੋ", "error"); return;
+  }
+  if (!/^[\w.+-]+@gmail\.com$/i.test(body.gmail)) {
+    toast("ਸਹੀ Gmail ਪਤਾ ਭਰੋ", "error"); return;
+  }
+  if (body.password.length < 8) {
+    toast("ਪਾਸਵਰਡ ਘੱਟੋ-ਘੱਟ 8 ਅੱਖਰ", "error"); return;
+  }
+  showLoader("Register ho raha...");
+  try {
+    const r = await api("/api/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    });
+    if (r.ok) {
+      verifyEmail = r.email;
+      $("verifySubtitle").textContent = "OTP ਭੇਜਿਆ: " + r.email;
+      showScreen("screenVerify");
+      toast("OTP ਭੇਜ ਦਿੱਤਾ");
+      $("regName").value = ""; $("regFather").value = "";
+      $("regMobile").value = ""; $("regGmail").value = "";
+      $("regAddress").value = ""; $("regPwd").value = "";
+    } else {
+      toast(r.error || "Register fail", "error");
+    }
+  } catch (e) {
+    toast("Network error", "error");
+  }
+  hideLoader();
+}
+
+// ============================================
+// AUTH — VERIFY EMAIL
+// ============================================
+async function doVerifyEmail() {
+  const otp = ($("verifyOtp").value || "").trim();
+  if (!/^\d{6}$/.test(otp)) { toast("6-ਅੰਕਾਂ ਦਾ OTP ਭਰੋ", "error"); return; }
+  if (!verifyEmail) { toast("ਪਹਿਲਾਂ register ਕਰੋ", "error"); return; }
+  showLoader("Verify ho raha...");
+  try {
+    const r = await api("/api/verify-email", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: verifyEmail, otp: otp })
+    });
+    if (r.ok) {
+      toast("ਈਮੇਲ ਵੈਰੀਫਾਈ ਹੋ ਗਈ ✅");
+      $("verifyOtp").value = "";
+      verifyEmail = null;
+      showScreen("screenLogin");
+    } else {
+      toast(r.error || "Verify fail", "error");
+    }
+  } catch (e) {
+    toast("Network error", "error");
+  }
+  hideLoader();
+}
+
+async function doResendOtp() {
+  if (!verifyEmail) { toast("ਪਹਿਲਾਂ register ਕਰੋ", "error"); return; }
+  showLoader("OTP bhej raha...");
+  try {
+    const r = await api("/api/resend-verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: verifyEmail })
+    });
+    toast(r.ok ? "OTP ਭੇਜ ਦਿੱਤਾ" : (r.error || "fail"), r.ok ? "success" : "error");
+  } catch (e) {
+    toast("Network error", "error");
+  }
+  hideLoader();
+}
+
+// ============================================
+// AUTH — FORGOT PASSWORD
+// ============================================
+async function doForgotPassword() {
+  const email = ($("forgotEmail").value || "").trim().toLowerCase();
+  if (!email) { toast("ਈਮੇਲ ਭਰੋ", "error"); return; }
+  showLoader("OTP bhej raha...");
+  try {
+    const r = await api("/api/forgot-password", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: email })
+    });
+    if (r.ok) {
+      resetEmail = email;
+      showScreen("screenReset");
+      toast("OTP ਭੇਜ ਦਿੱਤਾ");
+      $("forgotEmail").value = "";
+    } else {
+      toast(r.error || "fail", "error");
+    }
+  } catch (e) {
+    toast("Network error", "error");
+  }
+  hideLoader();
+}
+
+// ============================================
+// AUTH — RESET PASSWORD
+// ============================================
+async function doResetPassword() {
+  const otp = ($("resetOtp").value || "").trim();
+  const pwd = $("resetPwd").value || "";
+  if (!/^\d{6}$/.test(otp)) { toast("6-ਅੰਕਾਂ ਦਾ OTP ਭਰੋ", "error"); return; }
+  if (pwd.length < 8) { toast("ਪਾਸਵਰਡ ਘੱਟੋ-ਘੱਟ 8 ਅੱਖਰ", "error"); return; }
+  if (!resetEmail) { toast("ਪਹਿਲਾਂ email ਭੇਜੋ", "error"); return; }
+  showLoader("Password reset ho raha...");
+  try {
+    const r = await api("/api/reset-password", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: resetEmail, otp: otp, password: pwd })
+    });
+    if (r.ok) {
+      toast("ਪਾਸਵਰਡ ਬਦਲ ਗਿਆ ✅");
+      $("resetOtp").value = "";
+      $("resetPwd").value = "";
+      resetEmail = null;
+      showScreen("screenLogin");
+    } else {
+      toast(r.error || "fail", "error");
+    }
+  } catch (e) {
+    toast("Network error", "error");
+  }
+  hideLoader();
+}
+
+// ============================================
+// AUTH — LOGOUT
+// ============================================
+async function doLogout() {
+  showLoader("Logout ho raha...");
+  try { await api("/api/logout", { method: "POST" }); } catch (e) {}
+  currentUser = null;
+  $("topbar").style.display = "none";
+  $("loginId").value = "";
+  $("loginPwd").value = "";
+  // clear state
+  clearInterval(pollTimer);
+  clearInterval(orderTimer);
+  currentOrder = null;
+  $("previewResult").style.display = "none";
+  $("downloadArea").style.display = "none";
+  $("fileName").textContent = "";
+  $("pdfInput").value = "";
+  showScreen("screenLogin");
+  hideLoader();
+}
+
+// ============================================
+// PIN SETUP / CHANGE
+// ============================================
+function openPinSetup() {
+  if (!currentUser) return;
+  $("pinOld").value = "";
+  $("pinNew").value = "";
+  $("pinConfirm").value = "";
+  pinFirstTime = !currentUser.has_pin;
+  setPinMode(pinFirstTime);
+  $("pinModal").classList.add("active");
+}
+
+function closePinSetup() {
+  $("pinModal").classList.remove("active");
+}
+
+function setPinMode(isFirst) {
+  pinFirstTime = isFirst;
+  $("pinOldWrap").style.display = isFirst ? "none" : "";
+  $("pinTitle").textContent = isFirst ? "PIN ਸੈੱਟ ਕਰੋ" : "PIN ਬਦਲੋ";
+  const modeBtn = $("pinMode");
+  if (modeBtn) modeBtn.textContent = "";
+}
+
+async function savePin() {
+  const pin = ($("pinNew").value || "").trim();
+  const confirm = ($("pinConfirm").value || "").trim();
+  const oldPin = ($("pinOld").value || "").trim();
+
+  if (!/^\d{6}$/.test(pin)) { toast("6-ਅੰਕਾਂ ਦਾ ਨਵਾਂ PIN ਭਰੋ", "error"); return; }
+  if (pin !== confirm) { toast("PIN ਮੇਲ ਨਹੀਂ ਖਾਂਦੇ", "error"); return; }
+
+  const body = { pin: pin };
+  if (!pinFirstTime) {
+    if (!/^\d{6}$/.test(oldPin)) { toast("ਪੁਰਾਣਾ PIN 6 ਅੰਕਾਂ ਦਾ ਭਰੋ", "error"); return; }
+    body.old_pin = oldPin;
+  }
+
+  showLoader("PIN save ho raha...");
+  try {
+    const r = await api("/api/setup-pin", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    });
+    if (r.ok) {
+      toast("PIN ਸੇਵ ਹੋ ਗਿਆ ✅");
+      closePinSetup();
+      await loadMe();
+    } else {
+      toast(r.error || "PIN save fail", "error");
+    }
+  } catch (e) {
+    toast("Network error", "error");
+  }
+  hideLoader();
+}
+
+// ============================================
+// UPLOAD — FILE SELECTION
+// ============================================
+function onPdfSelected(input) {
+  const f = input.files && input.files[0];
+  if (f) {
+    const sizeMB = (f.size / 1024 / 1024).toFixed(2);
+    $("fileName").textContent = f.name + " (" + sizeMB + " MB)";
+    $("previewResult").style.display = "none";
+    $("downloadArea").style.display = "none";
+    // advance step indicator
+    const steps = document.querySelectorAll(".steps li");
+    steps.forEach((s, i) => s.classList.toggle("on", i === 0));
+  } else {
+    $("fileName").textContent = "";
+  }
+}
+
+// ============================================
+// UPLOAD — PREVIEW
+// ============================================
+async function doPreview() {
+  const f = $("pdfInput").files && $("pdfInput").files[0];
+  const pin = ($("uploadPin").value || "").trim();
+  if (!f) { toast("PDF ਫਾਈਲ ਚੁਣੋ", "error"); return; }
+  if (!/^\d{6}$/.test(pin)) { toast("6-ਅੰਕਾਂ ਦਾ PIN ਭਰੋ", "error"); return; }
+
+  const fd = new FormData();
+  fd.append("pdf_file", f);
+  fd.append("pin", pin);
+
+  showLoader("PDF preview ban raha...");
+  try {
+    const r = await api("/api/preview", { method: "POST", body: fd });
+    if (r.ok) {
+      $("prevPages").textContent = r.pages;
+      $("prevCost").textContent = "₹" + r.total;
+      $("previewImg").src = "data:image/png;base64," + r.preview_b64;
+      $("previewResult").style.display = "";
+      $("downloadArea").style.display = "none";
+      // advance steps: 0=upload, 1=preview, 2=download
+      const steps = document.querySelectorAll(".steps li");
+      steps.forEach((s, i) => s.classList.toggle("on", i <= 1));
+      if (r.unverified) {
+        toast("⚠️ ਇਹ ਗੈਰ-ਪ੍ਰਮਾਣਿਤ ਫਰਦ ਲੱਗਦਾ ਹੈ", "error");
+      }
+    } else {
+      toast(r.error || "Preview fail", "error");
+    }
+  } catch (e) {
+    toast("Network error", "error");
+  }
+  hideLoader();
+}
+
+// ============================================
+// UPLOAD — CONFIRM & PAY
+// ============================================
+async function doUpload() {
+  const f = $("pdfInput").files && $("pdfInput").files[0];
+  const pin = ($("uploadPin").value || "").trim();
+  const aname = ($("applicantName").value || "").trim();
+  const amob = ($("applicantMobile").value || "").trim();
+
+  if (!f) { toast("PDF ਫਾਈਲ ਚੁਣੋ", "error"); return; }
+  if (!aname) { toast("ਬਿਨੈਕਾਰ ਦਾ ਨਾਮ ਭਰੋ", "error"); return; }
+  if (!/^[6-9]\d{9}$/.test(amob)) { toast("ਸਹੀ 10-ਅੰਕਾਂ ਦਾ ਮੋਬਾਈਲ ਭਰੋ", "error"); return; }
+  if (!/^\d{6}$/.test(pin)) { toast("6-ਅੰਕਾਂ ਦਾ PIN ਭਰੋ", "error"); return; }
+
+  const fd = new FormData();
+  fd.append("pdf_file", f);
+  fd.append("pin", pin);
+  fd.append("applicant_name", aname);
+  fd.append("applicant_mobile", amob);
+
+  showLoader("PDF process ho rahi...");
+  try {
+    const r = await api("/upload", { method: "POST", body: fd });
+    if (r.ok) {
+      toast("✅ ਤਿਆਰ ਹੈ! Txn: " + r.tx_no);
+      $("fardDownload").href = "data:application/pdf;base64," + r.fard_b64;
+      $("fardDownload").download = r.fard_filename;
+      if (r.receipt_b64) {
+        $("receiptDownload").href = "data:application/pdf;base64," + r.receipt_b64;
+        $("receiptDownload").download = r.receipt_filename;
+        $("receiptDownload").style.display = "";
+      } else {
+        $("receiptDownload").style.display = "none";
+      }
+      $("downloadArea").style.display = "";
+      $("previewResult").style.display = "none";
+      // advance steps
+      const steps = document.querySelectorAll(".steps li");
+      steps.forEach((s) => s.classList.add("on"));
+      await loadMe();
+    } else {
+      if (r._status === 402 && r.short) {
+        toast("ਬਾਲੰਸ ਘੱਟ — ₹" + r.short + " ਹੋਰ ਚਾਹੀਦੇ। Recharge ਕਰੋ।", "error");
+      } else {
+        toast(r.error || "Upload fail", "error");
+      }
+    }
+  } catch (e) {
+    toast("Network error", "error");
+  }
+  hideLoader();
+}
+
+// ============================================
+// RECHARGE — OPEN / CLOSE
+// ============================================
+function openRecharge() {
+  if (!currentUser) { toast("Login ਕਰੋ", "error"); return; }
+  $("rcStep1").style.display = "";
+  $("rcStep2").style.display = "none";
+  $("rcStep3").style.display = "none";
+  $("rcCustomWrap").style.display = "none";
+  $("rcCustomInput").value = "";
+  selectedAmount = null;
+  document.querySelectorAll(".rc-plan").forEach(b => b.classList.remove("selected"));
+  $("rechargeModal").classList.add("active");
+}
+
+function closeRecharge() {
+  clearInterval(pollTimer);
+  clearInterval(orderTimer);
+  currentOrder = null;
+  $("rechargeModal").classList.remove("active");
+}
+
+// ============================================
+// RECHARGE — PLAN SELECTION
+// ============================================
+function selectPlan(btn) {
+  const amt = parseFloat(btn.dataset.amount);
+  selectedAmount = amt;
+  $("rcCustomWrap").style.display = "none";
+  document.querySelectorAll(".rc-plan").forEach(b => b.classList.remove("selected"));
+  btn.classList.add("selected");
+}
+
+function showCustomAmount() {
+  selectedAmount = null;
+  document.querySelectorAll(".rc-plan").forEach(b => b.classList.remove("selected"));
+  $("rcCustomWrap").style.display = "";
+  $("rcCustomInput").focus();
+}
+
+// ============================================
+// RECHARGE — CREATE ORDER
+// ============================================
+async function createRechargeOrder() {
+  let amount = selectedAmount;
+  if (!amount) {
+    amount = parseFloat($("rcCustomInput").value);
+  }
+  if (!amount || amount < 300 || amount > 50000) {
+    toast("₹300 – ₹50000 ਵਿਚਕਾਰ ਰਕਮ ਚੁਣੋ", "error"); return;
+  }
+  showLoader("Order ban raha...");
+  try {
+    const r = await api("/api/recharge/create", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ amount: amount })
+    });
+    if (r.ok) {
+      currentOrder = r;
+      $("rcPayAmount").textContent = "₹" + r.payable_amount;
+      $("rcQrImg").src = r.qr_url + "?t=" + Date.now();
+      // extract UPI ID from uri
+      try {
+        const u = new URL(r.upi_uri);
+        $("rcUpiId").textContent = u.searchParams.get("pa") || "—";
+      } catch (e) {
+        $("rcUpiId").textContent = "—";
+      }
+      $("rcStep1").style.display = "none";
+      $("rcStep2").style.display = "";
+      startOrderTimer(r.expires_in);
+      startOrderPoll();
+    } else {
+      toast(r.error || "Order fail", "error");
+    }
+  } catch (e) {
+    toast("Network error", "error");
+  }
+  hideLoader();
+}
+
+// ============================================
+// RECHARGE — TIMER & POLLING
+// ============================================
+function startOrderTimer(seconds) {
+  clearInterval(orderTimer);
+  let t = seconds;
+  $("rcTimer").textContent = fmtTime(t);
+  orderTimer = setInterval(() => {
+    t--;
+    if (t <= 0) {
+      clearInterval(orderTimer);
+      t = 0;
+      // auto refresh
+      refreshOrder();
+    }
+    $("rcTimer").textContent = fmtTime(Math.max(0, t));
+  }, 1000);
+}
+
+function startOrderPoll() {
+  clearInterval(pollTimer);
+  pollTimer = setInterval(async () => {
+    if (!currentOrder) return;
+    try {
+      const r = await api("/api/recharge/status?order_id=" + encodeURIComponent(currentOrder.order_id));
+      if (r.ok && r.status === "completed") {
+        clearInterval(pollTimer);
+        clearInterval(orderTimer);
+        $("rcStep2").style.display = "none";
+        $("rcStep3").style.display = "";
+        $("rcSuccessAmt").textContent = "₹" + Number(currentOrder.base_amount).toFixed(2);
+        await loadMe();
+      }
+    } catch (e) {}
+  }, 3000);
+}
+
+async function refreshOrder() {
+  if (!currentOrder) return;
+  try {
+    const r = await api("/api/recharge/refresh", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ order_id: currentOrder.order_id })
+    });
+    if (r.ok) {
+      currentOrder = r;
+      $("rcPayAmount").textContent = "₹" + r.payable_amount;
+      $("rcQrImg").src = r.qr_url + "?t=" + Date.now();
+      try {
+        const u = new URL(r.upi_uri);
+        $("rcUpiId").textContent = u.searchParams.get("pa") || "—";
+      } catch (e) {}
+      startOrderTimer(r.expires_in);
+      startOrderPoll();
+    }
+  } catch (e) {}
+}
+
+// ============================================
+// RECHARGE — UPI APPS + COPY
+// ============================================
+function openUPIApp(app) {
+  if (!currentOrder || !currentOrder.upi_uri) {
+    toast("Order ਤਿਆਰ ਨਹੀਂ", "error"); return;
+  }
+  const uri = currentOrder.upi_uri;
+  // Try app-specific deep links, fallback to generic
+  let url = uri;
+  const urls = {
+    gpay: "tez://upi/pay?" + uri.split("?")[1],
+    phonepe: "phonepe://pay?" + uri.split("?")[1],
+    paytm: "paytmmp://pay?" + uri.split("?")[1],
+    bhim: "upi://pay?" + uri.split("?")[1],
+    amazon: "amazonpay://pay?" + uri.split("?")[1],
+    cred: "credpay://pay?" + uri.split("?")[1]
+  };
+  if (urls[app]) url = urls[app];
+  window.location.href = url;
+}
+
+async function copyUpiId() {
+  const txt = $("rcUpiId").textContent;
+  if (!txt || txt === "—") { toast("UPI ID ਉਪਲਬਧ ਨਹੀਂ", "error"); return; }
+  try {
+    await navigator.clipboard.writeText(txt);
+    toast("UPI ID copy ਹੋ ਗਈ ✅");
+  } catch (e) {
+    toast("Copy fail", "error");
+  }
+}
+
+// ============================================
+// BOOT
+// ============================================
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", init);
+} else {
+  init();
+}
+</script>
+</body>
+</html>
