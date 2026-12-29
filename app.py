@@ -10,6 +10,7 @@ Fard PDF Portal - Final Backend (Powerful / Strong / Perfect)
 - Sheet exact columns + OTP + PIN + PLRS IDs
 - One-time account per mobile/email
 - PIN update requires old PIN
+- PWA: manifest.webmanifest, sw.js, assetlinks.json
 """
 
 import io
@@ -670,7 +671,6 @@ def replace_dates_in_pdf_objects(ref_doc, new_date_str):
                     replaced = True
             except Exception:
                 pass
-            # Try multiple appearance streams (N, R, D)
             for ap_key in ("AP/N", "AP/R", "AP/D"):
                 try:
                     ap_type, ap_val = ref_doc.xref_get_key(annot.xref, ap_key)
@@ -865,13 +865,10 @@ def process_pdf(data):
                         sig_rect.x1 * sx, sig_rect.y1 * sy
                     ) & page.rect
                     if target_sig.width > 1 and target_sig.height > 1:
-                        # Erase the target area (so old signature box is gone)
                         page.draw_rect(target_sig, color=None, fill=(1, 1, 1),
                                        overlay=True)
-                        # Copy signature box from (modified) reference
                         page.show_pdf_page(target_sig, ref_doc2, 0,
                                            clip=sig_rect, overlay=True)
-                        # ALWAYS visually replace the date (never gate on replaced)
                         if date_tuple:
                             replace_date_on_output(
                                 page, target_sig, sig_rect,
@@ -1421,6 +1418,32 @@ def serve_order_qr(order_id):
         return send_file(str(QR_IMAGE_PATH), mimetype="image/png")
     return jsonify({"ok": False, "error": "QR not found"}), 404
 
+# ================= PWA / APP LINKS =================
+@app.route("/manifest.webmanifest")
+def es_manifest():
+    """Serve PWA manifest with correct Content-Type."""
+    resp = app.send_static_file("manifest.webmanifest")
+    resp.headers["Content-Type"] = "application/manifest+json"
+    resp.headers["Cache-Control"] = "public, max-age=3600"
+    return resp
+
+@app.route("/sw.js")
+def es_sw():
+    """Serve service worker with full scope + no-cache so updates land immediately."""
+    resp = app.send_static_file("sw.js")
+    resp.headers["Content-Type"] = "application/javascript; charset=utf-8"
+    resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+    resp.headers["Service-Worker-Allowed"] = "/"
+    return resp
+
+@app.route("/.well-known/assetlinks.json")
+def es_assetlinks():
+    """Serve Android App Links / TWA verification file."""
+    resp = app.send_static_file("assetlinks.json")
+    resp.headers["Content-Type"] = "application/json"
+    resp.headers["Cache-Control"] = "public, max-age=3600"
+    return resp
+
 @app.route("/healthz")
 def healthz():
     return {
@@ -1430,7 +1453,12 @@ def healthz():
         "qr_png_ready": QR_IMAGE_PATH.is_file(),
         "apps_script": bool(APPS_SCRIPT_URL),
         "telegram": bool(TELEGRAM_BOT_TOKEN),
-        "timezone": "IST (UTC+5:30)"
+        "timezone": "IST (UTC+5:30)",
+        "pwa": {
+            "manifest": (BASE_DIR / "static" / "manifest.webmanifest").is_file(),
+            "sw": (BASE_DIR / "static" / "sw.js").is_file(),
+            "assetlinks": (BASE_DIR / "static" / "assetlinks.json").is_file(),
+        }
     }
 
 @app.route("/api/recharge/create", methods=["POST"])
