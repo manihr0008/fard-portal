@@ -1,5 +1,32 @@
-<!DOCTYPE html><html lang="pa"><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<!DOCTYPE html>
+<html lang="pa">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>Easy Sewa</title>
-<body style="margin:0;min-height:100vh;display:grid;place-items:center;text-align:center;font-family:system-ui;background:#031636;color:#fff">
-<div><h2>Internet ਨਹੀਂ ਹੈ</h2><p>ਕਨੈਕਸ਼ਨ ਚੈੱਕ ਕਰਕੇ ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ।</p>
-<button onclick="location.href='/'" style="border:0;border-radius:99px;padding:13px 28px;background:#0a84ff;color:#fff;font-weight:700">Retry</button></div>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 20px; overflow: hidden; text-align: center; font-family: system-ui, sans-serif; color: #062a63; background: linear-gradient(160deg,#f7fbff,#dcebff 55%,#eef6ff); user-select: none; -webkit-user-select: none; }
+  i { position: fixed; z-index: -1; width: 280px; height: 280px; border-radius: 50%; background: linear-gradient(135deg,#0a84ff,#7fd0ff); animation: float 7s ease-in-out infinite alternate; }
+  i:first-of-type { top: -80px; left: -90px; }
+  i:last-of-type { bottom: -80px; right: -90px; animation-delay: -3s; }
+  @keyframes float { to { transform: translate(40px,40px) scale(1.15); } }
+  main { width: 100%; max-width: 360px; padding: 36px 24px; border-radius: 32px; background: rgba(255,255,255,.6); border: 1px solid #fff; backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px); box-shadow: 0 20px 50px rgba(10,60,140,.18); }
+  svg { width: 76px; height: 76px; fill: none; stroke: #0071f0; stroke-width: 1.8; stroke-linecap: round; animation: pulse 1.8s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .4; transform: scale(.92); } }
+  h2 { margin: 16px 0 8px; }
+  p { margin: 0 0 24px; color: #4a5d7e; line-height: 1.6; }
+  button { border: 0; border-radius: 999px; padding: 14px 36px; font-size: 15px; font-weight: 700; color: #fff; background: linear-gradient(180deg,#3da2ff,#006ae6); box-shadow: 0 10px 24px rgba(0,100,230,.35); }
+</style>
+</head>
+<body>
+<i></i><i></i>
+<main>
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 8.5a15 15 0 0 1 20 0M5 12a10 10 0 0 1 14 0M8.5 15.5a5 5 0 0 1 7 0M12 19h.01M4 3l16 18"/></svg>
+  <h2>Internet ਨਹੀਂ ਹੈ</h2>
+  <p>ਕਨੈਕਸ਼ਨ ਚੈੱਕ ਕਰੋ।<br>Internet ਆਉਂਦੇ ਹੀ ਐਪ ਆਪ ਖੁੱਲ੍ਹ ਜਾਵੇਗੀ।</p>
+  <button type="button" onclick="location.reload()">ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ</button>
+</main>
+<script>window.addEventListener('online', () => location.reload());</script>
+</body>
+</html>
