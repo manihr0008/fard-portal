@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Fard PDF Portal - Backend (PIN persistence + QR restored + Dynamic UPI QR + Smart SMS matching)
+Fard PDF Portal - Backend (PIN persistence fixed + QR restored)
 """
 
 import io, os, re, json, uuid, time, base64, random, hashlib, traceback, threading, requests
@@ -44,7 +44,7 @@ TELEGRAM_ADMIN_CHAT_ID = os.environ.get("TELEGRAM_ADMIN_CHAT_ID", "")
 ADMIN_PIN = os.environ.get("ADMIN_PIN", "")
 SCOPES = ["https://www.googleapis.com/auth/spreadsheets"]
 
-# ★ FIXED COLUMN INDICES ★
+# ★ FIXED COLUMN INDICES — matches your create_user() layout exactly ★
 COL_USER_ID      = 1
 COL_NAME         = 2
 COL_FATHER       = 3
@@ -216,15 +216,19 @@ def log_transaction(user, filename, pages, price_per_page, total_cost,
         traceback.print_exc()
         return None
 
-# ================= ★★★ PIN PERSISTENCE ★★★ =================
+# ================= ★★★ PIN PERSISTENCE — HARDCODED COLUMNS ★★★ =================
 def _check_has_pin_row(row_num):
+    """Read raw row from sheet — check COL_PIN_HASH (10) and COL_HAS_PIN (11)."""
     try:
+        # Fresh worksheet instance to bypass any gspread caching
         sh = _client().open_by_key(SHEET_ID).sheet1
         vals = sh.row_values(row_num)
+        # Check has_pin flag (col 11 → index 10)
         if len(vals) > (COL_HAS_PIN - 1):
             v10 = str(vals[COL_HAS_PIN - 1]).strip().lower()
             if v10 in ("1", "true", "yes", "y", "set", "on"):
                 return True
+        # Check pin_hash presence (col 10 → index 9)
         if len(vals) > (COL_PIN_HASH - 1):
             v9 = str(vals[COL_PIN_HASH - 1]).strip()
             if v9 and v9.lower() not in ("0", "false", "no", "none", "-", "n/a"):
@@ -235,12 +239,15 @@ def _check_has_pin_row(row_num):
     return False
 
 def save_user_pin(user_rec, pin_plain):
+    """Write PIN hash to col 10 and set flag=1 in col 11. Verify read-back."""
     sh = get_gsheet()
     row = user_rec["_row"]
     pin_hash = hash_password(pin_plain)
     sh.update_cell(row, COL_PIN_HASH, pin_hash)
     sh.update_cell(row, COL_HAS_PIN, 1)
     invalidate_cache()
+
+    # Log what actually got written — helps debug
     try:
         vals = sh.row_values(row)
         c10 = vals[COL_PIN_HASH - 1] if len(vals) >= COL_PIN_HASH else "N/A"
@@ -266,6 +273,7 @@ def verify_user_pin(user_rec, pin_plain):
     return False
 
 def user_has_pin(rec):
+    """Fallback header-based check (kept for compatibility)."""
     if not rec:
         return False
     for k, v in rec.items():
@@ -309,7 +317,7 @@ def send_otp_email(to_email, otp_code, purpose="verify"):
     if r.status_code >= 400:
         raise RuntimeError(f"Apps Script error {r.status_code}: {r.text[:200]}")
 
-# ================= ★★★ PDF + QR PROCESSING ★★★ =================
+# ================= ★★★ PDF + QR PROCESSING (RESTORED) ★★★ =================
 def is_unverified_fard(doc):
     for pno in range(doc.page_count):
         page = doc[pno]
@@ -396,6 +404,7 @@ def find_this_fard_bottom(page, ref_h, limit_y=None):
     return bottom
 
 def extract_reference():
+    """Extract QR bytes, bbox, sig rect, dates from reference Fard.pdf."""
     if not FARD_PATH.is_file():
         raise RuntimeError("Fard.pdf missing on server")
     ref_doc = fitz.open(str(FARD_PATH))
@@ -558,6 +567,7 @@ def replace_dates_in_pdf_objects(doc, new_date_str):
     return replaced
 
 def process_pdf(data):
+    """Full pipeline: validate, remove watermark, replace QR + dates, embed reference QR."""
     qr_bytes, qr_bbox_ref, ref_w, ref_h, upper_date_ref, sig_rect_ref = extract_reference()
     doc = fitz.open(stream=data, filetype="pdf")
     try:
@@ -576,6 +586,7 @@ def process_pdf(data):
             new_date_str = f"{int(yyyy):04d}.{int(mm):02d}.{int(dd):02d}"
             replace_dates_in_pdf_objects(doc, new_date_str)
 
+        # ★ QR REPLACEMENT on first page — RESTORED ★
         page = doc[0]
         qr_rect, erase_rect = compute_qr_placement(page, qr_bbox_ref, ref_w, ref_h)
         if erase_rect:
@@ -623,55 +634,6 @@ def generate_receipt_pdf(tx_no, applicant_name, applicant_mobile, pages,
 def generate_tx_no():
     now = datetime.now()
     return f"LRF{now.strftime('%y')}-{random.randint(10000000, 99999999)}"
-
-# ================= ★★★ DYNAMIC UPI QR GENERATION ★★★ =================
-def make_qr_png_b64(uri):
-    """Generate dynamic QR PNG base64 from UPI URI using segno/qrcode."""
-    try:
-        import segno
-        buf = io.BytesIO()
-        segno.make(uri, error="m").save(buf, kind="png", scale=4, border=1)
-        return base64.b64encode(buf.getvalue()).decode("ascii")
-    except Exception:
-        pass
-    try:
-        import qrcode
-        img = qrcode.make(uri)
-        buf = io.BytesIO()
-        img.save(buf, format="PNG")
-        return base64.b64encode(buf.getvalue()).decode("ascii")
-    except Exception:
-        pass
-    return None
-
-# ================= ★★★ SMART SMS AMOUNT EXTRACTOR ★★★ =================
-def extract_tx_amount(text):
-    """
-    Extract transaction amount from bank SMS.
-    Avoids matching balance like 'AvlBal:Rs4801.37'.
-    """
-    if not text:
-        return None
-    # 1) Amount followed by Cr./Credit (merchant receiving)
-    m = re.search(
-        r"(?:Rs\.?|₹)\s*(\d+(?:\.\d{1,2})?)\s*(?:Cr\.?|CR\b|credit(?:ed)?)",
-        text, re.IGNORECASE
-    )
-    if m:
-        return float(m.group(1))
-    # 2) Amount followed by Dr./Debit
-    m = re.search(
-        r"(?:Rs\.?|₹)\s*(\d+(?:\.\d{1,2})?)\s*(?:Dr\.?|DR\b|debit(?:ed)?)",
-        text, re.IGNORECASE
-    )
-    if m:
-        return float(m.group(1))
-    # 3) Fallback: first Rs/₹ amount NOT preceded by balance keyword
-    for m in re.finditer(r"(?:Rs\.?|₹)\s*(\d+(?:\.\d{1,2})?)", text):
-        before = text[:m.start()][-25:]
-        if not re.search(r"(?:Avl|Avail|Balance|Bal)\s*[:.\-]?\s*$", before, re.IGNORECASE):
-            return float(m.group(1))
-    return None
 
 # ================= SESSION =================
 def current_user():
@@ -758,6 +720,7 @@ def api_me():
     u = current_user()
     if not u:
         return jsonify({"ok": False})
+    # ★ Use raw-row check — reads columns 10/11 directly ★
     has_pin = _check_has_pin_row(u["_row"])
     print(f"[/api/me] user={u.get('user_id')} row={u['_row']} has_pin={has_pin}")
     return jsonify({
@@ -881,6 +844,7 @@ def api_setup_pin():
         return jsonify({"ok": False, "error": "PIN 6 ਅੰਕਾਂ ਦਾ ਹੋਵੇ"})
     try:
         save_user_pin(u, pin)
+        # Fresh read-back confirm
         has_pin_now = _check_has_pin_row(u["_row"])
         return jsonify({"ok": True, "has_pin": has_pin_now})
     except Exception as e:
@@ -945,16 +909,10 @@ def api_recharge_create():
         f"&pn={quote(UPI_NAME)}"
         f"&am={payable_amount:.2f}&cu=INR&tn={quote(order_id)}"
     )
-    qr_b64 = make_qr_png_b64(upi_uri)
     return jsonify({
-        "ok": True,
-        "order_id": order_id,
-        "payable_amount": payable_amount,
-        "base_amount": amount,
-        "upi_uri": upi_uri,
-        "expires_in": RECHARGE_EXPIRY_SECONDS,
-        "qr_b64": qr_b64,
-        "qr_fallback_url": "/static/qr.png",
+        "ok": True, "order_id": order_id,
+        "payable_amount": payable_amount, "base_amount": amount,
+        "upi_uri": upi_uri, "expires_in": RECHARGE_EXPIRY_SECONDS,
     })
 
 @app.route("/api/recharge/status", methods=["GET"])
@@ -976,56 +934,36 @@ def api_recharge_status():
     wallet = float(u2.get("wallet", 0)) if u2 else 0
     return jsonify({"ok": True, "status": status, "base_amount": base_amount, "wallet": wallet})
 
-# ================= ★★★ IMPROVED TELEGRAM WEBHOOK ★★★ =================
 @app.route("/telegram/webhook", methods=["POST"])
 def telegram_webhook():
     try:
         update = request.get_json(silent=True) or {}
         message = update.get("message") or update.get("edited_message") or {}
         text = (message.get("text") or "").strip()
-        chat_id = str((message.get("chat") or {}).get("id", "")) or TELEGRAM_ADMIN_CHAT_ID
         if not text:
             return jsonify({"ok": True})
-
-        order_hint = None
-        mo = re.search(r"\b(RC\d{6,})\b", text)
-        if mo:
-            order_hint = mo.group(1)
-
-        amount = extract_tx_amount(text)
-        if amount is None:
+        m = re.search(r"(?:Rs\.?\s*|₹\s*)(\d+(?:\.\d{1,2})?)", text)
+        if not m:
             return jsonify({"ok": True})
-
-        now = time.time()
+        amount = float(m.group(1))
         _cleanup_expired_orders()
         matched = None
         with _recharge_lock:
             for oid, o in list(pending_recharges.items()):
-                if o["status"] != "pending":
-                    continue
-                if now - o["created_ts"] > RECHARGE_EXPIRY_SECONDS:
-                    o["status"] = "expired"
-                    continue
-                if now < o["created_ts"]:
-                    continue
-                if order_hint and o["order_id"] == order_hint:
+                if o["status"] == "pending" and abs(float(o["payable_amount"]) - amount) < 0.01:
                     matched = o
+                    o["status"] = "completed"
+                    o["matched_ts"] = time.time()
                     break
-                if abs(float(o["payable_amount"]) - amount) < 0.01:
-                    matched = o
-                    break
-
         if matched:
-            matched["status"] = "completed"
-            matched["matched_ts"] = now
             user = find_user_by_id(matched["user_id"])
-            new_bal = 0.0
             if user:
                 new_bal = float(user.get("wallet", 0)) + float(matched["base_amount"])
                 update_wallet(user["_row"], new_bal)
                 try:
                     ws = _get_recharge_sheet()
-                    for idx, r in enumerate(ws.get_all_records(), start=2):
+                    recs = ws.get_all_records()
+                    for idx, r in enumerate(recs, start=2):
                         if str(r.get("Order ID", "")).strip() == matched["order_id"]:
                             ws.update_cell(idx, 11, "completed")
                             ws.update_cell(idx, 13, datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
@@ -1033,44 +971,6 @@ def telegram_webhook():
                             break
                 except Exception:
                     traceback.print_exc()
-
-            if TELEGRAM_BOT_TOKEN and chat_id:
-                try:
-                    requests.post(
-                        f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage",
-                        json={
-                            "chat_id": chat_id,
-                            "text": (
-                                f"✅ Payment matched!\n"
-                                f"Order: {matched['order_id']}\n"
-                                f"User: {matched['user_id']} ({matched['name']})\n"
-                                f"Amount: ₹{amount:.2f} (payable ₹{matched['payable_amount']:.2f})\n"
-                                f"Wallet: ₹{new_bal:.2f}\n"
-                                f"Time: {datetime.now().strftime('%H:%M:%S')}"
-                            ),
-                        },
-                        timeout=15,
-                    )
-                except Exception:
-                    traceback.print_exc()
-        else:
-            if TELEGRAM_BOT_TOKEN and chat_id:
-                try:
-                    requests.post(
-                        f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage",
-                        json={
-                            "chat_id": chat_id,
-                            "text": (
-                                f"⚠️ No pending order matched for ₹{amount:.2f}\n"
-                                f"Time: {datetime.now().strftime('%H:%M:%S')}\n"
-                                f"(5-min window or amount mismatch)"
-                            ),
-                        },
-                        timeout=15,
-                    )
-                except Exception:
-                    traceback.print_exc()
-
         return jsonify({"ok": True})
     except Exception:
         traceback.print_exc()
@@ -1166,7 +1066,7 @@ def upload_final():
         "receipt_filename": f"Receipt_{tx_no}.pdf",
     })
 
-# ---- DEBUG endpoint ----
+# ---- DEBUG endpoint (temporary) ----
 @app.route("/api/_debug/pin_row")
 def api_debug_pin_row():
     u = current_user()
