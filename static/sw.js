@@ -1,6 +1,6 @@
 // Easy Sewa service worker: only the offline page is cached.
 // Login, wallet, API and PDF data are never stored.
-const CACHE = 'easy-sewa-v1';
+const CACHE = 'easy-sewa-v2';
 const OFFLINE = '/static/offline.html';
 
 self.addEventListener('install', e => {
