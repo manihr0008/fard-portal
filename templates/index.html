@@ -447,6 +447,16 @@ body.dark .hero p { color: #ded6ff; }
 .splash { background: linear-gradient(145deg,#2a0a6b,#c01e78,#ff8a1e); }
 @media (min-width: 900px) { #screenLogin.active .hero { margin: 0; } }
 @media (prefers-reduced-motion: reduce) { .doc, .chip { animation: none !important; } }
+
+/* ========== SWITCH + TOP BAR FIX ========== */
+input.sw, body.dark input.sw { background: rgba(120,120,128,.45) !important; border: 0; }
+input.sw:checked, body.dark input.sw:checked { background: #34c759 !important; }
+.topbar-tools { display: flex; gap: 8px; margin-left: auto; flex-shrink: 0; }
+body .topbar .topbar-tools > button { position: static !important; width: 38px; height: 38px; }
+body:has(#screenDash.active) .topbar { padding-right: 10px; gap: 8px; }
+.topbar h1 { white-space: nowrap; }
+body.dark .steps li::before { color: #0a3d8f; }
+body.dark .steps li.on::before { color: #fff; }
 </style>
 </head>
 <body>
@@ -1381,6 +1391,18 @@ regName.addEventListener('input', () => {
   });
   draw();
 });
+
+// ============================================
+// TOP BAR BUTTONS
+// ============================================
+const bar = document.getElementById('topbar');
+const tools = document.createElement('div');
+tools.className = 'topbar-tools';
+bar.appendChild(tools);
+const toolButtons = ['shareBtn', 'refreshBtn', 'themeBtn'].map(id => document.getElementById(id));
+const placeTools = () => toolButtons.forEach(b => bar.style.display === 'none' ? document.body.prepend(b) : tools.appendChild(b));
+new MutationObserver(placeTools).observe(bar, { attributes: true, attributeFilter: ['style'] });
+placeTools();
 
 // ============================================
 // INIT
