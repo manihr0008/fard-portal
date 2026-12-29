@@ -3,6 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta name="referrer" content="same-origin">
 <title>Easy Sewa</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/static/icon-192.png">
@@ -329,12 +331,130 @@ img { -webkit-user-drag: none; pointer-events: none; }
 .apk[hidden] { display: none; }
 body.dark .apk { background: rgba(5,15,38,.55); color: #7cc0ff; }
 @media (min-width: 900px) { #screenDash > .apk { grid-row: 4; align-self: start; } }
+
+/* ========== PREMIUM + SMOOTH ========== */
+html, body { overscroll-behavior: none; }
+body { background-attachment: scroll; }
+button, a { touch-action: manipulation; }
+input, select { font-size: 16px !important; }
+.splash { animation: bye .3s .5s forwards; }
+.ripple { position: absolute; border-radius: 50%; background: rgba(120,180,255,.35); pointer-events: none; transform: scale(0); animation: rip .55s ease-out forwards; }
+@keyframes rip { to { transform: scale(2.4); opacity: 0; } }
+.wallet-box { border-color: rgba(255,215,130,.75); background-image: linear-gradient(135deg,#020f2e,#0a2f7a 45%,#0a6be0); }
+.wallet-box .label, .wallet-box .greet { color: #ffe2a1; }
+.wallet-box .amount { font-variant-numeric: tabular-nums; }
+.btn-primary, .rc-continue { min-height: 52px; letter-spacing: .02em; }
+.rc-success-icon svg { width: 84px; height: 84px; fill: none; stroke: #12a150; stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; }
+.tool { position: fixed; right: 64px; top: 16px; z-index: 600; width: 40px; height: 40px; border-radius: 50%; border: 1px solid rgba(255,255,255,.6); background: var(--glass); box-shadow: var(--rim), 0 8px 20px rgba(10,60,140,.18); color: #0057d9; display: grid; place-items: center; font-size: 19px; }
+.tool.share { right: 112px; }
+.tool:active { transform: scale(.9); }
+body.dark .tool { color: #7cc0ff; }
+body:has(#screenDash.active) .topbar { padding-right: 154px; }
+body:has(#screenDash.active) .tool { position: absolute; top: 20px; }
+body:has(#screenDash.active) .topbar h1 span.logo + * { white-space: nowrap; }
+body:has(.modal-overlay.active) { overflow: hidden; }
+.recharge-card { overscroll-behavior: contain; }
+@media (max-width: 420px) { .topbar .user-chip { display: none; } }
+@media (min-width: 900px) { body:has(#screenDash.active) .tool { right: calc(50% - 392px); } body:has(#screenDash.active) .tool.share { right: calc(50% - 344px); } }
+@media (prefers-reduced-motion: reduce) { * { animation-duration: .01ms !important; transition: none !important; } }
+
+/* ========== LIQUID GLASS PRO ========== */
+:root { --spring: cubic-bezier(.2,.9,.25,1.25); }
+:root, body { --glass: linear-gradient(145deg, rgba(255,255,255,.72), rgba(255,255,255,.48)); }
+body.dark { --glass: linear-gradient(145deg, rgba(40,70,128,.62), rgba(12,26,58,.55)); }
+.auth-card, .topbar, .dock { -webkit-backdrop-filter: blur(18px) saturate(170%); backdrop-filter: blur(18px) saturate(170%); }
+.screen.active > :not(.dash-card:first-child) { animation: rise .45s var(--spring) backwards; }
+.screen.active > :first-child { animation: rise .5s var(--spring) backwards; }
+.screen.active > :nth-child(2) { animation-delay: .06s; }
+.screen.active > :nth-child(3) { animation-delay: .12s; }
+.screen.active > :nth-child(n+4) { animation-delay: .18s; }
+.auth-card > * { animation: rise .4s ease backwards; }
+.auth-card > :nth-child(n+4) { animation-delay: .08s; }
+.auth-card > :nth-child(n+6) { animation-delay: .14s; }
+@keyframes rise { from { opacity: 0; transform: translateY(18px) scale(.97); } }
+.modal-overlay.active .recharge-card { animation: sheet .42s var(--spring); }
+@keyframes sheet { from { transform: translateY(60%); opacity: 0; } }
+button, .apk, .download-btn { transition: transform .35s var(--spring); }
+button:active { transform: scale(.93); }
+.field label { transition: color .2s, transform .3s var(--spring); transform-origin: left; }
+.field:focus-within label { color: #0a84ff; transform: translateY(-2px) scale(1.08); }
+.field.filled label::after { content: " ✓"; color: #12a150; }
+.hello { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 44px; margin-bottom: 12px; font-weight: 700; }
+.hello b { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; font-size: 20px; color: #fff; background: linear-gradient(135deg,#0057d9,#4db2ff); }
+.hello b.pop, .otp span.on { animation: pop .35s var(--spring); }
+@keyframes pop { from { transform: scale(.5); } }
+.otp { position: relative; display: grid; grid-template-columns: repeat(6,1fr); gap: 8px; }
+.otp input { position: absolute; inset: 0; opacity: 0; z-index: 1; }
+.otp span { height: 54px; border-radius: 16px; display: grid; place-items: center; font-size: 24px; font-weight: 800; background: var(--glass); border: 1.5px solid #b8dbff; box-shadow: var(--rim); transition: border-color .2s, transform .3s var(--spring); }
+.otp input:focus ~ span.next { border-color: #0a84ff; transform: translateY(-4px); }
+.shake { animation: shake .4s !important; }
+@keyframes shake { 20%,60% { transform: translateX(-9px); } 40%,80% { transform: translateX(9px); } }
+.row { display: flex; justify-content: space-between; align-items: center; padding: 8px 2px; font-weight: 700; }
+.sw { appearance: none; -webkit-appearance: none; width: 52px; height: 32px; border-radius: 99px; background: rgba(120,120,128,.3); position: relative; margin: 0; cursor: pointer; transition: background .25s; }
+.sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 28px; height: 28px; border-radius: 99px; background: #fff; box-shadow: 0 3px 8px rgba(0,0,0,.25); transition: transform .35s var(--spring), width .2s; }
+.sw:active::after { width: 34px; }
+.sw:checked { background: #34c759; }
+.sw:checked::after { transform: translateX(20px); }
+.sw:checked:active::after { transform: translateX(14px); }
+.splash { animation: bye .35s .9s forwards; }
+.splash .logo { animation: pop .6s var(--spring); }
+.splash i { width: 150px; height: 5px; border-radius: 9px; background: rgba(255,255,255,.25); overflow: hidden; }
+.splash i::after { content: ""; display: block; height: 100%; background: #fff; transform-origin: left; animation: load .85s ease-out both; }
+@keyframes load { from { transform: scaleX(0); } }
+.loader i { background: repeating-conic-gradient(#0a84ff 0 12deg, transparent 0 30deg); -webkit-mask: radial-gradient(circle, transparent 42%, #000 44%); mask: radial-gradient(circle, transparent 42%, #000 44%); animation: spin .8s steps(12) infinite; }
+@media (prefers-reduced-motion: reduce) { .screen.active > *, .auth-card > * { animation: none !important; } }
+
+/* ========== AURORA 2.0 ========== */
+body, body.dark { background: #0b0620; }
+body:not(.dark) { background: #e9e4ff; }
+.orbs { background: radial-gradient(120% 60% at 0% 0%, #5b2bff 0, transparent 60%), radial-gradient(90% 55% at 100% 22%, #ff2d87 0, transparent 62%), radial-gradient(100% 55% at 0% 75%, #00c2ff 0, transparent 60%), radial-gradient(90% 50% at 100% 100%, #ff9f0a 0, transparent 60%); }
+body:not(.dark) .orbs { opacity: .45; }
+.orbs i { display: none; }
+:root, body.dark { --glass: linear-gradient(145deg, rgba(255,255,255,.2), rgba(255,255,255,.07)); --rim: inset 0 1.5px 0 rgba(255,255,255,.4), inset 0 0 24px rgba(255,255,255,.08); }
+body:not(.dark) { --glass: linear-gradient(145deg, rgba(255,255,255,.75), rgba(255,255,255,.45)); }
+body.dark .recharge-card, body.dark .loader > div { background: rgba(32,20,70,.97); }
+.auth-card, .dash-card, .upload-box { border-radius: 38px; }
+body.dark :is(.auth-card h2, .brand em, .subtitle, .field label, .auth-links a, .btn-link, .file-drop .label, .file-drop .icon, .steps li, .dock button) { color: #fff; }
+.field input, #rcCustomInput { min-height: 54px; }
+.btn-primary, .rc-continue, .rc-success-btn { background: linear-gradient(100deg,#7b3cff,#ff2d87,#ff8a1e) !important; min-height: 58px; font-size: 17px !important; box-shadow: inset 0 2px 1px rgba(255,255,255,.5), 0 14px 30px rgba(255,45,135,.45); }
+.wallet-box { background-image: linear-gradient(135deg,#6a2cff,#ff2d87 55%,#ff9f0a); min-height: 200px; box-shadow: inset 0 2px 2px rgba(255,255,255,.6), 0 26px 50px rgba(255,45,135,.4); }
+.wallet-box .amount { font-size: 54px; }
+.wallet-box .label, .wallet-box .greet { color: #fff; }
+.dash-btn { min-height: 130px; justify-content: center; font-size: 16px; }
+.dash-btn .icon { width: 64px; height: 64px; border-radius: 20px; font-size: 32px; }
+.dash-btn.recharge .icon { background: linear-gradient(160deg,#34e27a,#00a85a); }
+.dash-btn.pin .icon { background: linear-gradient(160deg,#ffb340,#ff5e3a); }
+.dash-btn.logout { min-height: 56px; }
+.dash-btn.logout .icon { width: auto; height: auto; font-size: 22px; }
+.section-title { font-size: 22px; }
+body.dark .section-title { color: #fff; }
+.dock button.on { background: #fff !important; color: #5b2bff !important; }
+.hero { display: block; text-align: center; max-width: 460px; margin: 30px auto 0; }
+.hero h2 { font-size: 46px; line-height: 1.2; margin: 6px 0 10px; }
+.hero em { background-image: linear-gradient(90deg,#00c2ff,#ff2d87,#ff9f0a); }
+body.dark .hero p { color: #ded6ff; }
+.hero ul { justify-content: center; margin: 14px 0 0; gap: 8px; }
+.hero li { padding: 9px 13px; font-size: 12.5px; }
+.art { position: relative; height: 170px; }
+.doc { position: absolute; left: 50%; top: 14px; width: 118px; height: 146px; margin-left: -59px; border-radius: 24px; padding: 30px 18px; background: var(--glass); border: 1px solid rgba(255,255,255,.6); box-shadow: var(--rim), 0 24px 40px rgba(10,0,50,.45); animation: float 4s ease-in-out infinite; }
+.doc i { display: block; height: 9px; margin-bottom: 14px; border-radius: 9px; background: #fff; box-shadow: 0 1px 4px rgba(60,20,120,.35); }
+.doc i:last-child { width: 55%; }
+.chip { position: absolute; width: 58px; height: 58px; border-radius: 19px; display: grid; place-items: center; color: #fff; font-weight: 900; font-size: 22px; box-shadow: inset 0 2px 2px rgba(255,255,255,.55), 0 14px 26px rgba(10,0,50,.4); animation: float 3.2s ease-in-out infinite; }
+.c1 { left: 12%; top: 18px; background: linear-gradient(150deg,#34e27a,#00995a); }
+.c2 { right: 12%; top: 40px; font-size: 16px; background: linear-gradient(150deg,#ff5ca8,#e0105f); animation-delay: -1s; }
+.c3 { left: 20%; bottom: 0; background: linear-gradient(150deg,#4fc3ff,#3a4dff); animation-delay: -2s; }
+@keyframes float { 50% { transform: translateY(-13px) rotate(4deg); } }
+.splash { background: linear-gradient(145deg,#2a0a6b,#c01e78,#ff8a1e); }
+@media (min-width: 900px) { #screenLogin.active .hero { margin: 0; } }
+@media (prefers-reduced-motion: reduce) { .doc, .chip { animation: none !important; } }
 </style>
 </head>
 <body>
 <div class="splash" aria-hidden="true"><span class="logo"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><b>Easy Sewa</b><i></i></div>
 
 <button class="theme" id="themeBtn" type="button" aria-label="Dark mode"><svg class="ic" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/></svg></button>
+<button class="tool" id="refreshBtn" type="button" aria-label="Refresh"><svg class="ic" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 6M20 4v7h-7"/></svg></button>
+<button class="tool share" id="shareBtn" type="button" aria-label="Share"><svg class="ic" viewBox="0 0 24 24"><path d="M12 15V3M8 7l4-4 4 4M5 12v8h14v-8"/></svg></button>
 <div class="loader" id="loader" role="status"><div><i></i><b id="loaderText"></b></div></div>
 
 <div class="install" id="install" hidden><img src="/static/icon-192.png" alt=""><span><b>Easy Sewa App</b><small>ਫ਼ੋਨ ਵਿੱਚ ਇੰਸਟਾਲ ਕਰੋ</small></span><button id="installBtn" type="button">Install</button><button id="installNo" type="button" aria-label="Close">✕</button></div>
@@ -348,6 +468,7 @@ body.dark .apk { background: rgba(5,15,38,.55); color: #7cc0ff; }
 <!-- ========== LOGIN SCREEN ========== -->
 <div class="screen active" id="screenLogin">
   <section class="hero">
+    <div class="art" aria-hidden="true"><div class="doc"><i></i><i></i><i></i></div><span class="chip c1">₹</span><span class="chip c2">PDF</span><span class="chip c3">✓</span></div>
     <h2>ਹਰ ਸੇਵਾ,<br><em>ਹੁਣ ਆਸਾਨ।</em></h2>
     <p>PDF ਅੱਪਲੋਡ ਕਰੋ, ਪ੍ਰੀਵਿਊ ਦੇਖੋ ਤੇ ਡਾਊਨਲੋਡ ਕਰੋ।</p>
     <ul><li><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg> PDF Preview</li><li><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h12v4M3 7v11a2 2 0 0 0 2 2h15V9H5a2 2 0 0 1-2-2z"/></svg> UPI Recharge</li><li><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg> 6-Digit PIN</li></ul>
@@ -375,7 +496,7 @@ body.dark .apk { background: rgba(5,15,38,.55); color: #7cc0ff; }
     <div class="subtitle">ਨਵਾਂ ਖਾਤਾ ਬਣਾਓ</div>
     <div class="field"><label>Full Name</label><input id="regName" placeholder="ਤੁਹਾਡਾ ਨਾਮ"></div>
     <div class="field"><label>Father Name</label><input id="regFather" placeholder="ਪਿਤਾ ਦਾ ਨਾਮ"></div>
-    <div class="field"><label>Mobile</label><input id="regMobile" placeholder="10-ਅੰਕਾਂ ਦਾ ਮੋਬਾਈਲ" maxlength="10"></div>
+    <div class="field"><label>Mobile</label><input id="regMobile" type="tel" inputmode="numeric" placeholder="10-ਅੰਕਾਂ ਦਾ ਮੋਬਾਈਲ" maxlength="10"></div>
     <div class="field"><label>Gmail</label><input id="regGmail" placeholder="name@gmail.com"></div>
     <div class="field"><label>Address</label><input id="regAddress" placeholder="ਪਤਾ"></div>
     <div class="field"><label>Password</label><input id="regPwd" type="password" placeholder="ਘੱਟੋ-ਘੱਟ 8 ਅੱਖਰ"></div>
@@ -390,7 +511,7 @@ body.dark .apk { background: rgba(5,15,38,.55); color: #7cc0ff; }
     <div class="brand"><span class="logo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><b>Easy <em>Sewa</em></b></div>
     <h2>Verify Email</h2>
     <div class="subtitle" id="verifySubtitle">OTP ਤੁਹਾਡੀ ਈਮੇਲ 'ਤੇ ਭੇਜਿਆ ਗਿਆ ਹੈ</div>
-    <div class="field"><label>OTP</label><input id="verifyOtp" placeholder="6-ਅੰਕਾਂ ਦਾ ਕੋਡ" maxlength="6"></div>
+    <div class="field"><label>OTP</label><input id="verifyOtp" inputmode="numeric" autocomplete="one-time-code" placeholder="6-ਅੰਕਾਂ ਦਾ ਕੋਡ" maxlength="6"></div>
     <button class="btn-primary" onclick="doVerifyEmail(this)">Verify</button>
     <button class="btn-link" onclick="doResendOtp(this)">OTP ਦੁਬਾਰਾ ਭੇਜੋ</button>
     <button class="btn-link" onclick="showScreen('screenLogin')">← Back</button>
@@ -415,7 +536,7 @@ body.dark .apk { background: rgba(5,15,38,.55); color: #7cc0ff; }
     <div class="brand"><span class="logo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><b>Easy <em>Sewa</em></b></div>
     <h2>Reset Password</h2>
     <div class="subtitle">OTP ਅਤੇ ਨਵਾਂ ਪਾਸਵਰਡ ਭਰੋ</div>
-    <div class="field"><label>OTP</label><input id="resetOtp" placeholder="6-ਅੰਕਾਂ ਦਾ ਕੋਡ" maxlength="6"></div>
+    <div class="field"><label>OTP</label><input id="resetOtp" inputmode="numeric" autocomplete="one-time-code" placeholder="6-ਅੰਕਾਂ ਦਾ ਕੋਡ" maxlength="6"></div>
     <div class="field"><label>New Password</label><input id="resetPwd" type="password" placeholder="ਨਵਾਂ ਪਾਸਵਰਡ"></div>
     <button class="btn-primary" onclick="doResetPassword(this)">Reset</button>
     <button class="btn-link" onclick="showScreen('screenLogin')">← Back to Login</button>
@@ -458,7 +579,7 @@ body.dark .apk { background: rgba(5,15,38,.55); color: #7cc0ff; }
       <div class="filename" id="fileName"></div>
     </div>
     <div class="field"><label>Applicant Name</label><input id="applicantName" placeholder="ਬਿਨੈਕਾਰ ਦਾ ਨਾਮ"></div>
-    <div class="field"><label>Applicant Mobile</label><input id="applicantMobile" placeholder="10-ਅੰਕਾਂ ਦਾ ਮੋਬਾਈਲ" maxlength="10"></div>
+    <div class="field"><label>Applicant Mobile</label><input id="applicantMobile" type="tel" inputmode="numeric" placeholder="10-ਅੰਕਾਂ ਦਾ ਮੋਬਾਈਲ" maxlength="10"></div>
     <div class="field"><label>6-Digit PIN</label><input id="uploadPin" type="password" placeholder="PIN" maxlength="6" inputmode="numeric"></div>
     <button class="btn-primary" onclick="doPreview(this)">Preview</button>
 
@@ -475,6 +596,11 @@ body.dark .apk { background: rgba(5,15,38,.55); color: #7cc0ff; }
       <a id="fardDownload" class="download-btn" download>📄 Download PDF</a>
       <a id="receiptDownload" class="download-btn receipt" download>🧾 Download Receipt</a>
     </div>
+  </div>
+
+  <div class="dash-card">
+    <label class="row">Dark Mode<input type="checkbox" class="sw" id="swDark"></label>
+    <label class="row">Vibration<input type="checkbox" class="sw" id="swBuzz"></label>
   </div>
 
   <div class="dash-card" style="margin-top:14px;">
@@ -873,8 +999,12 @@ function startTimer(seconds) {
 
 function startStatusPolling(orderId) {
   if (statusPolling) clearInterval(statusPolling);
+  let busy = false;
   statusPolling = setInterval(async () => {
-    const res = await api(`/api/recharge/status?order_id=${orderId}`);
+    if (busy || document.hidden) return;
+    busy = true;
+    const res = await api(`/api/recharge/status?order_id=${encodeURIComponent(orderId)}`);
+    busy = false;
     if (!res.ok) return;
     if (res.status === 'completed') {
       clearInterval(statusPolling); clearInterval(timerInterval);
@@ -1085,7 +1215,7 @@ function setTheme(dark) {
 }
 let savedTheme = null;
 try { savedTheme = localStorage.getItem('es-theme'); } catch (e) {}
-setTheme(savedTheme === 'dark');
+setTheme(savedTheme !== 'light');
 themeBtn.onclick = () => {
   const dark = !document.body.classList.contains('dark');
   setTheme(dark);
@@ -1155,6 +1285,102 @@ new MutationObserver(() => {
     setTimeout(() => c.remove(), 3000);
   }
 }).observe(success, { attributes: true });
+
+// ============================================
+// EXTRA BUTTONS + SECURITY
+// ============================================
+const modalOpen = () => document.getElementById('rechargeModal').classList.contains('active');
+document.getElementById('refreshBtn').onclick = () => {
+  if (modalOpen()) return toast('ਪਹਿਲਾਂ Recharge window ਬੰਦ ਕਰੋ', 'error');
+  location.reload();
+};
+document.getElementById('shareBtn').onclick = async () => {
+  const data = { title: 'Easy Sewa', url: location.origin };
+  try {
+    if (navigator.share) await navigator.share(data);
+    else { await navigator.clipboard.writeText(data.url); toast('Link copy ਹੋ ਗਿਆ', 'success'); }
+  } catch (e) {}
+};
+// inspect shortcuts (rokda hai, poori security nahi)
+document.addEventListener('keydown', e => {
+  const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
+  if (k === 'f12' || (mod && (e.shiftKey || e.altKey) && ['i','j','c'].includes(k)) || (mod && ['u','s','p'].includes(k))) e.preventDefault();
+}, true);
+// block framing by other sites
+if (window.top !== window.self) document.documentElement.style.display = 'none';
+// auto logout after 10 minutes idle
+let lastActive = Date.now();
+function checkIdle() {
+  if (currentUser && !modalOpen() && Date.now() - lastActive > 600000) {
+    doLogout().then(() => toast('Security ਲਈ auto logout', ''));
+    lastActive = Date.now();
+    return true;
+  }
+}
+['pointerdown', 'keydown', 'scroll'].forEach(t => addEventListener(t, () => { if (!checkIdle()) lastActive = Date.now(); }, { passive: true }));
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkIdle(); });
+setInterval(checkIdle, 30000);
+
+// ============================================
+// iOS ANIMATIONS
+// ============================================
+const swDark = document.getElementById('swDark'), swBuzz = document.getElementById('swBuzz');
+try { swBuzz.checked = localStorage.getItem('es-buzz') !== 'off'; } catch (e) { swBuzz.checked = true; }
+const buzz = ms => { if (swBuzz.checked && navigator.userActivation?.hasBeenActive) navigator.vibrate?.(ms); };
+swBuzz.onchange = () => { try { localStorage.setItem('es-buzz', swBuzz.checked ? 'on' : 'off'); } catch (e) {} buzz(20); };
+swDark.checked = document.body.classList.contains('dark');
+swDark.onchange = () => { themeBtn.click(); buzz(15); };
+themeBtn.addEventListener('click', () => swDark.checked = document.body.classList.contains('dark'));
+addEventListener('click', e => { if (e.target.closest('button')) buzz(8); });
+
+const plainToast = toast;
+toast = (msg, type = '') => {
+  plainToast(msg, type);
+  if (type !== 'error') return;
+  const box = document.querySelector('.modal-overlay.active .recharge-card, .screen.active .auth-card, .screen.active .upload-box');
+  if (!box) return;
+  box.style.animation = 'none';
+  box.classList.remove('shake'); void box.offsetWidth; box.classList.add('shake');
+  setTimeout(() => box.classList.remove('shake'), 450);
+  buzz([40, 40, 40]);
+};
+
+document.addEventListener('input', e => {
+  if (e.target.type !== 'checkbox') e.target.closest('.field')?.classList.toggle('filled', !!e.target.value.trim());
+});
+
+const regName = document.getElementById('regName');
+const hello = document.createElement('div');
+hello.className = 'hello';
+hello.innerHTML = '<b>👤</b><span>ਆਪਣਾ ਨਾਮ ਲਿਖੋ</span>';
+regName.closest('.field').before(hello);
+regName.addEventListener('input', () => {
+  const name = regName.value.trim(), av = hello.firstChild;
+  const first = [...name][0]?.toUpperCase() || '👤';
+  if (av.textContent !== first) { av.textContent = first; av.classList.remove('pop'); void av.offsetWidth; av.classList.add('pop'); }
+  hello.lastChild.textContent = name ? 'ਸਤਿ ਸ੍ਰੀ ਅਕਾਲ, ' + name : 'ਆਪਣਾ ਨਾਮ ਲਿਖੋ';
+});
+
+['verifyOtp', 'resetOtp'].forEach(id => {
+  const input = document.getElementById(id);
+  const wrap = document.createElement('div');
+  wrap.className = 'otp';
+  input.before(wrap);
+  wrap.append(input);
+  const cells = Array.from({ length: 6 }, () => wrap.appendChild(document.createElement('span')));
+  const draw = () => cells.forEach((c, i) => {
+    const ch = input.value[i] || '';
+    if (c.textContent !== ch) { c.textContent = ch; c.classList.toggle('on', !!ch); }
+    c.classList.toggle('next', i === Math.min(input.value.length, 5));
+  });
+  input.addEventListener('input', () => {
+    input.value = input.value.replace(/\D/g, '').slice(0, 6);
+    draw();
+    const btn = input.closest('.auth-card').querySelector('.btn-primary');
+    if (id === 'verifyOtp' && input.value.length === 6 && !btn.disabled) btn.click();
+  });
+  draw();
+});
 
 // ============================================
 // INIT
