@@ -1,5 +1,5 @@
 """
-Easy Sewa — hardened app.py
+Easy Sewa — hardened app.py (FIXED)
 """
 
 import os, io, re, json, time, uuid, math, random, hashlib, secrets, sqlite3
@@ -46,8 +46,8 @@ MAX_PAGES = 400
 PRICE_PER_PAGE = 10
 RECHARGE_MIN = 300
 RECHARGE_MAX = 50000
-QR_TTL = 300                 # 5 min — QR isse baad ghayab
-ORDER_MATCH_WINDOW = 5400    # 90 min tak late payment match hunda hai
+QR_TTL = 300
+ORDER_MATCH_WINDOW = 5400
 OTP_TTL_MIN = 10
 OTP_MAX_ATTEMPTS = 6
 PIN_MAX_FAILS = 5
@@ -153,7 +153,6 @@ def qa(sql, args=()):
     with _db_lock:
         return db().execute(sql, args).fetchall()
 
-# ---- per-user locks ----
 _lg = threading.Lock()
 _user_locks = {}
 
@@ -162,7 +161,7 @@ def user_lock(uid):
         return _user_locks.setdefault(uid, threading.RLock())
 
 # ============================================================
-# GOOGLE SHEETS MIRROR  (best-effort backup + import source)
+# GOOGLE SHEETS MIRROR
 # ============================================================
 HEADERS = ["uid","name","father_name","mobile","gmail","address","password",
            "wallet","created","reset_code","reset_expiry","verify_otp","verify_expiry",
@@ -179,7 +178,6 @@ def sheets_call(action, payload, timeout=15):
         return None
 
 def mirror_user(uid):
-    """Push current user row to Sheets. Never blocks the request."""
     if not APPS_SCRIPT_URL:
         return
     def _run():
@@ -194,8 +192,11 @@ def mirror_user(uid):
             pass
     threading.Thread(target=_run, daemon=True).start()
 
-def import_from_sheets():
-    if not APPS_SCRIPT_URL or q1("SELECT COUNT(*) c FROM users")["c"] > 0:
+def import_from_sheets(force=False):
+    """Import users from Sheets. force=True — DB already me users ho tab vi import."""
+    if not APPS_SCRIPT_URL:
+        return
+    if not force and q1("SELECT COUNT(*) c FROM users")["c"] > 0:
         return
     data = sheets_call("all", {"sheet": SHEET_TAB}, timeout=30)
     if not data or not data.get("rows"):
@@ -218,7 +219,8 @@ def import_from_sheets():
             n += 1
         except Exception as e:
             log.warning("import row fail: %s", e)
-    log.info("sheets ton %s user import hoye", n)
+    if n:
+        log.info("sheets ton %s user import hoye", n)
 
 # ============================================================
 # HELPERS
@@ -242,7 +244,6 @@ def num(v, d=0.0):
     try: return float(v)
     except Exception: return d
 
-# ---- rate limit ----
 _rl = {}
 _rl_lock = threading.Lock()
 
@@ -264,7 +265,6 @@ def cleanup_rl():
             for k in [k for k, v in _rl.items() if not v or v[-1] < t - 3600]:
                 _rl.pop(k, None)
 
-# ---- auth ----
 def current_user():
     if "user_id" not in session:
         return None
@@ -315,7 +315,6 @@ def boom(e):
     log.error("500: %s", traceback.format_exc())
     return jsonify({"ok": False, "error": "ਸਰਵਰ ਗਲਤੀ — ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ"}), 500
 
-# ---- wallet (atomic) ----
 def credit(uid, amount, reason, oid=None):
     amount = round(num(amount), 2)
     with user_lock(uid):
@@ -328,7 +327,6 @@ def credit(uid, amount, reason, oid=None):
     return bal
 
 def debit(uid, amount, reason, oid=None):
-    """Atomic. None return = balance ghatt hai."""
     amount = round(num(amount), 2)
     with user_lock(uid):
         cur = q("UPDATE users SET wallet = ROUND(wallet - ?, 2) WHERE uid=? AND wallet >= ?",
@@ -364,7 +362,6 @@ def tg_say(text, markup=None):
     if markup: p["reply_markup"] = markup
     tg("sendMessage", p)
 
-# ---- SMS parse ----
 AMT_RE = re.compile(r"(?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d{1,2})?)", re.I)
 
 def sms_amounts(text):
@@ -403,14 +400,17 @@ def new_order(uid, base_amount):
     if not (RECHARGE_MIN <= base_amount <= RECHARGE_MAX):
         raise ValueError(f"₹{RECHARGE_MIN} – ₹{RECHARGE_MAX} ਵਿਚਕਾਰ ਰਕਮ ਚੁਣੋ")
 
-    # unique paise among active orders
     taken = {r["payable"] for r in qa(
         "SELECT payable FROM orders WHERE status IN ('pending','expired')")}
+    payable = None
     for _ in range(60):
         paise = random.randint(1, 99)
-        payable = round(int(round(base_amount)) + paise / 100, 2)
-        if payable not in taken:
+        cand = round(int(round(base_amount)) + paise / 100, 2)
+        if cand not in taken:
+            payable = cand
             break
+    if payable is None:
+        raise RuntimeError("ਬਹੁਤ ਸਾਰੇ pending orders — 1 ਮਿੰਟ ਬਾਅਦ ਕੋਸ਼ਿਸ਼")
 
     oid = "ES" + uuid.uuid4().hex[:10].upper()
     now = now_ist()
@@ -427,7 +427,6 @@ def order_payload(o):
             "qr_url": f"/qr/{o['oid']}.png", "expires_in": max(0, left)}
 
 def match_sms(text):
-    """Ek credit SMS nu pending/expired order naal match karo."""
     if not looks_credit(text):
         return None
     cutoff = iso(now_ist() - timedelta(seconds=ORDER_MATCH_WINDOW))
@@ -451,8 +450,10 @@ def match_sms(text):
         return o
     return None
 
+_tg_state = {}
+_tg_lock = threading.Lock()
+
 def reap_orders():
-    """pending -> expired (QR ghayab), expired -> unmatched (alert)."""
     while True:
         time.sleep(20)
         try:
@@ -466,6 +467,11 @@ def reap_orders():
                     tg_say(f"⚠️ <b>UNMATCHED ₹{o['base_amount']:.2f}</b> — manual karo\n"
                            f"{u['name'] if u else '?'} · {u['mobile'] if u else '?'}\n"
                            f"order <code>{o['oid']}</code>")
+            # cleanup stale tg state
+            now_ts = time.time()
+            with _tg_lock:
+                for k in [k for k, v in _tg_state.items() if v.get("ts", 0) < now_ts - 3600]:
+                    _tg_state.pop(k, None)
         except Exception:
             log.warning("reap fail: %s", traceback.format_exc())
 
@@ -475,7 +481,11 @@ def reap_orders():
 REF_PDF = os.path.join(BASE_DIR, "Fard.pdf")
 WM_RAW = b"[(Not For Legal Purpose)]TJ"
 WM_BAKED = b"[(                  )]TJ"
-FEE_LINE_RE = re.compile(rb"(Fee\s*(?:Rs\.?|₹|:)?\s*)([\d,]+)(\s*/-)")
+WM_KERN_PATTERN = re.compile(
+    rb"\[\s*\(\s*Not\s*\)\s*-?\d*\s*\(\s*For\s*\)\s*-?\d*\s*\(\s*Legal\s*\)\s*-?\d*\s*\(\s*Purpose\s*\)\s*\]\s*TJ"
+)
+# FIXED: str regex (was rb with ₹ — crashed on Python 3.14)
+FEE_LINE_RE = re.compile(r"(Fee\s*(?:Rs\.?|₹|:)?\s*)([\d,]+)(\s*/-)")
 TXN_RE = re.compile(rb"(Transaction\s*No\.?\s*:?\s*)([A-Za-z0-9\-/]+)")
 DATE_SLOT_RE = re.compile(rb"(\d{2}/\d{2}/\d{4})(\s*)$")
 
@@ -536,12 +546,24 @@ def unverified(data):
         d.close()
 
 def bake(doc):
+    """Remove watermark — exact match + kerned fallback."""
     for page in doc:
         for x in page.get_contents():
             try:
                 s = doc.xref_stream(x)
+                if not s:
+                    continue
+                replaced = False
                 if WM_RAW in s:
-                    doc.update_stream(x, s.replace(WM_RAW, WM_BAKED))
+                    s = s.replace(WM_RAW, WM_BAKED)
+                    replaced = True
+                else:
+                    new_s, n = WM_KERN_PATTERN.subn(WM_BAKED, s)
+                    if n:
+                        s = new_s
+                        replaced = True
+                if replaced:
+                    doc.update_stream(x, s)
             except Exception:
                 pass
 
@@ -550,7 +572,6 @@ def stamp(doc, qr_bytes, ref_tx, text):
     for page in doc:
         if qr_bytes:
             try:
-                im = Image.open(io.BytesIO(qr_bytes))
                 r = fitz.Rect(page.rect.width - 150, page.rect.height - 190,
                               page.rect.width - 40, page.rect.height - 80)
                 page.insert_image(r, stream=qr_bytes, keep_proportion=True)
@@ -579,7 +600,6 @@ def process_pdf(data, applicant_name, applicant_mobile, uid, tx_fallback):
     tx = stamp(doc, ref["qr"], ref["tx"], ref["text"])
     if not tx:
         tx = tx_fallback
-    # signature block
     for page in doc:
         try:
             page.insert_text((40, page.rect.height - 48),
@@ -668,7 +688,8 @@ def send_otp(email, code, purpose):
         raise RuntimeError(f"email fail {r.status_code}")
 
 def issue_otp(email, purpose):
-    code = f"{random.randint(0, 999999):06d}"
+    # FIXED: crypto-safe OTP (was random.randint)
+    code = f"{secrets.randbelow(1000000):06d}"
     exp = iso(now_ist() + timedelta(minutes=OTP_TTL_MIN))
     q("DELETE FROM otps WHERE email=? AND purpose=?", (email, purpose))
     q("INSERT INTO otps(email,code_hash,purpose,expires) VALUES(?,?,?,?)",
@@ -726,7 +747,7 @@ def register():
         issue_otp(gmail, "verify")
     except Exception as e:
         log.error("register email fail: %s", e)
-        q("DELETE FROM users WHERE uid=?", (uid,))          # row wapas hatao
+        q("DELETE FROM users WHERE uid=?", (uid,))
         return jsonify({"ok": False, "error": "ਈਮੇਲ ਨਹੀਂ ਗਈ — ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ"}), 502
     mirror_user(uid)
     return jsonify({"ok": True, "email": gmail})
@@ -767,7 +788,6 @@ def login():
     if not ident or not pwd:
         return jsonify({"ok": False, "error": "ਈਮੇਲ/ਮੋਬਾਈਲ ਤੇ ਪਾਸਵਰਡ ਭਰੋ"}), 400
 
-    u = None
     if "@" in ident:
         u = q1("SELECT * FROM users WHERE gmail=?", (ident.lower(),))
     else:
@@ -798,8 +818,8 @@ def me():
 
 @app.post("/api/forgot-password")
 def forgot():
-    email = ((request.get_json(silent=True) or {}).get("gmail") or
-             (request.get_json(silent=True) or {}).get("email") or "").lower()
+    body = request.get_json(silent=True) or {}
+    email = (body.get("gmail") or body.get("email") or "").lower()
     u = q1("SELECT 1 FROM users WHERE gmail=?", (email,))
     if not u:
         return jsonify({"ok": False, "error": "ਈਮੇਲ ਰਜਿਸਟਰਡ ਨਹੀਂ"}), 404
@@ -861,6 +881,10 @@ def check_pin(u, pin):
     q("UPDATE users SET pin_fails=0, pin_lock=NULL WHERE uid=?", (u["uid"],))
     return True, ""
 
+def pin_status(err):
+    """Return proper HTTP status for PIN errors."""
+    return 423 if "ਲਾਕ" in (err or "") else 401
+
 # ============================================================
 # RECHARGE API
 # ============================================================
@@ -881,7 +905,6 @@ def recharge_create():
 @app.post("/api/recharge/refresh")
 @login_required
 def recharge_refresh():
-    """5 min baad naya QR — purana order cancel."""
     if not rate_limit("rr:" + g.user["uid"], 30, 600):
         return jsonify({"ok": False, "error": "ਬਹੁਤ ਵਾਰ"}), 429
     d = request.get_json(silent=True) or {}
@@ -891,7 +914,6 @@ def recharge_refresh():
         return jsonify({"ok": False, "error": "Order ਨਹੀਂ ਮਿਲਿਆ"}), 404
     if o["status"] == "completed":
         return jsonify({"ok": False, "error": "ਇਹ order ਪਹਿਲਾਂ ਹੀ ਪੂਰਾ ਹੈ"}), 409
-    # pehla check karo ki der naal paisa aa ta nahi gaya
     if o["status"] in ("expired", "unmatched"):
         fresh = q1("SELECT status FROM orders WHERE oid=?", (oid,))
         if fresh["status"] == "completed":
@@ -968,7 +990,7 @@ def preview():
         return jsonify({"ok": False, "error": "PDF ਚੁਣੋ"}), 400
     ok, err = check_pin(u, pin)
     if not ok:
-        return jsonify({"ok": False, "error": err}), 401
+        return jsonify({"ok": False, "error": err}), pin_status(err)
     data = f.read()
     if not data.startswith(b"%PDF"):
         return jsonify({"ok": False, "error": "ਇਹ PDF ਨਹੀਂ"}), 400
@@ -1011,7 +1033,7 @@ def upload():
         fresh = q1("SELECT * FROM users WHERE uid=?", (u["uid"],))
         ok, err = check_pin(fresh, pin)
         if not ok:
-            return jsonify({"ok": False, "error": err}), 401
+            return jsonify({"ok": False, "error": err}), pin_status(err)
         try:
             pages = count_pages(data)
         except Exception:
@@ -1049,9 +1071,6 @@ def upload():
 # ============================================================
 # TELEGRAM WEBHOOK
 # ============================================================
-_tg_state = {}
-_tg_lock = threading.Lock()
-
 HELP = ("<b>Easy Sewa Admin</b>\n\n"
         "Kise da paisa + / - :\n<code>9876543210</code> bhejo\n"
         "/refund &lt;mobile&gt; &lt;amount&gt; &lt;reason&gt;\n"
@@ -1065,7 +1084,6 @@ def telegram(secret):
         abort(404)
     upd = request.get_json(silent=True) or {}
 
-    fwd = upd.get("message", {}).get("forward_from_message_id") is not None
     msg = upd.get("message") or {}
     chat_id = str(msg.get("chat", {}).get("id", ""))
     text = (msg.get("text") or "").strip()
@@ -1076,8 +1094,8 @@ def telegram(secret):
     if not is_admin:
         return jsonify(ok=True)
 
-    # 1) SMS forward -> match
-    if "rs" in text.lower() or "₹" in text.lower() or "inr" in text.lower():
+    # 1) SMS forward -> match (only if looks like credit)
+    if not text.startswith("/") and looks_credit(text):
         if match_sms(text):
             return jsonify(ok=True)
 
@@ -1085,7 +1103,9 @@ def telegram(secret):
     if text == "/start":
         tg_say(HELP); return jsonify(ok=True)
     if text == "/cancel":
-        _tg_state.pop(chat_id, None); tg_say("Cancel ਹੋ ਗਿਆ"); return jsonify(ok=True)
+        with _tg_lock:
+            _tg_state.pop(chat_id, None)
+        tg_say("Cancel ਹੋ ਗਿਆ"); return jsonify(ok=True)
     if text == "/unmatched":
         rows = qa("SELECT oid,base_amount,created,user_id FROM orders WHERE status='unmatched' LIMIT 15")
         if not rows:
@@ -1132,11 +1152,15 @@ def telegram(secret):
         return jsonify(ok=True)
 
     if st["ts"] < time.time() - 1800:
-        _tg_state.pop(chat_id, None)
+        with _tg_lock:
+            _tg_state.pop(chat_id, None)
         tg_say("Purana — dobara mobile bhejo"); return jsonify(ok=True)
 
+    # strip Rs/INR/₹ before float parse
+    amt_text = text.replace("₹", "").replace("Rs", "").replace("rs", "")
+    amt_text = amt_text.replace("INR", "").replace("inr", "").strip()
     try:
-        amt = float(text.replace("₹", "").strip())
+        amt = float(amt_text)
     except ValueError:
         tg_say("ਰਕਮ ਸਹੀ ਨਹੀਂ"); return jsonify(ok=True)
     if amt > 0:
@@ -1145,12 +1169,13 @@ def telegram(secret):
         bal = debit(st["uid"], -amt, "admin debit")
         if bal is None:
             tg_say("ਬਾਲੰਸ ਘੱਟ"); return jsonify(ok=True)
-    _tg_state.pop(chat_id, None)
+    with _tg_lock:
+        _tg_state.pop(chat_id, None)
     tg_say(f"✅ {st['name']} · Bal ₹{bal:.2f}")
     return jsonify(ok=True)
 
 # ============================================================
-# BOOT
+# BOOT  (FIXED: module-level so gunicorn tੇ vi chalde ne)
 # ============================================================
 def keepalive():
     url = _env("KEEPALIVE_URL")
@@ -1158,12 +1183,40 @@ def keepalive():
         return
     while True:
         time.sleep(600)
-        try: requests.get(url, timeout=15)
-        except Exception: pass
+        try:
+            requests.get(url, timeout=15)
+        except Exception:
+            pass
+
+_bg_started = False
+_bg_lock = threading.Lock()
+
+def start_background():
+    """Start all background jobs (idempotent). Safe to call from gunicorn."""
+    global _bg_started
+    with _bg_lock:
+        if _bg_started:
+            return
+        _bg_started = True
+
+    # Sheets import — force= True so restart to baad DB sync ho jaye
+    try:
+        import_from_sheets(force=True)
+    except Exception as e:
+        log.warning("initial sheets import fail: %s", e)
+
+    for fn in (cleanup_rl, reap_orders, keepalive):
+        try:
+            t = threading.Thread(target=fn, daemon=True, name=fn.__name__)
+            t.start()
+        except Exception as e:
+            log.warning("thread %s start fail: %s", fn.__name__, e)
+
+    log.info("background jobs started — db=%s", DB_PATH)
+
+# Auto-start on import → gunicorn tੇ ਵੀ ਚੱਲੇਗਾ
+start_background()
 
 if __name__ == "__main__":
-    import_from_sheets()
-    for fn in (cleanup_rl, reap_orders, keepalive):
-        threading.Thread(target=fn, daemon=True).start()
-    log.info("Easy Sewa start — db=%s", DB_PATH)
+    log.info("Easy Sewa dev server start — db=%s", DB_PATH)
     app.run(host="0.0.0.0", port=int(_env("PORT", "5000")), threaded=True)
