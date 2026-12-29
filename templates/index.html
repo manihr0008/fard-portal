@@ -457,6 +457,26 @@ body:has(#screenDash.active) .topbar { padding-right: 10px; gap: 8px; }
 .topbar h1 { white-space: nowrap; }
 body.dark .steps li::before { color: #0a3d8f; }
 body.dark .steps li.on::before { color: #fff; }
+
+/* ========== SCAN LOADER ========== */
+.loader { background: rgba(10,4,35,.82); }
+.loader.show > div { animation: pop .4s var(--spring); }
+.loader > div { width: min(300px, 84vw); gap: 16px; border: 1px solid rgba(255,255,255,.35); }
+.scan { position: relative; width: 170px; height: 170px; display: grid; place-items: center; }
+.ring { position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(transparent 20%, #00c2ff, #7b3cff, #ff2d87, #ff9f0a); -webkit-mask: radial-gradient(circle, transparent 65%, #000 66%); mask: radial-gradient(circle, transparent 65%, #000 66%); animation: spin 1.2s linear infinite; }
+.page { position: relative; width: 74px; height: 96px; padding: 16px 12px; border-radius: 16px; background: #fff; box-shadow: 0 12px 30px rgba(123,60,255,.55); overflow: hidden; animation: float 2.4s ease-in-out infinite; }
+.page u { display: block; height: 7px; margin-bottom: 11px; border-radius: 7px; background: #cfc3ff; transform-origin: left; animation: line 1.6s ease-in-out infinite; }
+.page u:nth-child(2) { animation-delay: .15s; }
+.page u:nth-child(3) { animation-delay: .3s; }
+.page u:nth-child(4) { animation-delay: .45s; width: 60%; }
+.page s { position: absolute; left: 0; right: 0; top: 0; height: 100%; border-bottom: 3px solid #ff2d87; background: linear-gradient(transparent 60%, rgba(255,45,135,.35)); animation: sweep 1.6s ease-in-out infinite alternate; }
+@keyframes sweep { from { transform: translateY(-92%); } to { transform: translateY(0); } }
+@keyframes line { 0% { transform: scaleX(.2); opacity: .4; } 60%,100% { transform: scaleX(1); opacity: 1; } }
+#loaderText { font-size: 16px; text-align: center; }
+.bar { width: 100%; height: 8px; border-radius: 8px; overflow: hidden; background: rgba(123,60,255,.2); }
+#loadBar { display: block; height: 100%; background: linear-gradient(90deg,#00c2ff,#7b3cff,#ff2d87,#ff9f0a); transform-origin: left; transform: scaleX(0); transition: transform .2s linear; }
+#loadPct { font-size: 26px; font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) { .ring, .page, .page u, .page s { animation: none !important; } }
 </style>
 </head>
 <body>
@@ -465,7 +485,7 @@ body.dark .steps li.on::before { color: #fff; }
 <button class="theme" id="themeBtn" type="button" aria-label="Dark mode"><svg class="ic" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/></svg></button>
 <button class="tool" id="refreshBtn" type="button" aria-label="Refresh"><svg class="ic" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 6M20 4v7h-7"/></svg></button>
 <button class="tool share" id="shareBtn" type="button" aria-label="Share"><svg class="ic" viewBox="0 0 24 24"><path d="M12 15V3M8 7l4-4 4 4M5 12v8h14v-8"/></svg></button>
-<div class="loader" id="loader" role="status"><div><i></i><b id="loaderText"></b></div></div>
+<div class="loader" id="loader" role="status"><div><span class="scan" aria-hidden="true"><span class="ring"></span><span class="page"><u></u><u></u><u></u><u></u><s></s></span></span><b id="loaderText"></b><span class="bar"><span id="loadBar"></span></span><strong id="loadPct">0%</strong></div></div>
 
 <div class="install" id="install" hidden><img src="/static/icon-192.png" alt=""><span><b>Easy Sewa App</b><small>ਫ਼ੋਨ ਵਿੱਚ ਇੰਸਟਾਲ ਕਰੋ</small></span><button id="installBtn" type="button">Install</button><button id="installNo" type="button" aria-label="Close">✕</button></div>
 
@@ -1403,6 +1423,24 @@ const toolButtons = ['shareBtn', 'refreshBtn', 'themeBtn'].map(id => document.ge
 const placeTools = () => toolButtons.forEach(b => bar.style.display === 'none' ? document.body.prepend(b) : tools.appendChild(b));
 new MutationObserver(placeTools).observe(bar, { attributes: true, attributeFilter: ['style'] });
 placeTools();
+
+// ============================================
+// LOADER PROGRESS (andaze wala, 95% te rukda hai)
+// ============================================
+const loader = document.getElementById('loader');
+let loadTimer = null;
+new MutationObserver(() => {
+  const on = loader.classList.contains('show');
+  if (on === !!loadTimer) return;
+  if (!on) { clearInterval(loadTimer); loadTimer = null; return; }
+  let p = 0;
+  const draw = () => {
+    document.getElementById('loadBar').style.transform = `scaleX(${p / 100})`;
+    document.getElementById('loadPct').textContent = Math.floor(p) + '%';
+  };
+  draw();
+  loadTimer = setInterval(() => { p += (95 - p) * .07; draw(); }, 200);
+}).observe(loader, { attributes: true, attributeFilter: ['class'] });
 
 // ============================================
 // INIT
