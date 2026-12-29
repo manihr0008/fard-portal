@@ -1,46 +1,50 @@
 # -*- coding: utf-8 -*-
 """
-run.py — Fard PDF Local Processor (v13 FINAL PUKKA)
-===================================================
-✅ download.pdf ਦੀ ਉੱਪਰਲੀ 'upto date DD/MM/YYYY' ਨੂੰ ਕਦੇ ਨਹੀਂ ਛੂਹਦਾ
-✅ ਸਿਰਫ਼ Signature block (Signature valid ਤੋਂ Location ਤੱਕ) paste ਕਰਦਾ ਹੈ
-✅ Text Box ਵਿੱਚ download.pdf ਵਾਲੀ date YYYY.MM.DD ਵਿੱਚ ਲਿਖਦਾ ਹੈ
-✅ ਸ਼ਬਦ ਨਹੀਂ ਕੱਟਦਾ (tight white rect, no redaction)
+fard_engine.py — Fard PDF Processing (Web Engine)
+=================================================
+- ਤੁਹਾਡੇ v13 ਲੋਕਲ ਕੋਡ ਦਾ ਸਾਰਾ logic (Watermark, QR, Tick, Signature block, Date)
+- Flask routes:
+    POST /api/preview  (PIN check + preview + pages count)
+    POST /upload       (PIN check + wallet deduct + Fard process + Receipt)
+- Wallet + Transaction logging `sheets_db.py` ਰਾਹੀਂ
+- Receipt PDF `receipt_engine.py` ਰਾਹੀਂ (circular import ਤੋਂ ਬਚਣ ਲਈ function ਅੰਦਰ import)
 """
 
 import io
 import re
-import sys
-import argparse
+import random
+import base64
 import traceback
-from pathlib import Path
-from datetime import datetime, timedelta, timezone
 
 try:
     import pymupdf as fitz
 except ImportError:
     import fitz
 
-# ================= CONFIG =================
-BASE_DIR = Path(__file__).resolve().parent
-FARD_PATH = BASE_DIR / "Fard.pdf"
-INPUT_PATH = BASE_DIR / "download.pdf"
-OUTPUT_PATH = BASE_DIR / "output.pdf"
+from flask import request, jsonify, session
 
-QR_XREF = 50
-TICK_XREF = 45
-WM_RAW = b"(Not For Legal Purpose)Tj"
-WM_EMPTY = b"()Tj"
-ERASE_PAD = 1.5
+from config import (
+    app,
+    FARD_PATH,
+    PRICE_PER_PAGE,
+    RECEIPT_PRICE_PER_PAGE,
+    QR_XREF,
+    TICK_XREF,
+    WM_RAW,
+    WM_EMPTY,
+    ERASE_PAD,
+    validate_mobile,
+    now_ist,
+)
+from sheets_db import (
+    find_user_by_id,
+    update_wallet,
+    log_transaction,
+    hash_password,
+)
 
-IST_TZ = timezone(timedelta(hours=5, minutes=30))
 
-
-def now_ist():
-    return datetime.now(IST_TZ)
-
-
-# ================= WATERMARK & VERIFIED CHECK =================
+# ================= VERIFIED / WATERMARK =================
 def is_unverified_fard(doc):
     for pno in range(doc.page_count):
         page = doc[pno]
@@ -178,7 +182,7 @@ def extract_reference():
                     tick_bbox = r
                     break
 
-        # ✅ ਸਿਰਫ਼ Signature block — ਉੱਪਰਲੀ 'upto date' ਲਾਈਨ ਨੂੰ ਹਰਗਿਜ਼ ਸ਼ਾਮਲ ਨਾ ਕਰੋ
+        # ਸਿਰਫ਼ Signature block
         sig_rect = fitz.Rect(tick_bbox) if tick_bbox is not None else None
         kw = ("signature valid", "digitally signed", "date:", "reason:", "location:",
               "directorate of land records")
@@ -201,7 +205,6 @@ def extract_reference():
                         if r.y0 > ref_h * 0.45:
                             sig_rect = r if sig_rect is None else (sig_rect | r)
 
-        # Annotations
         try:
             for annot in page.annots():
                 r = fitz.Rect(annot.rect)
@@ -217,7 +220,6 @@ def extract_reference():
         except Exception:
             pass
 
-        # Widgets
         try:
             for widget in page.widgets() or []:
                 r = fitz.Rect(widget.rect)
@@ -241,7 +243,6 @@ def extract_reference():
     if sig_rect is None:
         sig_rect = fitz.Rect(600, 760, 960, 860)
 
-    # ✅ ਬਹੁਤ ਘੱਟ ਉੱਪਰਲਾ padding (-1) ਤਾਂ ਜੋ 'upto date' ਲਾਈਨ ਨਾ ਆਵੇ
     sig_rect = sig_rect + (-6, -1, 6, 4)
     sig_rect &= ref_page_rect
 
@@ -252,7 +253,7 @@ def extract_reference():
     return (qr_bytes, qr_bbox, ref_w, ref_h, upper_date, sig_rect)
 
 
-# ================= DATE STREAM REPLACEMENT (Fard.pdf) =================
+# ================= DATE STREAM REPLACEMENT =================
 DATE_DOT_BYTES = re.compile(rb"(?<!\d)\d{4}\.\d{1,2}\.\d{1,2}(?!\d)")
 DATE_DOT_STR = re.compile(r"\d{4}\.\d{1,2}\.\d{1,2}")
 
@@ -337,7 +338,7 @@ def _replace_xref_key_date(doc, xref, key, new_date_str):
     return False
 
 
-def patch_reference_date_all_layers(ref_doc, sig_rect, new_date_str, verbose=True):
+def patch_reference_date_all_layers(ref_doc, sig_rect, new_date_str, verbose=False):
     if not new_date_str:
         return False
 
@@ -355,8 +356,6 @@ def patch_reference_date_all_layers(ref_doc, sig_rect, new_date_str, verbose=Tru
                     pass
                 widget.update()
                 any_change = True
-                if verbose:
-                    print(f"   [widget] {val!r} → {widget.field_value!r}")
     except Exception:
         traceback.print_exc()
 
@@ -414,8 +413,6 @@ def patch_reference_date_all_layers(ref_doc, sig_rect, new_date_str, verbose=Tru
             if ch:
                 ref_doc.update_stream(xref, nstream)
                 any_change = True
-                if verbose:
-                    print(f"   [content xref={xref}] date changed")
         except Exception:
             pass
 
@@ -435,8 +432,8 @@ def patch_reference_date_all_layers(ref_doc, sig_rect, new_date_str, verbose=Tru
     return any_change
 
 
-# ================= DATE FIX ON OUTPUT (TIGHT, NO REDACT) =================
-def fix_date_on_output_page(page, target_sig, new_date_str, verbose=True):
+# ================= OUTPUT DATE FIX =================
+def fix_date_on_output_page(page, target_sig, new_date_str, verbose=False):
     if not new_date_str:
         return False
 
@@ -472,28 +469,18 @@ def fix_date_on_output_page(page, target_sig, new_date_str, verbose=True):
                     x0 - 0.3,
                     baseline - fs * 0.72,
                     x1 + 0.3,
-                    baseline + fs * 0.08
+                    baseline + fs * 0.08,
                 )
                 matches.append({
                     "tight": tight,
                     "baseline": baseline,
                     "x0": x0,
                     "fs": fs,
-                    "old": old
+                    "old": old,
                 })
 
     if not matches:
-        if already_same:
-            if verbose:
-                print(f"   ✅ Output page date already correct: {new_date_str}")
-            return True
-        else:
-            if verbose:
-                print("   ⚠️ Output page 'ਤੇ date pattern ਨਹੀਂ ਮਿਲਿਆ")
-            return False
-
-    if verbose:
-        print(f"   🎯 Output page: {len(matches)} date(s) tight-replace")
+        return bool(already_same)
 
     for item in matches:
         page.draw_rect(item["tight"], color=None, fill=(1, 1, 1), overlay=True)
@@ -506,10 +493,8 @@ def fix_date_on_output_page(page, target_sig, new_date_str, verbose=True):
                 fontsize=item["fs"],
                 fontname="helv",
                 color=(0, 0, 0),
-                overlay=True
+                overlay=True,
             )
-            if verbose:
-                print(f"     ✏️ {item['old']} → {new_date_str} (fs={item['fs']:.2f})")
         except Exception:
             traceback.print_exc()
 
@@ -545,97 +530,76 @@ def compute_qr_placement(page, qr_bbox_ref, ref_w, ref_h):
         qr_rect = existing
         erase_rect = fitz.Rect(
             existing.x0 - ERASE_PAD, existing.y0 - ERASE_PAD,
-            existing.x1 + ERASE_PAD, existing.y1 + ERASE_PAD
+            existing.x1 + ERASE_PAD, existing.y1 + ERASE_PAD,
         )
     else:
         qr_rect = fitz.Rect(
             qr_bbox_ref.x0 * sx, qr_bbox_ref.y0 * sy,
-            qr_bbox_ref.x1 * sx, qr_bbox_ref.y1 * sy
+            qr_bbox_ref.x1 * sx, qr_bbox_ref.y1 * sy,
         )
         erase_rect = None
     return qr_rect, erase_rect
 
 
-# ================= MAIN =================
-def process_fard(input_path, output_path, override_date=None, verbose=True):
-    if not FARD_PATH.is_file():
-        raise RuntimeError(f"Fard.pdf missing: {FARD_PATH}")
-    if not Path(input_path).is_file():
-        raise RuntimeError(f"Input PDF missing: {input_path}")
+# ================= CORE PDF PROCESS =================
+def count_pages(data):
+    doc = fitz.open(stream=data, filetype="pdf")
+    try:
+        return doc.page_count
+    finally:
+        doc.close()
 
-    if verbose:
-        print("🔍 Reference Fard.pdf ਪੜ੍ਹ ਰਿਹਾ ਹਾਂ...")
+
+def generate_preview_b64(data):
+    doc = fitz.open(stream=data, filetype="pdf")
+    try:
+        page = doc[0]
+        pix = page.get_pixmap(dpi=100)
+        return base64.b64encode(pix.tobytes("png")).decode("ascii")
+    finally:
+        doc.close()
+
+
+def process_pdf(data):
+    """
+    data: bytes (input PDF)
+    return: (output_pdf_bytes, tx_no)
+    """
     (qr_bytes, qr_bbox_ref, ref_w, ref_h, ref_upper_date, sig_rect) = extract_reference()
 
-    data = Path(input_path).read_bytes()
     doc = fitz.open(stream=data, filetype="pdf")
     try:
         if doc.needs_pass:
             raise RuntimeError("Password protected PDF")
         if is_unverified_fard(doc):
-            raise RuntimeError("ਇਹ ਗੈਰ ਪ੍ਰਮਾਣਿਤ ਫਰਦ ਹੈ (QR ਨਹੀਂ ਮਿਲਿਆ)")
+            raise RuntimeError(
+                "ਇਹ ਗੈਰ ਪ੍ਰਮਾਣਿਤ ਫਰਦ ਹੈ (QR ਕੋਡ ਨਹੀਂ ਮਿਲਿਆ)। ਕਿਰਪਾ ਕਰਕੇ ਪ੍ਰਮਾਣਿਤ ਫਰਦ ਅੱਪਲੋਡ ਕਰੋ।"
+            )
 
         pages_count = doc.page_count
         all_text = "\n".join(doc[p].get_text() for p in range(pages_count))
         tx_no = extract_tx_no_from_text(all_text) or "LRF26-00000000"
 
-        # ✅ Date HAMESHA download.pdf ਤੋਂ (page 0 ਨੂੰ ਪਹਿਲ ਦਿਓ)
-        if override_date:
-            m = re.fullmatch(r"(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})", override_date.strip())
-            if not m:
-                raise ValueError("--date format DD-MM-YYYY")
-            g1, g2, g3 = int(m.group(1)), int(m.group(2)), int(m.group(3))
-            if g1 > 31:
-                dd, mm, yyyy = g3, g2, g1
-            else:
-                dd, mm, yyyy = g1, g2, g3
-            date_tuple = (dd, mm, yyyy)
-            if verbose:
-                print(f"   Date (manual --date): {dd:02d}/{mm:02d}/{yyyy:04d}")
-        else:
-            page0_text = doc[0].get_text()
-            date_tuple = extract_upper_date_from_text(page0_text)
-            if not date_tuple:
-                date_tuple = extract_upper_date_from_text(all_text)
-            if date_tuple:
-                if verbose:
-                    print(f"   Date from download.pdf ('upto date'): "
-                          f"{date_tuple[0]:02d}/{date_tuple[1]:02d}/{date_tuple[2]:04d}")
-            else:
-                date_tuple = (now_ist().day, now_ist().month, now_ist().year)
-                if verbose:
-                    print(f"   ⚠️ download.pdf ਵਿੱਚ 'upto date' ਨਹੀਂ ਮਿਲੀ — ਅੱਜ ਦੀ date: "
-                          f"{date_tuple[0]:02d}/{date_tuple[1]:02d}/{date_tuple[2]:04d}")
+        page0_text = doc[0].get_text()
+        date_tuple = extract_upper_date_from_text(page0_text)
+        if not date_tuple:
+            date_tuple = extract_upper_date_from_text(all_text)
+        if not date_tuple:
+            date_tuple = ref_upper_date or (now_ist().day, now_ist().month, now_ist().year)
 
         dd, mm, yyyy = date_tuple
         new_date_str = f"{yyyy:04d}.{mm:02d}.{dd:02d}"
 
-        if verbose:
-            print(f"📄 Input:  {input_path}")
-            print(f"   Pages:  {pages_count}")
-            print(f"   Tx No:  {tx_no}")
-            print(f"   → Text Box me date: {new_date_str}")
-
-        if verbose:
-            print("🧹 Watermark hata raha hoon...")
         remove_watermark(doc)
 
-        if verbose:
-            print("🛠️  Fard.pdf ਦੀ date ਬਦਲ ਰਿਹਾ ਹਾਂ (all layers)...")
         ref_doc = fitz.open(str(FARD_PATH))
         try:
-            changed = patch_reference_date_all_layers(
-                ref_doc, sig_rect, new_date_str, verbose=verbose
-            )
-            if verbose:
-                print(f"   Date replace result: {'✅' if changed else '❌ ਨਹੀਂ ਬਦਲੀ'}")
+            patch_reference_date_all_layers(ref_doc, sig_rect, new_date_str, verbose=False)
             ref_buf = io.BytesIO()
             ref_doc.save(ref_buf, garbage=3, deflate=True)
         finally:
             ref_doc.close()
 
-        if verbose:
-            print("🧩 QR ਅਤੇ Signature block paste ਕਰ ਰਿਹਾ ਹਾਂ...")
         ref_doc2 = fitz.open(stream=ref_buf.getvalue(), filetype="pdf")
         try:
             for pno in range(pages_count):
@@ -651,58 +615,146 @@ def process_fard(input_path, output_path, override_date=None, verbose=True):
                 if pno == 0:
                     target_sig = fitz.Rect(
                         sig_rect.x0 * sx, sig_rect.y0 * sy,
-                        sig_rect.x1 * sx, sig_rect.y1 * sy
+                        sig_rect.x1 * sx, sig_rect.y1 * sy,
                     ) & page.rect
                     if target_sig.width > 1 and target_sig.height > 1:
                         page.draw_rect(target_sig, color=None, fill=(1, 1, 1), overlay=True)
                         page.show_pdf_page(target_sig, ref_doc2, 0,
                                            clip=sig_rect, overlay=True)
-
-                        fix_date_on_output_page(page, target_sig, new_date_str, verbose=verbose)
+                        fix_date_on_output_page(page, target_sig, new_date_str, verbose=False)
         finally:
             ref_doc2.close()
 
         out = io.BytesIO()
         doc.save(out, garbage=3, deflate=True)
-        Path(output_path).write_bytes(out.getvalue())
-
-        if verbose:
-            print(f"✅ Saved: {output_path}")
-        return {
-            "ok": True,
-            "output": str(output_path),
-            "tx_no": tx_no,
-            "pages": pages_count,
-            "download_date": f"{dd:02d}/{mm:02d}/{yyyy:04d}",
-            "textbox_date": new_date_str,
-        }
+        return out.getvalue(), tx_no
     finally:
         doc.close()
 
 
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("input", nargs="?", default=str(INPUT_PATH))
-    parser.add_argument("--out", default=str(OUTPUT_PATH))
-    parser.add_argument("--date", default=None,
-                        help="Optional. ਨਾ ਦਿਓ ਤਾਂ download.pdf ਤੋਂ ਆਪ ਲੱਭੇਗਾ")
-    args = parser.parse_args()
+# ================= FLASK ROUTES =================
+@app.route("/api/preview", methods=["POST"])
+def preview():
+    uid = session.get("user_id")
+    if not uid:
+        return jsonify({"ok": False, "error": "ਲੌਗਇਨ ਕਰੋ"}), 401
+    rec = find_user_by_id(uid)
+    if not rec:
+        return jsonify({"ok": False, "error": "ਯੂਜ਼ਰ ਨਹੀਂ ਮਿਲਿਆ"}), 404
 
-    print("=" * 60)
-    print(" Fard Local Processor v13 FINAL PUKKA")
-    print("=" * 60)
+    pin = str(request.form.get("pin", "")).strip()
+    pin_hash = str(rec.get("payment_pin", "")).strip()
+    if not pin_hash:
+        return jsonify({"ok": False, "error": "ਪਹਿਲਾਂ PIN ਸੈੱਟ ਕਰੋ"}), 400
+    if hash_password(pin) != pin_hash:
+        return jsonify({"ok": False, "error": "PIN ਗਲਤ ਹੈ"}), 401
+
+    if "pdf_file" not in request.files:
+        return jsonify({"ok": False, "error": "ਫਾਈਲ ਨਹੀਂ ਮਿਲੀ"}), 400
+    f = request.files["pdf_file"]
+    data = f.read()
+    if not data:
+        return jsonify({"ok": False, "error": "ਖਾਲੀ ਫਾਈਲ"}), 400
+
     try:
-        res = process_fard(args.input, args.out, override_date=args.date, verbose=True)
-        print("\n" + "=" * 60)
-        print(" DONE")
-        print("=" * 60)
-        for k, v in res.items():
-            print(f"  {k}: {v}")
+        pages = count_pages(data)
+        preview_b64 = generate_preview_b64(data)
+        total = pages * PRICE_PER_PAGE
+        return jsonify({
+            "ok": True,
+            "pages": pages,
+            "total": total,
+            "preview_b64": preview_b64,
+        })
     except Exception as e:
-        print("\n❌ ERROR:", e)
         traceback.print_exc()
-        sys.exit(1)
+        return jsonify({"ok": False, "error": str(e)}), 500
 
 
-if __name__ == "__main__":
-    main()
+@app.route("/upload", methods=["POST"])
+def upload():
+    uid = session.get("user_id")
+    if not uid:
+        return jsonify({"ok": False, "error": "ਲੌਗਇਨ ਕਰੋ"}), 401
+    rec = find_user_by_id(uid)
+    if not rec:
+        return jsonify({"ok": False, "error": "ਯੂਜ਼ਰ ਨਹੀਂ ਮਿਲਿਆ"}), 404
+
+    pin = str(request.form.get("pin", "")).strip()
+    pin_hash = str(rec.get("payment_pin", "")).strip()
+    if not pin_hash:
+        return jsonify({"ok": False, "error": "ਪਹਿਲਾਂ PIN ਸੈੱਟ ਕਰੋ"}), 400
+    if hash_password(pin) != pin_hash:
+        return jsonify({"ok": False, "error": "PIN ਗਲਤ ਹੈ"}), 401
+
+    if "pdf_file" not in request.files:
+        return jsonify({"ok": False, "error": "ਫਾਈਲ ਨਹੀਂ ਮਿਲੀ"}), 400
+    f = request.files["pdf_file"]
+    data = f.read()
+    if not data:
+        return jsonify({"ok": False, "error": "ਖਾਲੀ ਫਾਈਲ"}), 400
+
+    applicant_name = str(request.form.get("applicant_name", "")).strip()
+    applicant_mobile = str(request.form.get("applicant_mobile", "")).strip()
+    if not applicant_name:
+        return jsonify({"ok": False, "error": "ਬਿਨੈਕਾਰ ਦਾ ਨਾਮ ਭਰੋ"}), 400
+    if not validate_mobile(applicant_mobile):
+        return jsonify({"ok": False, "error": "ਸਹੀ ਮੋਬਾਈਲ ਨੰਬਰ ਭਰੋ"}), 400
+
+    try:
+        pages = count_pages(data)
+        total_cost = pages * PRICE_PER_PAGE
+        wallet_before = float(rec.get("wallet", 0) or 0)
+        if wallet_before < total_cost:
+            return jsonify({
+                "ok": False,
+                "error": f"ਬਾਲੰਸ ਘੱਟ ਹੈ। ਲੋੜ: ₹{total_cost}"
+            }), 400
+
+        fard_bytes, tx_no = process_pdf(data)
+        if not tx_no:
+            tx_no = "LRF26-" + str(random.randint(10000000, 99999999))
+
+        wallet_after = round(wallet_before - total_cost, 2)
+        update_wallet(rec["_row"], wallet_after)
+
+        now = now_ist()
+        dt_str = now.strftime("%m/%d/%Y %I:%M:%S %p")
+        dt_str = re.sub(r"(\d{2}/\d{2}/\d{4}) 0(\d):", r"\1 \2:", dt_str)
+        receipt_fees = f"{pages * RECEIPT_PRICE_PER_PAGE:.2f}"
+
+        # Receipt (circular import ਤੋਂ ਬਚਣ ਲਈ function ਅੰਦਰ import)
+        from receipt_engine import generate_receipt_pdf
+        receipt_bytes = generate_receipt_pdf(
+            tx_no=tx_no,
+            applicant_name=applicant_name,
+            mobile=applicant_mobile,
+            dt_str=dt_str,
+            fees=receipt_fees,
+        )
+
+        log_transaction(
+            user=rec,
+            filename=f.filename,
+            pages=pages,
+            price_per_page=PRICE_PER_PAGE,
+            total_cost=total_cost,
+            wallet_before=wallet_before,
+            wallet_after=wallet_after,
+            status="success",
+            pin=pin,
+        )
+
+        return jsonify({
+            "ok": True,
+            "tx_no": tx_no,
+            "pages": pages,
+            "total": total_cost,
+            "fard_b64": base64.b64encode(fard_bytes).decode("ascii"),
+            "fard_filename": f"Fard_{tx_no}.pdf",
+            "receipt_b64": base64.b64encode(receipt_bytes).decode("ascii"),
+            "receipt_filename": f"Receipt_{tx_no}.pdf",
+        })
+    except Exception as e:
+        traceback.print_exc()
+        return jsonify({"ok": False, "error": str(e)}), 500
