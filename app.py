@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 """
-Fard PDF Portal - Final Backend
+Fard PDF Portal - Final Backend (with Dynamic UPI QR)
 - Wallet Recharge with Plans + Custom amount
 - Unique paise QR amount (e.g. 500.45), 5 min expiry
-- /qr.png served from repo + dynamic UPI URI
+- Dynamic QR per order (base64 + /qr/<order_id>.png)
 - Telegram webhook auto-detects forwarded bank/UPI SMS & auto-credits wallet
 - Fard PDF (QR, full-width tick/signature box, date sync)
 - Receipt.pdf clean edit (1 page = 25.00)
@@ -70,9 +70,37 @@ app.config["SESSION_COOKIE_SAMESITE"] = os.environ.get("COOKIE_SAMESITE", "None"
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=30)
 
+# ================= DYNAMIC QR GENERATION =================
+def make_qr_png_bytes(uri):
+    """Generate dynamic QR PNG bytes from UPI URI using segno or qrcode."""
+    if not uri:
+        return None
+    try:
+        import segno
+        buf = io.BytesIO()
+        segno.make(uri, error="m").save(buf, kind="png", scale=4, border=1)
+        return buf.getvalue()
+    except Exception:
+        pass
+    try:
+        import qrcode
+        img = qrcode.make(uri)
+        buf = io.BytesIO()
+        img.save(buf, format="PNG")
+        return buf.getvalue()
+    except Exception:
+        pass
+    return None
+
+def make_qr_png_b64(uri):
+    """Generate dynamic QR PNG base64 from UPI URI."""
+    png = make_qr_png_bytes(uri)
+    if png is None:
+        return None
+    return base64.b64encode(png).decode("ascii")
+
 # ================= PENDING RECHARGE STORE =================
 _recharge_lock = threading.Lock()
-# order_id -> dict(user_id, mobile, base_amount, payable_amount, created_ts, expires_ts, status, matched_ts)
 pending_recharges = {}
 
 def _cleanup_expired_orders():
@@ -94,7 +122,6 @@ def create_recharge_order(user_rec, base_amount):
     expires_ts = now + RECHARGE_EXPIRY_SECONDS
 
     with _recharge_lock:
-        # Find unique 2-decimal paise between 1 and 99 not used by active pending orders
         used_paise = set()
         for o in pending_recharges.values():
             if o["status"] == "pending" and o["expires_ts"] > now:
@@ -106,29 +133,34 @@ def create_recharge_order(user_rec, base_amount):
             raise RuntimeError("ਇਸ ਵੇਲੇ ਬਹੁਤ ਸਾਰੇ ਪੇਮੈਂਟ ਪੈਂਡਿੰਗ ਹਨ, 1 ਮਿੰਟ ਬਾਅਦ ਕੋਸ਼ਿਸ਼ ਕਰੋ")
         paise = random.choice(available)
         payable_amount = round(int(round(base_amount)) + (paise / 100.0), 2)
-
         order_id = "RC" + str(int(now))[-6:] + str(random.randint(1000, 9999))
-        order = {
-            "order_id": order_id,
-            "user_id": str(user_rec.get("user_id", "")),
-            "name": user_rec.get("name", ""),
-            "mobile": user_rec.get("mobile", ""),
-            "row": user_rec.get("_row"),
-            "base_amount": base_amount,
-            "payable_amount": payable_amount,
-            "created_ts": now,
-            "expires_ts": expires_ts,
-            "status": "pending",
-            "matched_ts": None
-        }
-        pending_recharges[order_id] = order
 
+    # Build UPI URI + QR OUTSIDE lock
     upi_uri = ""
+    qr_png = None
     if UPI_ID:
         upi_uri = (
             f"upi://pay?pa={UPI_ID}&pn={UPI_NAME}"
             f"&am={payable_amount:.2f}&cu=INR&tn={order_id}"
         )
+        qr_png = make_qr_png_bytes(upi_uri)
+
+    order = {
+        "order_id": order_id,
+        "user_id": str(user_rec.get("user_id", "")),
+        "name": user_rec.get("name", ""),
+        "mobile": user_rec.get("mobile", ""),
+        "row": user_rec.get("_row"),
+        "base_amount": base_amount,
+        "payable_amount": payable_amount,
+        "created_ts": now,
+        "expires_ts": expires_ts,
+        "status": "pending",
+        "matched_ts": None,
+        "qr_png_bytes": qr_png,
+    }
+    with _recharge_lock:
+        pending_recharges[order_id] = order
 
     return order, upi_uri
 
@@ -982,7 +1014,10 @@ def tg_send(chat_id, text):
         traceback.print_exc()
 
 def parse_sms_amounts(text):
-    """Extract monetary amounts from bank/UPI SMS text."""
+    """
+    Extract monetary amounts from bank/UPI SMS text.
+    Skips balance amounts like 'AvlBal:Rs4801.37'.
+    """
     amounts = []
     patterns = [
         r"(?:Rs\.?|INR|₹)\s*([0-9]{1,6}(?:\.[0-9]{1,2})?)",
@@ -990,6 +1025,9 @@ def parse_sms_amounts(text):
     ]
     for pat in patterns:
         for m in re.finditer(pat, text, re.IGNORECASE):
+            before = text[:m.start()][-25:]
+            if re.search(r"(?:Avl|Avail|Balance|Bal)\s*[:.\-]?\s*$", before, re.IGNORECASE):
+                continue
             try:
                 amounts.append(round(float(m.group(1)), 2))
             except Exception:
@@ -997,19 +1035,13 @@ def parse_sms_amounts(text):
     return amounts
 
 def try_auto_match_recharge_sms(text, msg_ts):
-    """
-    Check if SMS text matches any active pending recharge order within 5 min.
-    Returns matched order dict or None.
-    """
     _cleanup_expired_orders()
     low = text.lower()
-    # Ignore outgoing/debit messages
     if any(bad in low for bad in ("debited", "sent rs", "withdrawn", "spent")):
         return None
 
     amounts = parse_sms_amounts(text)
     if not amounts:
-        # Also look for plain decimal like 500.45 if Rs keyword missing
         for m in re.finditer(r"\b(\d{3,5}\.\d{2})\b", text):
             try:
                 amounts.append(round(float(m.group(1)), 2))
@@ -1071,8 +1103,6 @@ def telegram_webhook():
     if not chat_id or not text:
         return "ok", 200
 
-    # Check if this message looks like a forwarded bank/UPI SMS for auto-recharge
-    # Allow from admin chat or any chat if it strictly matches an active pending order
     is_admin_chat = (not TELEGRAM_ADMIN_CHAT_ID) or (str(chat_id) == str(TELEGRAM_ADMIN_CHAT_ID))
 
     if not text.startswith("/"):
@@ -1219,7 +1249,6 @@ def telegram_webhook():
             tg_send(chat_id, full_text)
         return "ok", 200
 
-    # Manual Admin Recharge Flow
     state = tg_pending.get(chat_id)
     if not state:
         if re.fullmatch(r"[6-9]\d{9}", text):
@@ -1306,6 +1335,22 @@ def serve_qr():
         return send_file(str(QR_IMAGE_PATH), mimetype="image/png")
     return jsonify({"ok": False, "error": "qr.png not found"}), 404
 
+@app.route("/qr/<order_id>.png")
+def serve_order_qr(order_id):
+    """Serve dynamic QR image for a specific recharge order."""
+    with _recharge_lock:
+        order = pending_recharges.get(order_id)
+        if order and order.get("qr_png_bytes"):
+            return send_file(
+                io.BytesIO(order["qr_png_bytes"]),
+                mimetype="image/png",
+                download_name=f"qr_{order_id}.png"
+            )
+    # Fallback to static qr.png
+    if QR_IMAGE_PATH.is_file():
+        return send_file(str(QR_IMAGE_PATH), mimetype="image/png")
+    return jsonify({"ok": False, "error": "QR not found"}), 404
+
 @app.route("/healthz")
 def healthz():
     return {
@@ -1334,6 +1379,9 @@ def recharge_create():
 
     try:
         order, upi_uri = create_recharge_order(rec, amount)
+        qr_b64 = None
+        if order.get("qr_png_bytes"):
+            qr_b64 = base64.b64encode(order["qr_png_bytes"]).decode("ascii")
         return jsonify({
             "ok": True,
             "order_id": order["order_id"],
@@ -1341,7 +1389,9 @@ def recharge_create():
             "payable_amount": f"{order['payable_amount']:.2f}",
             "expires_in": RECHARGE_EXPIRY_SECONDS,
             "upi_uri": upi_uri,
-            "has_qr_png": QR_IMAGE_PATH.is_file()
+            "has_qr_png": QR_IMAGE_PATH.is_file(),
+            "qr_b64": qr_b64,
+            "qr_url": f"/qr/{order['order_id']}.png",
         })
     except ValueError as ve:
         return jsonify({"ok": False, "error": str(ve)}), 400
