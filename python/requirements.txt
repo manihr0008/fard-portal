@@ -1,0 +1,18 @@
+# Fard PDF Portal — Requirements
+Flask==3.0.3
+gunicorn==22.0.0
+
+# PDF processing
+pymupdf==1.24.10
+
+# Google Sheets
+gspread==6.1.2
+google-auth==2.34.0
+
+# HTTP (Apps Script, Telegram)
+requests==2.32.3
+
+# QR generation
+segno==1.6.1
+qrcode==7.4.2
+Pillow==10.4.0
