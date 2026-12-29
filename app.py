@@ -1,13 +1,15 @@
 # -*- coding: utf-8 -*-
 """
-Fard PDF Portal - Final Backend (with Dynamic UPI QR)
+Fard PDF Portal - Final Backend (Powerful / Strong / Perfect)
 - Wallet Recharge with Plans + Custom amount
 - Unique paise QR amount (e.g. 500.45), 5 min expiry
 - Dynamic QR per order (base64 + /qr/<order_id>.png)
 - Telegram webhook auto-detects forwarded bank/UPI SMS & auto-credits wallet
-- Fard PDF (QR, full-width tick/signature box, date sync)
-- Receipt.pdf clean edit (1 page = 25.00)
+- Fard PDF (QR, full-width tick/signature box, DATE ALWAYS UPDATED)
+- Receipt.pdf clean edit (1 page = 25.00) with IST timezone
 - Sheet exact columns + OTP + PIN + PLRS IDs
+- One-time account per mobile/email
+- PIN update requires old PIN
 """
 
 import io
@@ -23,7 +25,7 @@ import traceback
 import threading
 import requests
 from pathlib import Path
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 import gspread
 from google.oauth2.service_account import Credentials
@@ -46,11 +48,11 @@ WM_RAW = b"(Not For Legal Purpose)Tj"
 WM_EMPTY = b"()Tj"
 ERASE_PAD = 1.5
 
-PRICE_PER_PAGE = 10           # Wallet deduction per page
-RECEIPT_PRICE_PER_PAGE = 25   # Receipt display fees per page (1 page = 25.00)
+PRICE_PER_PAGE = 10
+RECEIPT_PRICE_PER_PAGE = 25
 MAX_UPLOAD = 60 * 1024 * 1024
 
-RECHARGE_EXPIRY_SECONDS = 300  # 5 minutes
+RECHARGE_EXPIRY_SECONDS = 300
 UPI_ID = os.environ.get("UPI_ID", "").strip()
 UPI_NAME = os.environ.get("UPI_NAME", "Online Service Portal").strip()
 
@@ -62,6 +64,13 @@ TELEGRAM_ADMIN_CHAT_ID = os.environ.get("TELEGRAM_ADMIN_CHAT_ID", "")
 ADMIN_PIN = os.environ.get("ADMIN_PIN", "")
 SCOPES = ["https://www.googleapis.com/auth/spreadsheets"]
 
+# ---- IST timezone ----
+IST_TZ = timezone(timedelta(hours=5, minutes=30))
+
+def now_ist():
+    """Current time in India (UTC+5:30)."""
+    return datetime.now(IST_TZ)
+
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "change-me-in-production")
 app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD
@@ -72,7 +81,6 @@ app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=30)
 
 # ================= DYNAMIC QR GENERATION =================
 def make_qr_png_bytes(uri):
-    """Generate dynamic QR PNG bytes from UPI URI using segno or qrcode."""
     if not uri:
         return None
     try:
@@ -93,7 +101,6 @@ def make_qr_png_bytes(uri):
     return None
 
 def make_qr_png_b64(uri):
-    """Generate dynamic QR PNG base64 from UPI URI."""
     png = make_qr_png_bytes(uri)
     if png is None:
         return None
@@ -135,7 +142,6 @@ def create_recharge_order(user_rec, base_amount):
         payable_amount = round(int(round(base_amount)) + (paise / 100.0), 2)
         order_id = "RC" + str(int(now))[-6:] + str(random.randint(1000, 9999))
 
-    # Build UPI URI + QR OUTSIDE lock
     upi_uri = ""
     qr_png = None
     if UPI_ID:
@@ -161,7 +167,6 @@ def create_recharge_order(user_rec, base_amount):
     }
     with _recharge_lock:
         pending_recharges[order_id] = order
-
     return order, upi_uri
 
 # ================= RENDER KEEP-ALIVE =================
@@ -270,12 +275,12 @@ def create_user(d):
     uid = generate_user_id()
     otp = str(random.randint(100000, 999999))
     otp_hash = hashlib.sha256(otp.encode()).hexdigest()
-    expiry = (datetime.now() + timedelta(minutes=10)).strftime("%Y-%m-%d %H:%M:%S")
+    expiry = (now_ist() + timedelta(minutes=10)).strftime("%Y-%m-%d %H:%M:%S")
 
     get_gsheet().append_row([
         uid, d["name"], d["father_name"], d["mobile"], d["gmail"],
         d["address"], hash_password(d["password"]), 0,
-        datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        now_ist().strftime("%Y-%m-%d %H:%M:%S"),
         "", "", otp_hash, expiry, 0, ""
     ])
     invalidate_cache()
@@ -296,7 +301,7 @@ def log_transaction(user, filename, pages, price_per_page, total_cost,
         tx_sheet.append_row([
             tx_id, user.get("user_id", ""), user.get("name", ""),
             user.get("mobile", ""), user.get("gmail", ""),
-            datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            now_ist().strftime("%Y-%m-%d %H:%M:%S"),
             filename, pages, price_per_page, total_cost,
             wallet_before, wallet_after, status, pin or ""
         ])
@@ -469,7 +474,8 @@ def extract_reference():
 
         sig_rect = fitz.Rect(tick_bbox) if tick_bbox is not None else None
         sig_valid_rect = None
-        kw = ("Signature valid", "Digitally signed", "Date:", "Reason:", "Location:", "Directorate of Land Records", "Punjab")
+        kw = ("Signature valid", "Digitally signed", "Date:", "Reason:", "Location:",
+              "Directorate of Land Records", "Punjab")
 
         for b in page.get_text("dict")["blocks"]:
             for l in b.get("lines", []):
@@ -479,7 +485,8 @@ def extract_reference():
                         continue
                     if "Signature valid" in t:
                         sig_valid_rect = fitz.Rect(s["bbox"])
-                    near_tick = tick_bbox is not None and fitz.Rect(s["bbox"]).intersects(tick_bbox + (-150, -80, 150, 80))
+                    near_tick = tick_bbox is not None and fitz.Rect(s["bbox"]).intersects(
+                        tick_bbox + (-150, -80, 150, 80))
                     if any(k.lower() in t.lower() for k in kw) or near_tick:
                         r = fitz.Rect(s["bbox"])
                         if r.y0 > ref_h * 0.4:
@@ -488,12 +495,15 @@ def extract_reference():
         fallback_date_rect = None
         fallback_baseline_y = None
         fallback_fs = None
+
+        # ---- Method 1: annotation content ----
         try:
             for annot in page.annots():
                 r = fitz.Rect(annot.rect)
                 content = annot.info.get("content", "") or ""
                 if r.y0 > ref_h * 0.45:
-                    near_tick = tick_bbox is not None and r.intersects(tick_bbox + (-150, -80, 150, 80))
+                    near_tick = tick_bbox is not None and r.intersects(
+                        tick_bbox + (-150, -80, 150, 80))
                     if near_tick or any(k.lower() in content.lower() for k in kw):
                         sig_rect = r if sig_rect is None else (sig_rect | r)
                         if content and not fallback_date_rect:
@@ -518,13 +528,15 @@ def extract_reference():
                                 pw = fitz.get_text_length(prefix, fontname="helv", fontsize=fs)
                                 dw = fitz.get_text_length(m.group(0), fontname="helv", fontsize=fs)
                                 x0 = r.x0 + 2 + pw
-                                fallback_date_rect = fitz.Rect(x0, ly0 + lh * 0.12, x0 + dw, ly1 - lh * 0.12)
+                                fallback_date_rect = fitz.Rect(
+                                    x0, ly0 + lh * 0.12, x0 + dw, ly1 - lh * 0.12)
                                 fallback_baseline_y = ly1 - lh * 0.22
                                 fallback_fs = fs
                                 break
         except Exception:
             pass
 
+        # ---- Method 2: rawdict extraction (exact) ----
         if fallback_date_rect is None:
             raw = page.get_text("rawdict")
             for b in raw.get("blocks", []):
@@ -552,7 +564,8 @@ def extract_reference():
                     break
 
         upper_date = extract_upper_date_from_text(page.get_text())
-        limit_y = (sig_valid_rect.y0 if sig_valid_rect is not None else (sig_rect.y0 if sig_rect else None))
+        limit_y = (sig_valid_rect.y0 if sig_valid_rect is not None
+                   else (sig_rect.y0 if sig_rect else None))
         this_fard_bottom = find_this_fard_bottom(page, ref_h, limit_y=limit_y)
     finally:
         ref_doc.close()
@@ -625,6 +638,7 @@ def count_pages(data):
         doc.close()
 
 def replace_dates_in_pdf_objects(ref_doc, new_date_str):
+    """Best-effort stream-level replacement (helps when fonts use ASCII)."""
     replaced = False
     old_pat_ascii = re.compile(rb"(?<!\d)\d{4}\.\d{1,2}\.\d{1,2}(?!\d)")
     new_b = new_date_str.encode("ascii")
@@ -656,25 +670,27 @@ def replace_dates_in_pdf_objects(ref_doc, new_date_str):
                     replaced = True
             except Exception:
                 pass
-            try:
-                ap_type, ap_val = ref_doc.xref_get_key(annot.xref, "AP/N")
-                ap_xref = None
-                if ap_type == "xref":
-                    ap_xref = int(ap_val.split()[0])
-                elif ap_type == "dict":
-                    m = re.search(r"/N\s+(\d+)\s+0\s+R", ap_val)
-                    if m:
-                        ap_xref = int(m.group(1))
-                if ap_xref:
-                    stream = ref_doc.xref_stream(ap_xref)
-                    if stream:
-                        nstream = old_pat_ascii.sub(new_b, stream)
-                        nstream = re.sub(rb"<([0-9a-fA-F\s]+)>", hex_repl, nstream)
-                        if nstream != stream:
-                            ref_doc.update_stream(ap_xref, nstream)
-                            replaced = True
-            except Exception:
-                pass
+            # Try multiple appearance streams (N, R, D)
+            for ap_key in ("AP/N", "AP/R", "AP/D"):
+                try:
+                    ap_type, ap_val = ref_doc.xref_get_key(annot.xref, ap_key)
+                    ap_xref = None
+                    if ap_type == "xref":
+                        ap_xref = int(ap_val.split()[0])
+                    elif ap_type == "dict":
+                        m = re.search(r"/N\s+(\d+)\s+0\s+R", ap_val)
+                        if m:
+                            ap_xref = int(m.group(1))
+                    if ap_xref:
+                        stream = ref_doc.xref_stream(ap_xref)
+                        if stream:
+                            nstream = old_pat_ascii.sub(new_b, stream)
+                            nstream = re.sub(rb"<([0-9a-fA-F\s]+)>", hex_repl, nstream)
+                            if nstream != stream:
+                                ref_doc.update_stream(ap_xref, nstream)
+                                replaced = True
+                except Exception:
+                    pass
     except Exception:
         pass
 
@@ -696,50 +712,99 @@ def replace_dates_in_pdf_objects(ref_doc, new_date_str):
         pass
     return replaced
 
-def write_date_fallback_on_output(page, target_sig, sig_rect,
-                                  date_rect, baseline_y, fs, date_tuple):
+def replace_date_on_output(page, target_sig, sig_rect,
+                           date_rect_ref, baseline_ref, fs_ref, date_tuple):
+    """
+    ALWAYS visually replace the date on the output signature.
+    Tries (A) exact detection on output, (B) mapped reference rect,
+    (C) default proportional position. Erases generously + redraws.
+    """
     if not date_tuple:
         return
     dd, mm, yyyy = date_tuple
     new_date_str = f"{int(yyyy):04d}.{int(mm):02d}.{int(dd):02d}"
-    kx = target_sig.width / max(sig_rect.width, 1e-6)
-    ky = target_sig.height / max(sig_rect.height, 1e-6)
 
-    def map_rect(r):
-        return fitz.Rect(
-            target_sig.x0 + (r.x0 - sig_rect.x0) * kx,
-            target_sig.y0 + (r.y0 - sig_rect.y0) * ky,
-            target_sig.x0 + (r.x1 - sig_rect.x0) * kx,
-            target_sig.y0 + (r.y1 - sig_rect.y0) * ky
+    date_rect_out = None
+    baseline_out = None
+    fs_out = None
+
+    # Method A: exact position from output text (best)
+    try:
+        raw = page.get_text("rawdict", clip=target_sig)
+        for b in raw.get("blocks", []):
+            for l in b.get("lines", []):
+                line_chars = []
+                for s in l.get("spans", []):
+                    sz = s.get("size", 7)
+                    for ch in s.get("chars", []):
+                        line_chars.append(
+                            (ch["c"], fitz.Rect(ch["bbox"]), ch["origin"], sz))
+                if not line_chars:
+                    continue
+                line_str = "".join(c[0] for c in line_chars)
+                m = re.search(r"\d{4}\.\d{1,2}\.\d{1,2}", line_str)
+                if m:
+                    matched = line_chars[m.start():m.end()]
+                    rect = fitz.Rect(matched[0][1])
+                    for c in matched[1:]:
+                        rect |= c[1]
+                    date_rect_out = rect
+                    baseline_out = matched[0][2][1]
+                    fs_out = max(4.0, min(9.0, matched[0][3]))
+                    break
+            if date_rect_out:
+                break
+    except Exception:
+        pass
+
+    # Method B: mapped from reference rect
+    if date_rect_out is None and date_rect_ref is not None:
+        try:
+            kx = target_sig.width / max(sig_rect.width, 1e-6)
+            ky = target_sig.height / max(sig_rect.height, 1e-6)
+            date_rect_out = fitz.Rect(
+                target_sig.x0 + (date_rect_ref.x0 - sig_rect.x0) * kx,
+                target_sig.y0 + (date_rect_ref.y0 - sig_rect.y0) * ky,
+                target_sig.x0 + (date_rect_ref.x1 - sig_rect.x0) * kx,
+                target_sig.y0 + (date_rect_ref.y1 - sig_rect.y0) * ky
+            )
+            if baseline_ref is not None:
+                baseline_out = target_sig.y0 + (baseline_ref - sig_rect.y0) * ky
+            if fs_ref is not None:
+                fs_out = max(4.0, min(8.0, fs_ref * ky))
+        except Exception:
+            date_rect_out = None
+
+    # Method C: default proportional position
+    if date_rect_out is None:
+        date_rect_out = fitz.Rect(
+            target_sig.x0 + target_sig.width * 0.15,
+            target_sig.y0 + target_sig.height * 0.38,
+            target_sig.x0 + target_sig.width * 0.65,
+            target_sig.y0 + target_sig.height * 0.62
         )
 
-    if date_rect is not None:
-        d_out = map_rect(date_rect)
-        out_fs = max(4.0, min(8.0, (fs or 7.0) * ky))
-        if baseline_y is not None:
-            out_base_y = target_sig.y0 + (baseline_y - sig_rect.y0) * ky
-        else:
-            out_base_y = d_out.y1 - out_fs * 0.18
-    else:
-        d_out = fitz.Rect(
-            target_sig.x0 + target_sig.width * 0.20,
-            target_sig.y0 + target_sig.height * 0.45,
-            target_sig.x0 + target_sig.width * 0.48,
-            target_sig.y0 + target_sig.height * 0.56
-        )
-        out_fs = max(4.5, min(7.5, target_sig.height * 0.09))
-        out_base_y = d_out.y1 - out_fs * 0.2
+    if fs_out is None:
+        fs_out = max(4.5, min(8.0, date_rect_out.height * 0.65))
+    if baseline_out is None:
+        baseline_out = date_rect_out.y1 - fs_out * 0.22
 
-    erase = d_out + (-0.5, -0.5, 0.5, 0.5)
+    # Generous erase so old date is fully covered
+    erase = date_rect_out + (-1.8, -1.8, 1.8, 1.8)
     page.draw_rect(erase, color=None, fill=(1, 1, 1), overlay=True)
-    page.insert_text(
-        fitz.Point(d_out.x0 + 0.3, out_base_y),
-        new_date_str,
-        fontsize=out_fs,
-        fontname="helv",
-        color=(0, 0, 0),
-        overlay=True
-    )
+
+    # Draw new date
+    try:
+        page.insert_text(
+            fitz.Point(date_rect_out.x0 + 0.3, baseline_out),
+            new_date_str,
+            fontsize=fs_out,
+            fontname="helv",
+            color=(0, 0, 0),
+            overlay=True
+        )
+    except Exception:
+        traceback.print_exc()
 
 def process_pdf(data):
     (qr_bytes, qr_bbox_ref, ref_w, ref_h, upper_date_ref, sig_rect,
@@ -749,7 +814,8 @@ def process_pdf(data):
         if doc.needs_pass:
             raise RuntimeError("Password protected PDF")
         if is_unverified_fard(doc):
-            raise RuntimeError("ਇਹ ਗੈਰ ਪ੍ਰਮਾਣਿਤ ਫਰਦ ਹੈ (QR ਕੋਡ ਨਹੀਂ ਮਿਲਿਆ)। ਕਿਰਪਾ ਕਰਕੇ ਪ੍ਰਮਾਣਿਤ ਫਰਦ ਅੱਪਲੋਡ ਕਰੋ।")
+            raise RuntimeError(
+                "ਇਹ ਗੈਰ ਪ੍ਰਮਾਣਿਤ ਫਰਦ ਹੈ (QR ਕੋਡ ਨਹੀਂ ਮਿਲਿਆ)। ਕਿਰਪਾ ਕਰਕੇ ਪ੍ਰਮਾਣਿਤ ਫਰਦ ਅੱਪਲੋਡ ਕਰੋ।")
 
         all_text = "\n".join(doc[p].get_text() for p in range(doc.page_count))
         date_tuple = extract_upper_date_from_text(all_text) or upper_date_ref
@@ -761,11 +827,11 @@ def process_pdf(data):
             dd, mm, yyyy = date_tuple
             new_date_str = f"{int(yyyy):04d}.{int(mm):02d}.{int(dd):02d}"
 
+        # Prepare modified reference (best-effort stream replacement)
         ref_doc = fitz.open(str(FARD_PATH))
-        replaced_in_ref = False
         try:
             if new_date_str:
-                replaced_in_ref = replace_dates_in_pdf_objects(ref_doc, new_date_str)
+                replace_dates_in_pdf_objects(ref_doc, new_date_str)
             try:
                 ref_doc.bake()
             except Exception:
@@ -786,10 +852,12 @@ def process_pdf(data):
                 pw, ph = page.rect.width, page.rect.height
                 sx, sy = pw / ref_w, ph / ref_h
 
-                qr_rect, erase_rect = compute_qr_placement(page, qr_bbox_ref, ref_w, ref_h)
+                qr_rect, erase_rect = compute_qr_placement(
+                    page, qr_bbox_ref, ref_w, ref_h)
                 if erase_rect:
                     page.draw_rect(erase_rect, color=None, fill=(1, 1, 1), overlay=True)
-                page.insert_image(qr_rect, stream=qr_bytes, overlay=True, keep_proportion=True)
+                page.insert_image(qr_rect, stream=qr_bytes, overlay=True,
+                                  keep_proportion=True)
 
                 if pno == 0:
                     target_sig = fitz.Rect(
@@ -797,13 +865,18 @@ def process_pdf(data):
                         sig_rect.x1 * sx, sig_rect.y1 * sy
                     ) & page.rect
                     if target_sig.width > 1 and target_sig.height > 1:
-                        page.draw_rect(target_sig, color=None, fill=(1, 1, 1), overlay=True)
-                        page.show_pdf_page(target_sig, ref_doc2, 0, clip=sig_rect, overlay=True)
-                        if (not replaced_in_ref) and date_tuple:
-                            write_date_fallback_on_output(
+                        # Erase the target area (so old signature box is gone)
+                        page.draw_rect(target_sig, color=None, fill=(1, 1, 1),
+                                       overlay=True)
+                        # Copy signature box from (modified) reference
+                        page.show_pdf_page(target_sig, ref_doc2, 0,
+                                           clip=sig_rect, overlay=True)
+                        # ALWAYS visually replace the date (never gate on replaced)
+                        if date_tuple:
+                            replace_date_on_output(
                                 page, target_sig, sig_rect,
-                                fallback_date_rect, fallback_baseline_y, fallback_fs,
-                                date_tuple
+                                fallback_date_rect, fallback_baseline_y,
+                                fallback_fs, date_tuple
                             )
         finally:
             ref_doc2.close()
@@ -965,7 +1038,8 @@ def generate_receipt_pdf(tx_no, applicant_name, mobile, dt_str, fees="25.00"):
             fs = max(6.0, min(14.0, first_ch["size"]))
             fontname = _font_to_base14(first_ch["font"], first_ch["flags"])
 
-            pad_rect = fitz.Rect(old_rect.x0 - 0.3, old_rect.y0 - 0.3, old_rect.x1 + 0.5, old_rect.y1 + 0.3)
+            pad_rect = fitz.Rect(old_rect.x0 - 0.3, old_rect.y0 - 0.3,
+                                 old_rect.x1 + 0.5, old_rect.y1 + 0.3)
             redact_jobs.append(pad_rect)
 
             if right_align:
@@ -990,7 +1064,8 @@ def generate_receipt_pdf(tx_no, applicant_name, mobile, dt_str, fees="25.00"):
                 page.apply_redactions()
 
         for pt, text_val, fs, fontname in insert_jobs:
-            page.insert_text(pt, text_val, fontsize=fs, fontname=fontname, color=(0, 0, 0), overlay=True)
+            page.insert_text(pt, text_val, fontsize=fs, fontname=fontname,
+                             color=(0, 0, 0), overlay=True)
 
         out = io.BytesIO()
         doc.save(out, garbage=3, deflate=True)
@@ -1014,10 +1089,6 @@ def tg_send(chat_id, text):
         traceback.print_exc()
 
 def parse_sms_amounts(text):
-    """
-    Extract monetary amounts from bank/UPI SMS text.
-    Skips balance amounts like 'AvlBal:Rs4801.37'.
-    """
     amounts = []
     patterns = [
         r"(?:Rs\.?|INR|₹)\s*([0-9]{1,6}(?:\.[0-9]{1,2})?)",
@@ -1026,7 +1097,8 @@ def parse_sms_amounts(text):
     for pat in patterns:
         for m in re.finditer(pat, text, re.IGNORECASE):
             before = text[:m.start()][-25:]
-            if re.search(r"(?:Avl|Avail|Balance|Bal)\s*[:.\-]?\s*$", before, re.IGNORECASE):
+            if re.search(r"(?:Avl|Avail|Balance|Bal)\s*[:.\-]?\s*$", before,
+                         re.IGNORECASE):
                 continue
             try:
                 amounts.append(round(float(m.group(1)), 2))
@@ -1162,7 +1234,7 @@ def telegram_webhook():
             return "ok", 200
 
         mobile = parts[1]
-        target_date = datetime.now().date()
+        target_date = now_ist().date()
         if len(parts) >= 3:
             try:
                 target_date = datetime.strptime(parts[2], "%d-%m-%Y").date()
@@ -1337,7 +1409,6 @@ def serve_qr():
 
 @app.route("/qr/<order_id>.png")
 def serve_order_qr(order_id):
-    """Serve dynamic QR image for a specific recharge order."""
     with _recharge_lock:
         order = pending_recharges.get(order_id)
         if order and order.get("qr_png_bytes"):
@@ -1346,7 +1417,6 @@ def serve_order_qr(order_id):
                 mimetype="image/png",
                 download_name=f"qr_{order_id}.png"
             )
-    # Fallback to static qr.png
     if QR_IMAGE_PATH.is_file():
         return send_file(str(QR_IMAGE_PATH), mimetype="image/png")
     return jsonify({"ok": False, "error": "QR not found"}), 404
@@ -1359,7 +1429,8 @@ def healthz():
         "receipt_template_ready": RECEIPT_TEMPLATE_PATH.is_file(),
         "qr_png_ready": QR_IMAGE_PATH.is_file(),
         "apps_script": bool(APPS_SCRIPT_URL),
-        "telegram": bool(TELEGRAM_BOT_TOKEN)
+        "telegram": bool(TELEGRAM_BOT_TOKEN),
+        "timezone": "IST (UTC+5:30)"
     }
 
 @app.route("/api/recharge/create", methods=["POST"])
@@ -1438,12 +1509,18 @@ def register():
         address = str(d.get("address", "")).strip()
         password = str(d.get("password", ""))
 
-        if not name: return jsonify({"ok": False, "error": "ਨਾਮ ਭਰੋ"}), 400
-        if not father: return jsonify({"ok": False, "error": "ਪਿਤਾ ਦਾ ਨਾਮ ਭਰੋ"}), 400
-        if not mobile: return jsonify({"ok": False, "error": "ਮੋਬਾਈਲ ਨੰਬਰ ਭਰੋ"}), 400
-        if not gmail: return jsonify({"ok": False, "error": "Gmail ਭਰੋ"}), 400
-        if not address: return jsonify({"ok": False, "error": "ਪਤਾ ਭਰੋ"}), 400
-        if not password: return jsonify({"ok": False, "error": "ਪਾਸਵਰਡ ਭਰੋ"}), 400
+        if not name:
+            return jsonify({"ok": False, "error": "ਨਾਮ ਭਰੋ"}), 400
+        if not father:
+            return jsonify({"ok": False, "error": "ਪਿਤਾ ਦਾ ਨਾਮ ਭਰੋ"}), 400
+        if not mobile:
+            return jsonify({"ok": False, "error": "ਮੋਬਾਈਲ ਨੰਬਰ ਭਰੋ"}), 400
+        if not gmail:
+            return jsonify({"ok": False, "error": "Gmail ਭਰੋ"}), 400
+        if not address:
+            return jsonify({"ok": False, "error": "ਪਤਾ ਭਰੋ"}), 400
+        if not password:
+            return jsonify({"ok": False, "error": "ਪਾਸਵਰਡ ਭਰੋ"}), 400
         if not validate_mobile(mobile):
             return jsonify({"ok": False, "error": "ਮੋਬਾਈਲ ਨੰਬਰ 10 ਅੰਕਾਂ ਦਾ ਹੋਵੇ (6-9 ਨਾਲ ਸ਼ੁਰੂ)"}), 400
         if not validate_gmail(gmail):
@@ -1451,10 +1528,12 @@ def register():
         ok, msg = validate_password(password)
         if not ok:
             return jsonify({"ok": False, "error": msg}), 400
+
+        # ---- ONE-TIME ACCOUNT: block duplicate mobile OR email ----
         if find_user_by_mobile(mobile):
-            return jsonify({"ok": False, "error": "ਇਹ ਮੋਬਾਈਲ ਪਹਿਲਾਂ ਰਜਿਸਟਰ ਹੈ"}), 400
+            return jsonify({"ok": False, "error": "ਇਹ ਮੋਬਾਈਲ ਨੰਬਰ ਪਹਿਲਾਂ ਰਜਿਸਟਰ ਹੈ। ਦੁਬਾਰਾ ਅਕਾਊਂਟ ਨਹੀਂ ਬਣ ਸਕਦਾ।"}), 400
         if find_user_by_email(gmail):
-            return jsonify({"ok": False, "error": "ਇਹ ਈਮੇਲ ਪਹਿਲਾਂ ਰਜਿਸਟਰ ਹੈ"}), 400
+            return jsonify({"ok": False, "error": "ਇਹ ਈਮੇਲ ਪਹਿਲਾਂ ਰਜਿਸਟਰ ਹੈ। ਦੁਬਾਰਾ ਅਕਾਊਂਟ ਨਹੀਂ ਬਣ ਸਕਦਾ।"}), 400
 
         uid, otp = create_user({
             "name": name, "father_name": father, "mobile": mobile,
@@ -1493,7 +1572,7 @@ def verify_email():
         if hashlib.sha256(otp.encode()).hexdigest() != stored_hash:
             return jsonify({"ok": False, "error": "OTP ਗਲਤ ਹੈ"}), 400
         expiry = datetime.strptime(expiry_str, "%Y-%m-%d %H:%M:%S")
-        if datetime.now() > expiry:
+        if now_ist().replace(tzinfo=None) > expiry:
             return jsonify({"ok": False, "error": "OTP ਦੀ ਮਿਆਦ ਖਤਮ"}), 400
         mark_verified(rec["_row"])
         session.permanent = True
@@ -1523,7 +1602,7 @@ def resend_verify():
             return jsonify({"ok": False, "error": "ਈਮੇਲ ਪਹਿਲਾਂ ਹੀ ਵੈਰੀਫਾਈ ਹੈ"}), 400
         otp = str(random.randint(100000, 999999))
         otp_hash = hashlib.sha256(otp.encode()).hexdigest()
-        expiry = (datetime.now() + timedelta(minutes=10)).strftime("%Y-%m-%d %H:%M:%S")
+        expiry = (now_ist() + timedelta(minutes=10)).strftime("%Y-%m-%d %H:%M:%S")
         sh = get_gsheet()
         sh.update_cell(rec["_row"], 12, otp_hash)
         sh.update_cell(rec["_row"], 13, expiry)
@@ -1594,6 +1673,11 @@ def logout():
 
 @app.route("/api/setup-pin", methods=["POST"])
 def setup_pin():
+    """
+    Set or update PIN.
+    - First time: only 'pin' required.
+    - Update:     'old_pin' + 'pin' both required.
+    """
     uid = session.get("user_id")
     if not uid:
         return jsonify({"ok": False, "error": "login required"}), 401
@@ -1602,14 +1686,14 @@ def setup_pin():
     old_pin = str(d.get("old_pin", "")).strip()
 
     if not re.fullmatch(r"\d{6}", pin):
-        return jsonify({"ok": False, "error": "PIN 6 ਅੰਕਾਂ ਦਾ ਹੋਵੇ"}), 400
+        return jsonify({"ok": False, "error": "ਨਵਾਂ PIN 6 ਅੰਕਾਂ ਦਾ ਹੋਵੇ"}), 400
     try:
         rec = find_user_by_id(uid)
         if not rec:
             return jsonify({"ok": False, "error": "user not found"}), 404
         stored_pin = rec.get("payment_pin", "")
         if stored_pin:
-            if not re.fullmatch(r"\d{6}", old_pin):
+            if not old_pin or not re.fullmatch(r"\d{6}", old_pin):
                 return jsonify({"ok": False, "error": "ਪੁਰਾਣਾ PIN 6 ਅੰਕਾਂ ਦਾ ਭਰੋ"}), 400
             if stored_pin != hash_password(old_pin):
                 return jsonify({"ok": False, "error": "ਪੁਰਾਣਾ PIN ਗਲਤ ਹੈ"}), 400
@@ -1638,7 +1722,7 @@ def forgot_password():
             return jsonify({"ok": False, "error": "ਇਹ ਈਮੇਲ ਰਜਿਸਟਰ ਨਹੀਂ ਹੈ"}), 404
         otp = str(random.randint(100000, 999999))
         otp_hash = hashlib.sha256(otp.encode()).hexdigest()
-        expiry = (datetime.now() + timedelta(minutes=10)).strftime("%Y-%m-%d %H:%M:%S")
+        expiry = (now_ist() + timedelta(minutes=10)).strftime("%Y-%m-%d %H:%M:%S")
         sh = get_gsheet()
         sh.update_cell(rec["_row"], 10, otp_hash)
         sh.update_cell(rec["_row"], 11, expiry)
@@ -1667,7 +1751,7 @@ def verify_otp():
         if hashlib.sha256(otp.encode()).hexdigest() != stored_hash:
             return jsonify({"ok": False, "error": "OTP ਗਲਤ ਹੈ"}), 400
         expiry = datetime.strptime(expiry_str, "%Y-%m-%d %H:%M:%S")
-        if datetime.now() > expiry:
+        if now_ist().replace(tzinfo=None) > expiry:
             return jsonify({"ok": False, "error": "OTP ਦੀ ਮਿਆਦ ਖਤਮ"}), 400
         return jsonify({"ok": True, "message": "OTP ਸਹੀ ਹੈ"})
     except Exception as e:
@@ -1696,7 +1780,7 @@ def reset_password():
         if hashlib.sha256(otp.encode()).hexdigest() != stored_hash:
             return jsonify({"ok": False, "error": "OTP ਗਲਤ ਹੈ"}), 400
         expiry = datetime.strptime(expiry_str, "%Y-%m-%d %H:%M:%S")
-        if datetime.now() > expiry:
+        if now_ist().replace(tzinfo=None) > expiry:
             return jsonify({"ok": False, "error": "OTP ਦੀ ਮਿਆਦ ਖਤਮ"}), 400
 
         sh = get_gsheet()
@@ -1781,7 +1865,8 @@ def upload():
         total_cost = pages * PRICE_PER_PAGE
         wallet_before = float(rec.get("wallet", 0) or 0)
         if wallet_before < total_cost:
-            return jsonify({"ok": False, "error": f"ਬਾਲੰਸ ਘੱਟ ਹੈ। ਲੋੜ: ₹{total_cost}"}), 400
+            return jsonify(
+                {"ok": False, "error": f"ਬਾਲੰਸ ਘੱਟ ਹੈ। ਲੋੜ: ₹{total_cost}"}), 400
 
         fard_bytes, tx_no = process_pdf(data)
         if not tx_no:
@@ -1790,7 +1875,8 @@ def upload():
         wallet_after = round(wallet_before - total_cost, 2)
         update_wallet(rec["_row"], wallet_after)
 
-        now = datetime.now()
+        # --- Receipt uses IST time ---
+        now = now_ist()
         dt_str = now.strftime("%m/%d/%Y %I:%M:%S %p")
         dt_str = re.sub(r"(\d{2}/\d{2}/\d{4}) 0(\d):", r"\1 \2:", dt_str)
         receipt_fees = f"{pages * RECEIPT_PRICE_PER_PAGE:.2f}"
