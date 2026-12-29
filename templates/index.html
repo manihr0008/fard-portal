@@ -2,7 +2,7 @@
 <html lang="pa">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>Easy Sewa</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/static/icon-192.png">
@@ -623,6 +623,15 @@ body.dark .theme { color: #ffd66b; }
 .install button { border: 0; border-radius: 99px; padding: 10px 16px; background: #0a84ff; color: #fff; font-weight: 700; }
 .install #installNo { background: none; color: #8b9bb4; padding: 8px; }
 @media (display-mode: standalone) { .topbar { top: max(10px, env(safe-area-inset-top)); } }
+
+/* ========== PROTECT + APK ========== */
+body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: pan-x pan-y; }
+input, textarea, .rc-copy-value { -webkit-user-select: text; user-select: text; }
+img { -webkit-user-drag: none; pointer-events: none; }
+.apk { display: flex; align-items: center; justify-content: center; gap: 8px; max-width: 500px; margin: 14px auto 0; padding: 13px; border-radius: 999px; font-weight: 700; font-size: 14px; text-decoration: none; color: #0057d9; background: rgba(255,255,255,.65); border: 1.5px solid #0a84ff; }
+.apk[hidden] { display: none; }
+body.dark .apk { background: rgba(5,15,38,.55); color: #7cc0ff; }
+@media (min-width: 900px) { #screenDash > .apk { grid-row: 4; align-self: start; } }
 </style>
 </head>
 <body>
@@ -663,6 +672,7 @@ body.dark .theme { color: #ffd66b; }
       <a href="#" onclick="showScreen('screenRegister');return false;">Register</a>
       <a href="#" onclick="showScreen('screenForgot');return false;">Forgot Password?</a>
     </div>
+    <a class="apk" href="/static/EasySewa.apk" download="EasySewa.apk" hidden><svg class="ic" viewBox="0 0 24 24"><path d="M12 4v12M7 11l5 5 5-5M4 20h16"/></svg> Download Android App</a>
   </div>
 </div>
 
@@ -742,6 +752,8 @@ body.dark .theme { color: #ffd66b; }
       </button>
     </div>
   </div>
+
+  <a class="apk" href="/static/EasySewa.apk" download="EasySewa.apk" hidden><svg class="ic" viewBox="0 0 24 24"><path d="M12 4v12M7 11l5 5 5-5M4 20h16"/></svg> Download Android App</a>
 
   <div class="section-title"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg> ਡਾਕੂਮੈਂਟ ਅੱਪਲੋਡ ਕਰੋ</div>
 
@@ -970,6 +982,23 @@ document.addEventListener('pointerdown', e => {
   b.appendChild(s);
   setTimeout(() => s.remove(), 600);
 });
+
+// Copy, right-click and zoom block (basic deterrent only; real security is in app.py)
+['copy', 'cut', 'contextmenu', 'dragstart', 'selectstart'].forEach(type =>
+  document.addEventListener(type, e => {
+    if (!e.target.closest?.('input, textarea, .rc-copy-value')) e.preventDefault();
+  }));
+['gesturestart', 'gesturechange'].forEach(type => document.addEventListener(type, e => e.preventDefault()));
+document.addEventListener('wheel', e => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && ['+', '-', '=', '0'].includes(e.key)) e.preventDefault();
+});
+
+// Show APK download only if the file is uploaded and we are not already inside the app
+const inApp = matchMedia('(display-mode: standalone)').matches || document.referrer.startsWith('android-app://');
+if (!inApp) fetch('/static/EasySewa.apk', { method: 'HEAD' })
+  .then(r => { if (r.ok) document.querySelectorAll('.apk').forEach(a => a.hidden = false); })
+  .catch(() => {});
 
 // Install as app
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
