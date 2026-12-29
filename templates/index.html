@@ -1048,6 +1048,15 @@ document.querySelectorAll('.dock button').forEach((b, i, all) => b.addEventListe
   if (i < 2) all.forEach(x => x.classList.toggle('on', x === b));
 }));
 
+// Glass light follows finger
+document.addEventListener('pointermove', e => {
+  const c = e.target.closest?.('.auth-card, .dash-card, .upload-box');
+  if (!c) return;
+  const r = c.getBoundingClientRect();
+  c.style.setProperty('--mx', (e.clientX - r.left) + 'px');
+  c.style.setProperty('--my', (e.clientY - r.top) + 'px');
+});
+
 // Password show / hide
 ['loginPwd', 'regPwd', 'resetPwd'].forEach(id => {
   const input = document.getElementById(id);
@@ -1096,6 +1105,15 @@ function updateSteps() {
 }
 ['downloadArea', 'previewResult'].forEach(id =>
   new MutationObserver(updateSteps).observe(document.getElementById(id), { attributes: true }));
+
+// 3D wallet tilt
+const wallet = document.querySelector('.wallet-box');
+wallet.addEventListener('pointermove', e => {
+  const r = wallet.getBoundingClientRect();
+  const x = (e.clientX - r.left) / r.width - .5, y = (e.clientY - r.top) / r.height - .5;
+  wallet.style.transform = `perspective(700px) rotateY(${x * 12}deg) rotateX(${-y * 12}deg)`;
+});
+['pointerleave', 'pointerup', 'pointercancel'].forEach(t => wallet.addEventListener(t, () => wallet.style.transform = ''));
 
 // Confetti on payment success
 const success = document.getElementById('rcStep3');
@@ -1623,58 +1641,6 @@ function b64toBlob(b64, type) {
     showScreen('screenLogin');
   }
 })();
-</script>
-
-<!-- EASY SEWA SPEED FIX -->
-<style>
-/* Blur te lagataar chalan walian animations band (lag da main karan) */
-*, *::before, *::after { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
-.auth-card::before { display: none !important; }
-.orbs i { animation: none !important; filter: none !important; }
-.btn-primary::after, .rc-continue::after, .download-btn::after { display: none; }
-.wallet-box, .brand .logo, .file-drop .icon, .rc-timer { animation: none !important; }
-.wallet-box { transform: none !important; }
-body { background-attachment: scroll; }
-
-/* Blur di thaan solid background */
-body { --glass: linear-gradient(145deg, rgba(255,255,255,.94), rgba(255,255,255,.82)); }
-.topbar { background: rgba(255,255,255,.96); }
-body.dark { --glass: linear-gradient(145deg, rgba(32,58,108,.96), rgba(14,28,60,.92)); }
-body.dark .topbar { background: #112650; }
-.auth-card:hover, .dash-card:hover, .upload-box:hover { background-image: var(--glass); }
-
-/* Keyboard: 16px nal iPhone zoom nahi karda */
-input { font-size: 16px !important; transition: border-color .2s !important; }
-.field input:focus, #rcCustomInput:focus { transform: none; }
-
-/* Type karde vele thalle wale button lukao */
-body:has(input:focus) :is(.dock, .install) { display: none !important; }
-</style>
-<script>
-// Har field layi sahi keyboard
-(() => {
-  const set = (ids, attrs) => ids.forEach(id => {
-    const el = document.getElementById(id);
-    if (el) Object.entries(attrs).forEach(([k, v]) => el.setAttribute(k, v));
-  });
-  set(['regMobile', 'applicantMobile'], { type: 'tel', inputmode: 'numeric' });
-  set(['verifyOtp', 'resetOtp'], { inputmode: 'numeric', autocomplete: 'one-time-code' });
-  set(['regGmail', 'forgotEmail'], { type: 'email', autocapitalize: 'none', spellcheck: 'false' });
-  set(['loginId'], { autocapitalize: 'none', autocorrect: 'off', spellcheck: 'false', autocomplete: 'username' });
-  set(['loginPwd'], { autocomplete: 'current-password' });
-  set(['regPwd', 'resetPwd'], { autocomplete: 'new-password' });
-})();
-
-// Android te chuni hoi UPI app kholan layi sahi link
-const oldOpenUPIApp = openUPIApp;
-openUPIApp = function (appKey) {
-  const pkg = UPI_APP_CONFIG[appKey]?.android;
-  if (currentOrder?.upi_uri && pkg && /Android/i.test(navigator.userAgent)) {
-    location.href = currentOrder.upi_uri.replace(/^upi:/, 'intent:') + '#Intent;scheme=upi;package=' + pkg + ';end';
-  } else {
-    oldOpenUPIApp(appKey);
-  }
-};
 </script>
 
 </body>
