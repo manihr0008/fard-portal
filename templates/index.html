@@ -392,6 +392,14 @@ input, select { font-family: inherit; }
 
 /* ========== EASY SEWA THEME ========== */
 body { background: #eef5ff; color: #0b1b36; overflow-x: hidden; }
+body::before, body::after {
+  content: ""; position: fixed; z-index: -1; width: 340px; height: 340px; border-radius: 50%;
+  background: radial-gradient(circle, rgba(10,132,255,.28), transparent 68%);
+  animation: float 12s ease-in-out infinite alternate; pointer-events: none;
+}
+body::before { top: -110px; left: -120px; }
+body::after { bottom: -120px; right: -130px; animation-delay: -6s; }
+@keyframes float { to { transform: translate(60px, 45px) scale(1.15); } }
 .ic { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; vertical-align: -.15em; }
 
 .topbar { background: rgba(255,255,255,.86); color: #062a63; backdrop-filter: blur(14px); box-shadow: 0 1px 0 #d6eaff; }
@@ -629,7 +637,7 @@ body.dark .apk { background: rgba(5,15,38,.55); color: #7cc0ff; }
 <body>
 <div class="splash" aria-hidden="true"><span class="logo"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><b>Easy Sewa</b><i></i></div>
 
-<button class="theme" id="themeBtn" type="button" aria-label="Dark mode"><svg class="ic" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 0 1 20 14.5z"/></svg></button>
+<button class="theme" id="themeBtn" type="button" aria-label="Dark mode"><svg class="ic" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/></svg></button>
 <div class="loader" id="loader" role="status"><div><i></i><b id="loaderText"></b></div></div>
 
 <div class="install" id="install" hidden><img src="/static/icon-192.png" alt=""><span><b>Easy Sewa App</b><small>ਫ਼ੋਨ ਵਿੱਚ ਇੰਸਟਾਲ ਕਰੋ</small></span><button id="installBtn" type="button">Install</button><button id="installNo" type="button" aria-label="Close">✕</button></div>
@@ -843,6 +851,7 @@ body.dark .apk { background: rgba(5,15,38,.55); color: #7cc0ff; }
       <button class="rc-close" onclick="closeRecharge()">✕</button>
     </div>
 
+    <!-- STEP 1: Amount select -->
     <div id="rcStep1">
       <div class="rc-label">Select Recharge Amount</div>
       <div class="rc-plans">
@@ -873,6 +882,7 @@ body.dark .apk { background: rgba(5,15,38,.55); color: #7cc0ff; }
       <button class="rc-continue" onclick="createRechargeOrder()">Continue →</button>
     </div>
 
+    <!-- STEP 2: Payment -->
     <div id="rcStep2" style="display:none;">
       <div class="rc-amt-banner">
         <div class="rc-amt-label">PAY EXACTLY</div>
@@ -932,6 +942,7 @@ body.dark .apk { background: rgba(5,15,38,.55); color: #7cc0ff; }
       <button class="rc-cancel" onclick="closeRecharge()">Cancel</button>
     </div>
 
+    <!-- STEP 3: Success -->
     <div id="rcStep3" style="display:none;">
       <div class="rc-success">
         <div class="rc-success-icon"><svg viewBox="0 0 52 52"><circle cx="26" cy="26" r="24"/><path d="M15 27l7 7 15-15"/></svg></div>
@@ -949,817 +960,688 @@ body.dark .apk { background: rgba(5,15,38,.55); color: #7cc0ff; }
 
 <script>
 // ============================================
-// GLOBAL STATE
-// ============================================
-let currentUser = null;
-let pinFirstTime = true;
-let currentOrder = null;
-let pollTimer = null;
-let orderTimer = null;
-let verifyEmail = null;
-let resetEmail = null;
-let selectedAmount = null;
-let toastTimer = null;
-let csrfToken = null;   // FIXED: cached CSRF token
-
-// ============================================
-// UTILITIES
-// ============================================
-function $(id) { return document.getElementById(id); }
-
-function toast(msg, type = "success") {
-  const el = $("toast");
-  el.textContent = msg;
-  el.className = "toast show " + type;
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { el.className = "toast"; }, 3500);
-}
-
-function showScreen(id) {
-  document.querySelectorAll(".screen").forEach(s => s.classList.remove("active"));
-  const el = $(id);
-  if (el) el.classList.add("active");
-}
-
-function showLoader(text) {
-  $("loaderText").textContent = text || "Loading...";
-  $("loader").classList.add("show");
-}
-
-function hideLoader() {
-  $("loader").classList.remove("show");
-}
-
-function escapeHtml(s) {
-  return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
-  }[c]));
-}
-
-function fmtTime(sec) {
-  const m = Math.floor(sec / 60);
-  const s = sec % 60;
-  return String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
-}
-
-// ============================================
-// CSRF — FIXED: fetch from /api/csrf on first call
-// ============================================
-async function ensureCsrf(force) {
-  if (csrfToken && !force) return csrfToken;
-  // Try cookie first
-  const m = document.cookie.match(/(?:^|;\s*)csrf=([^;]+)/);
-  if (m && !force) {
-    csrfToken = decodeURIComponent(m[1]);
-    return csrfToken;
-  }
-  // Fetch from server
-  try {
-    const r = await fetch("/api/csrf", { credentials: "same-origin" });
-    const j = await r.json();
-    if (j.ok && j.csrf) {
-      csrfToken = j.csrf;
-      return csrfToken;
-    }
-  } catch (e) {}
-  return "";
-}
-
-// ============================================
-// API HELPER — FIXED: auto-CSRF + JSON support
-// ============================================
-async function api(url, opts) {
-  opts = opts || {};
-  const method = (opts.method || "GET").toUpperCase();
-  const isPost = method !== "GET" && method !== "HEAD" && method !== "OPTIONS";
-
-  const headers = Object.assign({}, opts.headers || {});
-
-  // Auto CSRF for POST/PUT/DELETE
-  if (isPost) {
-    const tok = await ensureCsrf();
-    if (tok) headers["X-CSRF"] = tok;
-  }
-
-  // Auto JSON content-type if body is object
-  if (opts.body && typeof opts.body === "object" && !(opts.body instanceof FormData)) {
-    headers["Content-Type"] = "application/json";
-    opts.body = JSON.stringify(opts.body);
-  }
-
-  const finalOpts = Object.assign({}, opts, {
-    headers: headers,
-    credentials: "same-origin"
-  });
-
-  try {
-    const r = await fetch(url, finalOpts);
-    let data;
-    try { data = await r.json(); }
-    catch (e) { data = { ok: false, error: "Invalid response (HTTP " + r.status + ")" }; }
-    data._status = r.status;
-
-    // FIXED: If 403 CSRF error, refresh token and retry ONCE
-    if (r.status === 403 && isPost && !opts._retried) {
-      csrfToken = null;
-      const newTok = await ensureCsrf(true);
-      if (newTok) {
-        const retryOpts = Object.assign({}, opts, { _retried: true });
-        retryOpts.headers = Object.assign({}, opts.headers || {}, { "X-CSRF": newTok });
-        return api(url, retryOpts);
-      }
-    }
-    return data;
-  } catch (e) {
-    return { ok: false, error: "Network error: " + e.message, _status: 0 };
-  }
-}
-
-// Convenience: JSON POST
-function apiPost(url, body) {
-  return api(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: body
-  });
-}
-
-// ============================================
 // ANIMATIONS
 // ============================================
 function countUp(el, to) {
   const start = performance.now();
-  const step = (now) => {
+  const step = now => {
     const p = Math.min((now - start) / 900, 1);
-    el.textContent = "₹" + (to * (1 - Math.pow(1 - p, 3))).toFixed(2);
+    el.textContent = '₹' + (to * (1 - Math.pow(1 - p, 3))).toFixed(2);
     if (p < 1) requestAnimationFrame(step);
   };
   requestAnimationFrame(step);
 }
 
-document.addEventListener("pointerdown", (e) => {
-  const b = e.target.closest(".btn-primary, .rc-continue, .dash-btn, .upi-app-btn, .rc-copy-btn");
+document.addEventListener('pointerdown', e => {
+  const b = e.target.closest('.btn-primary, .rc-continue, .dash-btn, .upi-app-btn, .rc-copy-btn');
   if (!b || b.disabled) return;
-  const r = b.getBoundingClientRect();
-  const d = Math.max(r.width, r.height);
-  const s = document.createElement("span");
-  s.className = "ripple";
+  const r = b.getBoundingClientRect(), d = Math.max(r.width, r.height);
+  const s = document.createElement('span');
+  s.className = 'ripple';
   s.style.cssText = `width:${d}px;height:${d}px;left:${e.clientX - r.left - d/2}px;top:${e.clientY - r.top - d/2}px`;
   b.appendChild(s);
   setTimeout(() => s.remove(), 600);
 });
 
-// ============================================
-// PROTECTION
-// ============================================
-["copy", "cut", "contextmenu", "dragstart", "selectstart"].forEach(type =>
-  document.addEventListener(type, (e) => {
-    if (!e.target.closest || !e.target.closest("input, textarea, .rc-copy-value")) {
-      e.preventDefault();
-    }
-  })
-);
-["gesturestart", "gesturechange"].forEach(type =>
-  document.addEventListener(type, (e) => e.preventDefault())
-);
-document.addEventListener("wheel", (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
-document.addEventListener("keydown", (e) => {
-  if ((e.ctrlKey || e.metaKey) && ["+", "-", "=", "0"].includes(e.key)) {
-    e.preventDefault();
-  }
+// Copy, right-click and zoom block (basic deterrent only; real security is in app.py)
+['copy', 'cut', 'contextmenu', 'dragstart', 'selectstart'].forEach(type =>
+  document.addEventListener(type, e => {
+    if (!e.target.closest?.('input, textarea, .rc-copy-value')) e.preventDefault();
+  }));
+['gesturestart', 'gesturechange'].forEach(type => document.addEventListener(type, e => e.preventDefault()));
+document.addEventListener('wheel', e => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && ['+', '-', '=', '0'].includes(e.key)) e.preventDefault();
 });
 
-// ============================================
-// INIT
-// ============================================
-function init() {
-  // Theme
-  if (localStorage.getItem("theme") === "dark") {
-    document.body.classList.add("dark");
-  }
-  $("themeBtn").onclick = () => {
-    document.body.classList.toggle("dark");
-    localStorage.setItem("theme", document.body.classList.contains("dark") ? "dark" : "light");
+// Show APK download only if the file is uploaded and we are not already inside the app
+const inApp = matchMedia('(display-mode: standalone)').matches || document.referrer.startsWith('android-app://');
+if (!inApp) fetch('/static/EasySewa.apk', { method: 'HEAD' })
+  .then(r => { if (r.ok) document.querySelectorAll('.apk').forEach(a => a.hidden = false); })
+  .catch(() => {});
+
+// Install as app
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+let installEvent = null;
+const installBar = document.getElementById('install');
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault();
+  installEvent = e;
+  installBar.hidden = false;
+});
+document.getElementById('installBtn').onclick = async () => {
+  if (!installEvent) return;
+  installBar.hidden = true;
+  installEvent.prompt();
+  await installEvent.userChoice;
+  installEvent = null;
+};
+document.getElementById('installNo').onclick = () => installBar.hidden = true;
+window.addEventListener('appinstalled', () => { installBar.hidden = true; toast('App ਇੰਸਟਾਲ ਹੋ ਗਈ', 'success'); });
+
+// Online / offline notice
+window.addEventListener('offline', () => toast('Internet ਬੰਦ ਹੈ', 'error'));
+window.addEventListener('online', () => toast('Internet ਚਾਲੂ ਹੈ', 'success'));
+
+// Dark mode
+const themeBtn = document.getElementById('themeBtn');
+function setTheme(dark) {
+  document.body.classList.toggle('dark', dark);
+  document.querySelector('meta[name="theme-color"]').content = dark ? '#030a18' : '#0057d9';
+}
+let savedTheme = null;
+try { savedTheme = localStorage.getItem('es-theme'); } catch (e) {}
+setTheme(savedTheme === 'dark');
+themeBtn.onclick = () => {
+  const dark = !document.body.classList.contains('dark');
+  setTheme(dark);
+  try { localStorage.setItem('es-theme', dark ? 'dark' : 'light'); } catch (e) {}
+};
+
+// Greeting
+const hour = new Date().getHours();
+document.getElementById('greet').textContent =
+  'ਸਤਿ ਸ੍ਰੀ ਅਕਾਲ 🙏 ' + (hour < 12 ? 'Good Morning' : hour < 17 ? 'Good Afternoon' : 'Good Evening');
+
+// Dock highlight
+document.querySelectorAll('.dock button').forEach((b, i, all) => b.addEventListener('click', () => {
+  if (i < 2) all.forEach(x => x.classList.toggle('on', x === b));
+}));
+
+// Glass light follows finger
+document.addEventListener('pointermove', e => {
+  const c = e.target.closest?.('.auth-card, .dash-card, .upload-box');
+  if (!c) return;
+  const r = c.getBoundingClientRect();
+  c.style.setProperty('--mx', (e.clientX - r.left) + 'px');
+  c.style.setProperty('--my', (e.clientY - r.top) + 'px');
+});
+
+// Password show / hide
+['loginPwd', 'regPwd', 'resetPwd'].forEach(id => {
+  const input = document.getElementById(id);
+  const btn = document.createElement('button');
+  btn.type = 'button'; btn.className = 'eye'; btn.textContent = 'Show';
+  btn.onclick = () => {
+    const hidden = input.type === 'password';
+    input.type = hidden ? 'text' : 'password';
+    btn.textContent = hidden ? 'Hide' : 'Show';
   };
+  input.parentElement.classList.add('has-eye');
+  input.parentElement.appendChild(btn);
+});
 
-  // PWA install
-  window.addEventListener("beforeinstallprompt", (e) => {
-    e.preventDefault();
-    window._installPrompt = e;
-    $("install").hidden = false;
+// PIN dots
+['pinOld', 'pinNew', 'pinConfirm', 'uploadPin'].forEach(id => {
+  const input = document.getElementById(id);
+  const dots = document.createElement('div');
+  dots.className = 'dots';
+  dots.innerHTML = '<i></i>'.repeat(6);
+  input.after(dots);
+  input.addEventListener('input', () => {
+    input.value = input.value.replace(/\D/g, '');
+    [...dots.children].forEach((d, i) => d.classList.toggle('on', i < input.value.length));
   });
-  $("installBtn").onclick = async () => {
-    if (!window._installPrompt) return;
-    window._installPrompt.prompt();
-    await window._installPrompt.userChoice;
-    window._installPrompt = null;
-    $("install").hidden = true;
-  };
-  $("installNo").onclick = () => { $("install").hidden = true; };
+});
 
-  // Service worker
-  if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("/sw.js").catch(() => {});
+// Enter key
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Enter' || e.target.tagName !== 'INPUT') return;
+  const box = e.target.closest('#pinModal, .auth-card');
+  box?.querySelector('.btn-primary')?.click();
+});
+
+// Drag & drop
+const drop = document.querySelector('.file-drop');
+['dragenter', 'dragover'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave', 'drop'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.remove('over'); }));
+drop.addEventListener('drop', e => onPdfSelected({ files: e.dataTransfer.files }));
+
+// Progress steps
+function updateSteps() {
+  const shown = id => document.getElementById(id).style.display !== 'none';
+  const level = shown('downloadArea') ? 3 : shown('previewResult') ? 2 : 1;
+  document.querySelectorAll('#steps li').forEach((li, i) => li.classList.toggle('on', i < level));
+}
+['downloadArea', 'previewResult'].forEach(id =>
+  new MutationObserver(updateSteps).observe(document.getElementById(id), { attributes: true }));
+
+// 3D wallet tilt
+const wallet = document.querySelector('.wallet-box');
+wallet.addEventListener('pointermove', e => {
+  const r = wallet.getBoundingClientRect();
+  const x = (e.clientX - r.left) / r.width - .5, y = (e.clientY - r.top) / r.height - .5;
+  wallet.style.transform = `perspective(700px) rotateY(${x * 12}deg) rotateX(${-y * 12}deg)`;
+});
+['pointerleave', 'pointerup', 'pointercancel'].forEach(t => wallet.addEventListener(t, () => wallet.style.transform = ''));
+
+// Confetti on payment success
+const success = document.getElementById('rcStep3');
+new MutationObserver(() => {
+  if (success.style.display !== 'block') return;
+  for (let i = 0; i < 60; i++) {
+    const c = document.createElement('span');
+    c.className = 'confetti';
+    c.style.cssText = `left:${Math.random() * 100}vw;background:${['#0057d9', '#4db2ff', '#b8dbff', '#facc15'][i % 4]};animation-delay:${Math.random() * .6}s`;
+    document.body.appendChild(c);
+    setTimeout(() => c.remove(), 3000);
   }
+}).observe(success, { attributes: true });
 
-  // File drop drag-over styling
-  const fd = document.querySelector(".file-drop");
-  if (fd) {
-    fd.addEventListener("dragover", (e) => { e.preventDefault(); fd.classList.add("over"); });
-    fd.addEventListener("dragleave", () => fd.classList.remove("over"));
-    fd.addEventListener("drop", (e) => {
-      e.preventDefault();
-      fd.classList.remove("over");
-      const files = e.dataTransfer.files;
-      if (files && files[0]) {
-        $("pdfInput").files = files;
-        onPdfSelected($("pdfInput"));
-      }
-    });
-  }
-
-  // FIXED: Restore verifyEmail / resetEmail from sessionStorage
-  verifyEmail = sessionStorage.getItem("verifyEmail") || null;
-  resetEmail = sessionStorage.getItem("resetEmail") || null;
-
-  // FIXED: Fetch CSRF token on boot
-  ensureCsrf().then(() => {
-    // Try auto-login
-    (async () => {
-      try {
-        const r = await api("/api/me");
-        if (r.ok) {
-          currentUser = r.user;
-          applyUser();
-          showScreen("screenDash");
-          checkUnmatched();
-        }
-      } catch (e) {}
-    })();
-  });
+// ============================================
+// HELPERS
+// ============================================
+function toast(msg, type = '') {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.className = 'toast show ' + type;
+  clearTimeout(window._toastT);
+  window._toastT = setTimeout(() => el.classList.remove('show'), 3200);
 }
 
-function applyUser() {
-  if (!currentUser) return;
-  countUp($("walletAmt"), Number(currentUser.wallet));
-  $("walletUser").textContent = currentUser.name + " · " + currentUser.user_id;
-  $("userChip").textContent = currentUser.name;
-  $("topbar").style.display = "";
-  $("greet").textContent = "ਸਤਿ ਸ੍ਰੀ ਅਕਾਲ, " + currentUser.name + " 🙏";
-}
-
-async function loadMe() {
-  // FIXED: retry once if session cookie not yet visible
-  for (let i = 0; i < 2; i++) {
-    const r = await api("/api/me");
-    if (r.ok) {
-      currentUser = r.user;
-      applyUser();
-      return true;
-    }
-    if (i === 0) await new Promise(res => setTimeout(res, 300));
+async function api(url, opts = {}) {
+  const wait = { '/api/preview': 'Preview ਬਣ ਰਿਹਾ ਹੈ…', '/upload': 'PDF ਤਿਆਰ ਹੋ ਰਹੀ ਹੈ…' }[url];
+  if (wait) {
+    document.getElementById('loaderText').textContent = wait;
+    document.getElementById('loader').classList.add('show');
   }
-  currentUser = null;
-  showScreen("screenLogin");
-  return false;
-}
-
-async function checkUnmatched() {
   try {
-    const r = await api("/api/recharge/last-unmatched");
-    if (r.ok && r.order) {
-      setTimeout(() => {
-        toast("⚠️ ₹" + r.order.base_amount + " payment ਮਿਲੀ — admin ਨਾਲ ਸੰਪਰਕ ਕਰੋ", "error");
-      }, 1500);
-    }
-  } catch (e) {}
+    const r = await fetch(url, opts);
+    return await r.json();
+  } catch (e) {
+    toast('Network error', 'error');
+    return { ok: false, error: 'Network error' };
+  } finally {
+    if (wait) document.getElementById('loader').classList.remove('show');
+  }
+}
+
+function showScreen(id) {
+  document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
 }
 
 // ============================================
-// AUTH — LOGIN
+// AUTH
 // ============================================
 async function doLogin() {
-  const ident = ($("loginId").value || "").trim();
-  const pwd = $("loginPwd").value || "";
-  if (!ident || !pwd) { toast("ਈਮੇਲ/ਮੋਬਾਈਲ ਤੇ ਪਾਸਵਰਡ ਭਰੋ", "error"); return; }
-  showLoader("Login ho raha...");
-  try {
-    const r = await apiPost("/api/login", { identifier: ident, password: pwd });
-    if (r.ok) {
-      const okMe = await loadMe();
-      if (okMe) {
-        showScreen("screenDash");
-        checkUnmatched();
-        toast("Login ਹੋ ਗਿਆ");
-        $("loginId").value = "";
-        $("loginPwd").value = "";
-      } else {
-        toast("Login ਹੋ ਗਿਆ — ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ", "error");
-      }
-    } else if (r.need_verify) {
-      verifyEmail = r.email;
-      sessionStorage.setItem("verifyEmail", r.email);
-      $("verifySubtitle").textContent = "OTP ਭੇਜਿਆ: " + r.email;
-      showScreen("screenVerify");
-    } else {
-      toast(r.error || "Login fail", "error");
-    }
-  } catch (e) {
-    toast("Network error", "error");
+  const identifier = document.getElementById('loginId').value.trim();
+  const password = document.getElementById('loginPwd').value;
+  if (!identifier || !password) return toast('ਈਮੇਲ/ਮੋਬਾਈਲ ਅਤੇ ਪਾਸਵਰਡ ਭਰੋ', 'error');
+
+  const btn = event.target;
+  btn.disabled = true; btn.textContent = 'Logging in...';
+  const res = await api('/api/login', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ identifier, password })
+  });
+  btn.disabled = false; btn.textContent = 'Login';
+
+  if (res.ok) {
+    toast('Login ਸਫਲ', 'success');
+    await loadDashboard();
+  } else if (res.need_verify) {
+    document.getElementById('verifySubtitle').textContent = `OTP ਭੇਜਿਆ ਗਿਆ ਹੈ ${res.email} 'ਤੇ`;
+    pendingVerifyEmail = res.email;
+    showScreen('screenVerify');
+    toast('ਈਮੇਲ ਵੈਰੀਫਾਈ ਕਰੋ', '');
+  } else {
+    toast(res.error || 'Login fail', 'error');
   }
-  hideLoader();
 }
 
-// ============================================
-// AUTH — REGISTER
-// ============================================
+let pendingVerifyEmail = '';
+
 async function doRegister() {
-  const body = {
-    name: ($("regName").value || "").trim(),
-    father_name: ($("regFather").value || "").trim(),
-    mobile: ($("regMobile").value || "").trim(),
-    gmail: ($("regGmail").value || "").trim().toLowerCase(),
-    address: ($("regAddress").value || "").trim(),
-    password: $("regPwd").value || ""
+  const data = {
+    name: document.getElementById('regName').value.trim(),
+    father_name: document.getElementById('regFather').value.trim(),
+    mobile: document.getElementById('regMobile').value.trim(),
+    gmail: document.getElementById('regGmail').value.trim(),
+    address: document.getElementById('regAddress').value.trim(),
+    password: document.getElementById('regPwd').value
   };
-  if (!body.name || !body.father_name || !body.mobile || !body.gmail || !body.address || !body.password) {
-    toast("ਸਾਰੇ ਖੇਤਰ ਭਰੋ", "error"); return;
+  if (!Object.values(data).every(v => v)) return toast('ਸਾਰੇ ਖੇਤਰ ਭਰੋ', 'error');
+
+  const btn = event.target;
+  btn.disabled = true; btn.textContent = 'Creating...';
+  const res = await api('/api/register', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(data)
+  });
+  btn.disabled = false; btn.textContent = 'Register';
+
+  if (res.ok) {
+    toast('OTP ਭੇਜ ਦਿੱਤਾ ਗਿਆ', 'success');
+    pendingVerifyEmail = res.email;
+    document.getElementById('verifySubtitle').textContent = `OTP ਭੇਜਿਆ ਗਿਆ ਹੈ ${res.email} 'ਤੇ`;
+    showScreen('screenVerify');
+  } else {
+    toast(res.error || 'Register fail', 'error');
   }
-  if (!/^[6-9]\d{9}$/.test(body.mobile)) {
-    toast("ਸਹੀ 10-ਅੰਕਾਂ ਦਾ ਮੋਬਾਈਲ ਭਰੋ", "error"); return;
-  }
-  if (!/^[\w.+-]+@gmail\.com$/i.test(body.gmail)) {
-    toast("ਸਹੀ Gmail ਪਤਾ ਭਰੋ", "error"); return;
-  }
-  if (body.password.length < 8) {
-    toast("ਪਾਸਵਰਡ ਘੱਟੋ-ਘੱਟ 8 ਅੱਖਰ", "error"); return;
-  }
-  showLoader("Register ho raha...");
-  try {
-    const r = await apiPost("/api/register", body);
-    if (r.ok) {
-      verifyEmail = r.email;
-      sessionStorage.setItem("verifyEmail", r.email);
-      $("verifySubtitle").textContent = "OTP ਭੇਜਿਆ: " + r.email;
-      showScreen("screenVerify");
-      toast("OTP ਭੇਜ ਦਿੱਤਾ");
-      $("regName").value = ""; $("regFather").value = "";
-      $("regMobile").value = ""; $("regGmail").value = "";
-      $("regAddress").value = ""; $("regPwd").value = "";
-    } else {
-      toast(r.error || "Register fail", "error");
-    }
-  } catch (e) {
-    toast("Network error", "error");
-  }
-  hideLoader();
 }
 
-// ============================================
-// AUTH — VERIFY EMAIL
-// ============================================
 async function doVerifyEmail() {
-  const otp = ($("verifyOtp").value || "").trim();
-  if (!/^\d{6}$/.test(otp)) { toast("6-ਅੰਕਾਂ ਦਾ OTP ਭਰੋ", "error"); return; }
-  if (!verifyEmail) { toast("ਪਹਿਲਾਂ register ਕਰੋ", "error"); return; }
-  showLoader("Verify ho raha...");
-  try {
-    const r = await apiPost("/api/verify-email", { email: verifyEmail, otp: otp });
-    if (r.ok) {
-      toast("ਈਮੇਲ ਵੈਰੀਫਾਈ ਹੋ ਗਈ ✅");
-      $("verifyOtp").value = "";
-      verifyEmail = null;
-      sessionStorage.removeItem("verifyEmail");
-      showScreen("screenLogin");
-    } else {
-      toast(r.error || "Verify fail", "error");
-    }
-  } catch (e) {
-    toast("Network error", "error");
+  const otp = document.getElementById('verifyOtp').value.trim();
+  if (!otp) return toast('OTP ਭਰੋ', 'error');
+  const res = await api('/api/verify-email', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ email: pendingVerifyEmail, otp })
+  });
+  if (res.ok) {
+    toast('ਈਮੇਲ ਵੈਰੀਫਾਈ ਹੋ ਗਈ', 'success');
+    await loadDashboard();
+  } else {
+    toast(res.error || 'Verify fail', 'error');
   }
-  hideLoader();
 }
 
 async function doResendOtp() {
-  if (!verifyEmail) { toast("ਪਹਿਲਾਂ register ਕਰੋ", "error"); return; }
-  showLoader("OTP bhej raha...");
-  try {
-    const r = await apiPost("/api/resend-verify", { email: verifyEmail });
-    toast(r.ok ? "OTP ਭੇਜ ਦਿੱਤਾ" : (r.error || "fail"), r.ok ? "success" : "error");
-  } catch (e) {
-    toast("Network error", "error");
-  }
-  hideLoader();
+  const res = await api('/api/resend-verify', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ email: pendingVerifyEmail })
+  });
+  toast(res.ok ? 'OTP ਭੇਜ ਦਿੱਤਾ' : (res.error || 'Fail'), res.ok ? 'success' : 'error');
 }
 
-// ============================================
-// AUTH — FORGOT PASSWORD
-// ============================================
 async function doForgotPassword() {
-  const email = ($("forgotEmail").value || "").trim().toLowerCase();
-  if (!email) { toast("ਈਮੇਲ ਭਰੋ", "error"); return; }
-  showLoader("OTP bhej raha...");
-  try {
-    const r = await apiPost("/api/forgot-password", { email: email });
-    if (r.ok) {
-      resetEmail = email;
-      sessionStorage.setItem("resetEmail", email);
-      showScreen("screenReset");
-      toast("OTP ਭੇਜ ਦਿੱਤਾ");
-      $("forgotEmail").value = "";
-    } else {
-      toast(r.error || "fail", "error");
-    }
-  } catch (e) {
-    toast("Network error", "error");
+  const email = document.getElementById('forgotEmail').value.trim();
+  if (!email) return toast('ਈਮੇਲ ਭਰੋ', 'error');
+  const res = await api('/api/forgot-password', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ email })
+  });
+  if (res.ok) {
+    toast('OTP ਭੇਜ ਦਿੱਤਾ', 'success');
+    pendingVerifyEmail = email;
+    showScreen('screenReset');
+  } else {
+    toast(res.error || 'Fail', 'error');
   }
-  hideLoader();
 }
 
-// ============================================
-// AUTH — RESET PASSWORD
-// ============================================
 async function doResetPassword() {
-  const otp = ($("resetOtp").value || "").trim();
-  const pwd = $("resetPwd").value || "";
-  if (!/^\d{6}$/.test(otp)) { toast("6-ਅੰਕਾਂ ਦਾ OTP ਭਰੋ", "error"); return; }
-  if (pwd.length < 8) { toast("ਪਾਸਵਰਡ ਘੱਟੋ-ਘੱਟ 8 ਅੱਖਰ", "error"); return; }
-  if (!resetEmail) { toast("ਪਹਿਲਾਂ email ਭੇਜੋ", "error"); return; }
-  showLoader("Password reset ho raha...");
-  try {
-    const r = await apiPost("/api/reset-password", { email: resetEmail, otp: otp, password: pwd });
-    if (r.ok) {
-      toast("ਪਾਸਵਰਡ ਬਦਲ ਗਿਆ ✅");
-      $("resetOtp").value = "";
-      $("resetPwd").value = "";
-      resetEmail = null;
-      sessionStorage.removeItem("resetEmail");
-      showScreen("screenLogin");
-    } else {
-      toast(r.error || "fail", "error");
-    }
-  } catch (e) {
-    toast("Network error", "error");
+  const otp = document.getElementById('resetOtp').value.trim();
+  const password = document.getElementById('resetPwd').value;
+  if (!otp || !password) return toast('ਸਾਰੇ ਖੇਤਰ ਭਰੋ', 'error');
+  const res = await api('/api/reset-password', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ email: pendingVerifyEmail, otp, password })
+  });
+  if (res.ok) {
+    toast('ਪਾਸਵਰਡ ਬਦਲ ਗਿਆ', 'success');
+    showScreen('screenLogin');
+  } else {
+    toast(res.error || 'Fail', 'error');
   }
-  hideLoader();
 }
 
 // ============================================
-// AUTH — LOGOUT
+// DASHBOARD
 // ============================================
+let currentUser = null;
+
+async function loadDashboard() {
+  const res = await api('/api/me');
+  if (!res.ok) {
+    showScreen('screenLogin');
+    return;
+  }
+  currentUser = res.user;
+  document.getElementById('topbar').style.display = 'flex';
+  document.getElementById('userChip').textContent = currentUser.name;
+  countUp(document.getElementById('walletAmt'), currentUser.wallet);
+  document.getElementById('walletUser').textContent = `${currentUser.user_id} • ${currentUser.name}`;
+  showScreen('screenDash');
+}
+
 async function doLogout() {
-  showLoader("Logout ho raha...");
-  try { await api("/api/logout", { method: "POST" }); } catch (e) {}
-  currentUser = null;
-  $("topbar").style.display = "none";
-  $("loginId").value = "";
-  $("loginPwd").value = "";
-  clearInterval(pollTimer);
-  clearInterval(orderTimer);
-  currentOrder = null;
-  $("previewResult").style.display = "none";
-  $("downloadArea").style.display = "none";
-  $("fileName").textContent = "";
-  $("pdfInput").value = "";
-  showScreen("screenLogin");
-  hideLoader();
+  await api('/api/logout', { method: 'POST' });
+  document.getElementById('topbar').style.display = 'none';
+  showScreen('screenLogin');
+  toast('Logout ਹੋ ਗਿਆ');
 }
 
 // ============================================
-// PIN SETUP / CHANGE
+// PIN SETUP
 // ============================================
+let pinFirstTime = false;
+
+function setPinMode(first) {
+  pinFirstTime = first;
+  document.getElementById('pinTitle').textContent = first ? 'Create PIN' : 'Change PIN';
+  document.getElementById('pinOldWrap').style.display = first ? 'none' : 'block';
+  document.getElementById('pinMode').textContent = first ? 'PIN ਪਹਿਲਾਂ ਹੀ ਹੈ? ਬਦਲੋ' : 'ਪਹਿਲੀ ਵਾਰ PIN ਬਣਾਉਣਾ ਹੈ?';
+}
 function openPinSetup() {
-  if (!currentUser) return;
-  $("pinOld").value = "";
-  $("pinNew").value = "";
-  $("pinConfirm").value = "";
-  pinFirstTime = !currentUser.has_pin;
-  setPinMode(pinFirstTime);
-  $("pinModal").classList.add("active");
+  ['pinOld', 'pinNew', 'pinConfirm'].forEach(id => {
+    const el = document.getElementById(id);
+    el.value = '';
+    el.dispatchEvent(new Event('input'));
+  });
+  setPinMode(currentUser?.has_pin === false);
+  document.getElementById('pinModal').classList.add('active');
 }
-
-function closePinSetup() {
-  $("pinModal").classList.remove("active");
-}
-
-function setPinMode(isFirst) {
-  pinFirstTime = isFirst;
-  $("pinOldWrap").style.display = isFirst ? "none" : "";
-  $("pinTitle").textContent = isFirst ? "PIN ਸੈੱਟ ਕਰੋ" : "PIN ਬਦਲੋ";
-  const modeBtn = $("pinMode");
-  if (modeBtn) modeBtn.textContent = "";  // no toggle link
-}
+function closePinSetup() { document.getElementById('pinModal').classList.remove('active'); }
 
 async function savePin() {
-  const pin = ($("pinNew").value || "").trim();
-  const confirm = ($("pinConfirm").value || "").trim();
-  const oldPin = ($("pinOld").value || "").trim();
+  const old_pin = document.getElementById('pinOld').value.trim();
+  const pin = document.getElementById('pinNew').value.trim();
+  const confirmPin = document.getElementById('pinConfirm').value.trim();
+  if (!pinFirstTime && !/^\d{6}$/.test(old_pin)) return toast('ਪੁਰਾਣਾ 6-ਅੰਕਾਂ ਦਾ PIN ਭਰੋ', 'error');
+  if (!/^\d{6}$/.test(pin)) return toast('ਨਵਾਂ PIN 6 ਅੰਕਾਂ ਦਾ ਹੋਵੇ', 'error');
+  if (pin !== confirmPin) return toast('PIN ਮੈਚ ਨਹੀਂ', 'error');
+  if (!pinFirstTime && pin === old_pin) return toast('ਨਵਾਂ PIN ਵੱਖਰਾ ਰੱਖੋ', 'error');
 
-  if (!/^\d{6}$/.test(pin)) { toast("6-ਅੰਕਾਂ ਦਾ ਨਵਾਂ PIN ਭਰੋ", "error"); return; }
-  if (pin !== confirm) { toast("PIN ਮੇਲ ਨਹੀਂ ਖਾਂਦੇ", "error"); return; }
-
-  const body = { pin: pin };
-  if (!pinFirstTime) {
-    if (!/^\d{6}$/.test(oldPin)) { toast("ਪੁਰਾਣਾ PIN 6 ਅੰਕਾਂ ਦਾ ਭਰੋ", "error"); return; }
-    body.old_pin = oldPin;
-  }
-
-  showLoader("PIN save ho raha...");
-  try {
-    const r = await apiPost("/api/setup-pin", body);
-    if (r.ok) {
-      toast("PIN ਸੇਵ ਹੋ ਗਿਆ ✅");
-      closePinSetup();
-      await loadMe();
-    } else {
-      toast(r.error || "PIN save fail", "error");
-    }
-  } catch (e) {
-    toast("Network error", "error");
-  }
-  hideLoader();
-}
-
-// ============================================
-// UPLOAD — FILE SELECTION
-// ============================================
-function onPdfSelected(input) {
-  const f = input.files && input.files[0];
-  if (f) {
-    const sizeMB = (f.size / 1024 / 1024).toFixed(2);
-    $("fileName").textContent = f.name + " (" + sizeMB + " MB)";
-    $("previewResult").style.display = "none";
-    $("downloadArea").style.display = "none";
-    const steps = document.querySelectorAll(".steps li");
-    steps.forEach((s, i) => s.classList.toggle("on", i === 0));
+  const btn = document.getElementById('pinSave');
+  btn.disabled = true; btn.textContent = 'Saving...';
+  const res = await api('/api/setup-pin', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(pinFirstTime ? { pin } : { old_pin, pin })
+  });
+  btn.disabled = false; btn.textContent = 'Save PIN';
+  if (res.ok) {
+    if (currentUser) currentUser.has_pin = true;
+    toast('PIN ਸੇਵ ਹੋ ਗਿਆ', 'success');
+    closePinSetup();
   } else {
-    $("fileName").textContent = "";
+    toast(res.error || 'Fail', 'error');
   }
 }
 
 // ============================================
-// UPLOAD — PREVIEW
+// RECHARGE MODAL LOGIC
 // ============================================
-async function doPreview() {
-  const f = $("pdfInput").files && $("pdfInput").files[0];
-  const pin = ($("uploadPin").value || "").trim();
-  if (!f) { toast("PDF ਫਾਈਲ ਚੁਣੋ", "error"); return; }
-  if (!/^\d{6}$/.test(pin)) { toast("6-ਅੰਕਾਂ ਦਾ PIN ਭਰੋ", "error"); return; }
+let selectedAmount = 0;
+let currentOrder = null;
+let timerInterval = null;
+let statusPolling = null;
 
-  const fd = new FormData();
-  fd.append("pdf_file", f);
-  fd.append("pin", pin);
-
-  showLoader("PDF preview ban raha...");
-  try {
-    const r = await api("/api/preview", { method: "POST", body: fd });
-    if (r.ok) {
-      $("prevPages").textContent = r.pages;
-      $("prevCost").textContent = "₹" + r.total;
-      $("previewImg").src = "data:image/png;base64," + r.preview_b64;
-      $("previewResult").style.display = "";
-      $("downloadArea").style.display = "none";
-      const steps = document.querySelectorAll(".steps li");
-      steps.forEach((s, i) => s.classList.toggle("on", i <= 1));
-      if (r.unverified) {
-        toast("⚠️ ਇਹ ਗੈਰ-ਪ੍ਰਮਾਣਿਤ ਫਰਦ ਲੱਗਦਾ ਹੈ", "error");
-      }
-    } else {
-      toast(r.error || "Preview fail", "error");
-    }
-  } catch (e) {
-    toast("Network error", "error");
-  }
-  hideLoader();
-}
-
-// ============================================
-// UPLOAD — CONFIRM & PAY
-// ============================================
-async function doUpload() {
-  const f = $("pdfInput").files && $("pdfInput").files[0];
-  const pin = ($("uploadPin").value || "").trim();
-  const aname = ($("applicantName").value || "").trim();
-  const amob = ($("applicantMobile").value || "").trim();
-
-  if (!f) { toast("PDF ਫਾਈਲ ਚੁਣੋ", "error"); return; }
-  if (!aname) { toast("ਬਿਨੈਕਾਰ ਦਾ ਨਾਮ ਭਰੋ", "error"); return; }
-  if (!/^[6-9]\d{9}$/.test(amob)) { toast("ਸਹੀ 10-ਅੰਕਾਂ ਦਾ ਮੋਬਾਈਲ ਭਰੋ", "error"); return; }
-  if (!/^\d{6}$/.test(pin)) { toast("6-ਅੰਕਾਂ ਦਾ PIN ਭਰੋ", "error"); return; }
-
-  const fd = new FormData();
-  fd.append("pdf_file", f);
-  fd.append("pin", pin);
-  fd.append("applicant_name", aname);
-  fd.append("applicant_mobile", amob);
-
-  showLoader("PDF process ho rahi...");
-  try {
-    const r = await api("/upload", { method: "POST", body: fd });
-    if (r.ok) {
-      toast("✅ ਤਿਆਰ ਹੈ! Txn: " + r.tx_no);
-      $("fardDownload").href = "data:application/pdf;base64," + r.fard_b64;
-      $("fardDownload").download = r.fard_filename;
-      if (r.receipt_b64) {
-        $("receiptDownload").href = "data:application/pdf;base64," + r.receipt_b64;
-        $("receiptDownload").download = r.receipt_filename;
-        $("receiptDownload").style.display = "";
-      } else {
-        $("receiptDownload").style.display = "none";
-      }
-      $("downloadArea").style.display = "";
-      $("previewResult").style.display = "none";
-      const steps = document.querySelectorAll(".steps li");
-      steps.forEach((s) => s.classList.add("on"));
-      await loadMe();
-    } else {
-      if (r._status === 402 && r.short) {
-        toast("ਬਾਲੰਸ ਘੱਟ — ₹" + r.short + " ਹੋਰ ਚਾਹੀਦੇ। Recharge ਕਰੋ।", "error");
-      } else {
-        toast(r.error || "Upload fail", "error");
-      }
-    }
-  } catch (e) {
-    toast("Network error", "error");
-  }
-  hideLoader();
-}
-
-// ============================================
-// RECHARGE — OPEN / CLOSE
-// ============================================
 function openRecharge() {
-  if (!currentUser) { toast("Login ਕਰੋ", "error"); return; }
-  $("rcStep1").style.display = "";
-  $("rcStep2").style.display = "none";
-  $("rcStep3").style.display = "none";
-  $("rcCustomWrap").style.display = "none";
-  $("rcCustomInput").value = "";
-  selectedAmount = null;
-  document.querySelectorAll(".rc-plan").forEach(b => b.classList.remove("selected"));
-  $("rechargeModal").classList.add("active");
+  document.getElementById('rechargeModal').classList.add('active');
+  document.getElementById('rcStep1').style.display = 'block';
+  document.getElementById('rcStep2').style.display = 'none';
+  document.getElementById('rcStep3').style.display = 'none';
+  document.querySelectorAll('.rc-plan').forEach(p => p.classList.remove('selected'));
+  document.getElementById('rcCustomWrap').style.display = 'none';
+  document.getElementById('rcCustomInput').value = '';
+  selectedAmount = 0;
 }
 
 function closeRecharge() {
-  clearInterval(pollTimer);
-  clearInterval(orderTimer);
+  document.getElementById('rechargeModal').classList.remove('active');
+  if (timerInterval) clearInterval(timerInterval);
+  if (statusPolling) clearInterval(statusPolling);
   currentOrder = null;
-  $("rechargeModal").classList.remove("active");
 }
 
-// ============================================
-// RECHARGE — PLAN SELECTION
-// ============================================
-function selectPlan(btn) {
-  const amt = parseFloat(btn.dataset.amount);
-  selectedAmount = amt;
-  $("rcCustomWrap").style.display = "none";
-  document.querySelectorAll(".rc-plan").forEach(b => b.classList.remove("selected"));
-  btn.classList.add("selected");
+function selectPlan(el) {
+  document.querySelectorAll('.rc-plan').forEach(p => p.classList.remove('selected'));
+  el.classList.add('selected');
+  selectedAmount = parseFloat(el.dataset.amount);
+  document.getElementById('rcCustomWrap').style.display = 'none';
 }
 
 function showCustomAmount() {
-  selectedAmount = null;
-  document.querySelectorAll(".rc-plan").forEach(b => b.classList.remove("selected"));
-  $("rcCustomWrap").style.display = "";
-  $("rcCustomInput").focus();
+  document.querySelectorAll('.rc-plan').forEach(p => p.classList.remove('selected'));
+  document.getElementById('rcCustomWrap').style.display = 'block';
+  document.getElementById('rcCustomInput').focus();
+  selectedAmount = 0;
 }
 
-// ============================================
-// RECHARGE — CREATE ORDER
-// ============================================
 async function createRechargeOrder() {
   let amount = selectedAmount;
-  if (!amount) {
-    amount = parseFloat($("rcCustomInput").value);
+  if (document.getElementById('rcCustomWrap').style.display === 'block') {
+    amount = parseFloat(document.getElementById('rcCustomInput').value);
+    if (!amount || amount < 300) return toast('ਘੱਟੋ-ਘੱਟ ₹300', 'error');
+    if (amount > 50000) return toast('ਵੱਧ ਤੋਂ ਵੱਧ ₹50000', 'error');
   }
-  if (!amount || amount < 300 || amount > 50000) {
-    toast("₹300 – ₹50000 ਵਿਚਕਾਰ ਰਕਮ ਚੁਣੋ", "error"); return;
-  }
-  showLoader("Order ban raha...");
-  try {
-    const r = await apiPost("/api/recharge/create", { amount: amount });
-    if (r.ok) {
-      currentOrder = r;
-      $("rcPayAmount").textContent = "₹" + r.payable_amount;
-      $("rcQrImg").src = r.qr_url + "?t=" + Date.now();
-      try {
-        const u = new URL(r.upi_uri);
-        $("rcUpiId").textContent = u.searchParams.get("pa") || "—";
-      } catch (e) {
-        $("rcUpiId").textContent = "—";
-      }
-      $("rcStep1").style.display = "none";
-      $("rcStep2").style.display = "";
-      startOrderTimer(r.expires_in);
-      startOrderPoll();
-    } else {
-      toast(r.error || "Order fail", "error");
-    }
-  } catch (e) {
-    toast("Network error", "error");
-  }
-  hideLoader();
+  if (!amount) return toast('ਰਕਮ ਚੁਣੋ', 'error');
+
+  const btn = event.target;
+  btn.disabled = true; btn.textContent = 'Creating order...';
+
+  const res = await api('/api/recharge/create', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ amount })
+  });
+
+  btn.disabled = false; btn.textContent = 'Continue →';
+
+  if (!res.ok) return toast(res.error || 'Error', 'error');
+
+  currentOrder = res;
+  document.getElementById('rcPayAmount').textContent = '₹' + res.payable_amount;
+  document.getElementById('rcQrImg').src = res.qr_b64
+    ? 'data:image/png;base64,' + res.qr_b64
+    : res.qr_url;
+  document.getElementById('rcUpiId').textContent = extractUpiId(res.upi_uri);
+
+  document.getElementById('rcStep1').style.display = 'none';
+  document.getElementById('rcStep2').style.display = 'block';
+
+  startTimer(res.expires_in);
+  startStatusPolling(res.order_id);
 }
 
-// ============================================
-// RECHARGE — TIMER & POLLING
-// ============================================
-function startOrderTimer(seconds) {
-  clearInterval(orderTimer);
-  let t = seconds;
-  $("rcTimer").textContent = fmtTime(t);
-  orderTimer = setInterval(() => {
-    t--;
-    if (t <= 0) {
-      clearInterval(orderTimer);
-      t = 0;
-      refreshOrder();
-    }
-    $("rcTimer").textContent = fmtTime(Math.max(0, t));
-  }, 1000);
+function extractUpiId(uri) {
+  const m = (uri || '').match(/pa=([^&]+)/);
+  return m ? decodeURIComponent(m[1]) : '';
 }
 
-function startOrderPoll() {
-  clearInterval(pollTimer);
-  pollTimer = setInterval(async () => {
-    if (!currentOrder) return;
-    try {
-      const r = await api("/api/recharge/status?order_id=" + encodeURIComponent(currentOrder.order_id));
-      if (r.ok && r.status === "completed") {
-        clearInterval(pollTimer);
-        clearInterval(orderTimer);
-        $("rcStep2").style.display = "none";
-        $("rcStep3").style.display = "";
-        $("rcSuccessAmt").textContent = "₹" + Number(currentOrder.base_amount).toFixed(2);
-        await loadMe();
-      }
-    } catch (e) {}
+function startTimer(seconds) {
+  if (timerInterval) clearInterval(timerInterval);
+  let remaining = seconds;
+  const el = document.getElementById('rcTimer');
+  const tick = () => {
+    if (remaining <= 0) {
+      clearInterval(timerInterval);
+      el.textContent = '00:00';
+      toast('⏱ Time expired', 'error');
+      closeRecharge();
+      return;
+    }
+    const m = Math.floor(remaining / 60);
+    const s = remaining % 60;
+    el.textContent = `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
+    remaining--;
+  };
+  tick();
+  timerInterval = setInterval(tick, 1000);
+}
+
+function startStatusPolling(orderId) {
+  if (statusPolling) clearInterval(statusPolling);
+  statusPolling = setInterval(async () => {
+    const res = await api(`/api/recharge/status?order_id=${orderId}`);
+    if (!res.ok) return;
+    if (res.status === 'completed') {
+      clearInterval(statusPolling);
+      clearInterval(timerInterval);
+      showRechargeSuccess(res.base_amount);
+      await loadDashboard();
+    } else if (res.status === 'expired') {
+      clearInterval(statusPolling);
+      clearInterval(timerInterval);
+      toast('⏱ Order expired', 'error');
+      closeRecharge();
+    }
   }, 3000);
 }
 
-async function refreshOrder() {
-  if (!currentOrder) return;
-  try {
-    const r = await apiPost("/api/recharge/refresh", { order_id: currentOrder.order_id });
-    if (r.ok) {
-      currentOrder = r;
-      $("rcPayAmount").textContent = "₹" + r.payable_amount;
-      $("rcQrImg").src = r.qr_url + "?t=" + Date.now();
-      try {
-        const u = new URL(r.upi_uri);
-        $("rcUpiId").textContent = u.searchParams.get("pa") || "—";
-      } catch (e) {}
-      startOrderTimer(r.expires_in);
-      startOrderPoll();
-    }
-  } catch (e) {}
-}
-
-// ============================================
-// RECHARGE — UPI APPS + COPY
-// ============================================
-function openUPIApp(app) {
-  if (!currentOrder || !currentOrder.upi_uri) {
-    toast("Order ਤਿਆਰ ਨਹੀਂ", "error"); return;
-  }
-  const uri = currentOrder.upi_uri;
-  const parts = uri.split("?");
-  const qs = parts.length > 1 ? parts[1] : "";
-  let url = uri;
-  const schemes = {
-    gpay: "tez://upi/pay",
-    phonepe: "phonepe://pay",
-    paytm: "paytmmp://pay",
-    bhim: "upi://pay",
-    amazon: "amazonpay://pay",
-    cred: "credpay://pay"
-  };
-  if (schemes[app]) {
-    url = schemes[app] + (qs ? "?" + qs : "");
-  }
-  window.location.href = url;
+function showRechargeSuccess(amt) {
+  document.getElementById('rcStep2').style.display = 'none';
+  document.getElementById('rcStep3').style.display = 'block';
+  document.getElementById('rcSuccessAmt').textContent = '₹' + amt;
 }
 
 async function copyUpiId() {
-  const txt = $("rcUpiId").textContent;
-  if (!txt || txt === "—") { toast("UPI ID ਉਪਲਬਧ ਨਹੀਂ", "error"); return; }
+  const txt = document.getElementById('rcUpiId').textContent.trim();
+  if (!txt || txt === '—') return;
   try {
     await navigator.clipboard.writeText(txt);
-    toast("UPI ID copy ਹੋ ਗਈ ✅");
+    toast('UPI ID copy ਹੋ ਗਿਆ', 'success');
   } catch (e) {
-    toast("Copy fail", "error");
+    const ta = document.createElement('textarea');
+    ta.value = txt;
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    document.body.removeChild(ta);
+    toast('UPI ID copy ਹੋ ਗਿਆ', 'success');
   }
 }
 
-// ============================================
-// BOOT
-// ============================================
-if (document.readyState === "loading") {
-  document.addEventListener("DOMContentLoaded", init);
-} else {
-  init();
+// ============== UPI APP DEEP LINKS ==============
+const UPI_APP_CONFIG = {
+  gpay:     { android: 'com.google.android.apps.nbu.paisa.user', ios: 'tez://upi/pay' },
+  phonepe:  { android: 'com.phonepe.app',                        ios: 'phonepe://pay' },
+  paytm:    { android: 'net.one97.paytm',                        ios: 'paytmmp://pay' },
+  bhim:     { android: 'in.org.npci.upiapp',                     ios: 'bhim://pay' },
+  amazon:   { android: 'in.amazon.mShop.android.shopping',       ios: 'upi://pay' },
+  cred:     { android: 'com.dreamplug.androidapp',               ios: 'upi://pay' },
+  other:    { android: null,                                     ios: 'upi://pay' }
+};
+
+function openUPIApp(appKey) {
+  if (!currentOrder || !currentOrder.upi_uri) return toast('Order ਤਿਆਰ ਨਹੀਂ', 'error');
+  const baseUri = currentOrder.upi_uri;
+  const cfg = UPI_APP_CONFIG[appKey] || UPI_APP_CONFIG.other;
+  const ua = navigator.userAgent || '';
+  const isAndroid = /Android/i.test(ua);
+  const isIOS = /iPhone|iPad|iPod/i.test(ua);
+
+  let finalUri = baseUri;
+  if (isAndroid && cfg.android) {
+    finalUri = baseUri + '#Intent;scheme=upi;package=' + cfg.android + ';end';
+  } else if (isIOS && cfg.ios) {
+    finalUri = baseUri.replace(/^upi:\/\//, cfg.ios.replace('://pay','://'));
+  }
+
+  try {
+    window.location.href = finalUri;
+  } catch (e) {
+    setTimeout(() => {
+      toast('App ਨਹੀਂ ਖੁੱਲ੍ਹਿਆ — QR scan ਕਰੋ', 'error');
+    }, 800);
+  }
 }
+
+// Hide UPI app buttons on desktop
+if (!/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) {
+  document.addEventListener('DOMContentLoaded', () => {
+    document.querySelectorAll('.rc-upi-apps').forEach(el => el.style.display = 'none');
+  });
+}
+
+// ============================================
+// PDF UPLOAD
+// ============================================
+let selectedFile = null;
+let previewData = null;
+
+function onPdfSelected(input) {
+  const f = input.files[0];
+  if (!f) return;
+  if (f.type !== 'application/pdf') {
+    toast('ਸਿਰਫ਼ PDF ਫਾਈਲ ਚੁਣੋ', 'error');
+    input.value = '';
+    return;
+  }
+  selectedFile = f;
+  document.getElementById('fileName').textContent = '✓ ' + f.name;
+  document.getElementById('previewResult').style.display = 'none';
+  document.getElementById('downloadArea').style.display = 'none';
+}
+
+async function doPreview() {
+  if (!selectedFile) return toast('PDF ਚੁਣੋ', 'error');
+  const pin = document.getElementById('uploadPin').value.trim();
+  if (!/^\d{6}$/.test(pin)) return toast('6-ਅੰਕਾਂ ਦਾ PIN ਭਰੋ', 'error');
+
+  const btn = event.target;
+  btn.disabled = true; btn.textContent = 'Generating preview...';
+
+  const fd = new FormData();
+  fd.append('pdf_file', selectedFile);
+  fd.append('pin', pin);
+
+  const res = await api('/api/preview', { method: 'POST', body: fd });
+  btn.disabled = false; btn.textContent = 'Preview';
+
+  if (!res.ok) return toast(res.error || 'Preview fail', 'error');
+
+  previewData = res;
+  document.getElementById('prevPages').textContent = res.pages;
+  document.getElementById('prevCost').textContent = '₹' + res.total;
+  document.getElementById('previewImg').src = 'data:image/png;base64,' + res.preview_b64;
+  document.getElementById('previewResult').style.display = 'block';
+  document.getElementById('downloadArea').style.display = 'none';
+}
+
+async function doUpload() {
+  if (!selectedFile) return toast('PDF ਚੁਣੋ', 'error');
+  const pin = document.getElementById('uploadPin').value.trim();
+  const applicant_name = document.getElementById('applicantName').value.trim();
+  const applicant_mobile = document.getElementById('applicantMobile').value.trim();
+
+  if (!applicant_name) return toast('ਬਿਨੈਕਾਰ ਦਾ ਨਾਮ ਭਰੋ', 'error');
+  if (!/^[6-9]\d{9}$/.test(applicant_mobile)) return toast('ਸਹੀ ਮੋਬਾਈਲ ਨੰਬਰ ਭਰੋ', 'error');
+
+  const btn = event.target;
+  btn.disabled = true; btn.textContent = 'Processing...';
+
+  const fd = new FormData();
+  fd.append('pdf_file', selectedFile);
+  fd.append('pin', pin);
+  fd.append('applicant_name', applicant_name);
+  fd.append('applicant_mobile', applicant_mobile);
+
+  const res = await api('/upload', { method: 'POST', body: fd });
+  btn.disabled = false; btn.textContent = '✅ Confirm & Pay';
+
+  if (!res.ok) return toast(res.error || 'Upload fail', 'error');
+
+  // Create download links
+  const fardBlob = b64toBlob(res.fard_b64, 'application/pdf');
+  const receiptBlob = b64toBlob(res.receipt_b64, 'application/pdf');
+  const fardUrl = URL.createObjectURL(fardBlob);
+  const receiptUrl = URL.createObjectURL(receiptBlob);
+
+  const fardLink = document.getElementById('fardDownload');
+  fardLink.href = fardUrl;
+  fardLink.download = res.fard_filename.replace(/fard|ਫਰਦ/gi, 'Document');
+
+  const receiptLink = document.getElementById('receiptDownload');
+  receiptLink.href = receiptUrl;
+  receiptLink.download = res.receipt_filename.replace(/fard|ਫਰਦ/gi, 'Document');
+
+  document.getElementById('downloadArea').style.display = 'block';
+  document.getElementById('previewResult').style.display = 'none';
+
+  toast('✅ PDF ਤਿਆਰ ਹੈ — Download ਕਰੋ', 'success');
+  await loadDashboard();
+}
+
+function b64toBlob(b64, type) {
+  const bin = atob(b64);
+  const arr = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+  return new Blob([arr], { type });
+}
+
+// ============================================
+// INIT — check if logged in
+// ============================================
+(async function init() {
+  const res = await api('/api/me');
+  if (res.ok) {
+    await loadDashboard();
+  } else {
+    showScreen('screenLogin');
+  }
+})();
 </script>
+
 </body>
 </html>
