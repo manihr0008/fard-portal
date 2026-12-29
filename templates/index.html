@@ -392,14 +392,6 @@ input, select { font-family: inherit; }
 
 /* ========== EASY SEWA THEME ========== */
 body { background: #eef5ff; color: #0b1b36; overflow-x: hidden; }
-body::before, body::after {
-  content: ""; position: fixed; z-index: -1; width: 340px; height: 340px; border-radius: 50%;
-  background: radial-gradient(circle, rgba(10,132,255,.28), transparent 68%);
-  animation: float 12s ease-in-out infinite alternate; pointer-events: none;
-}
-body::before { top: -110px; left: -120px; }
-body::after { bottom: -120px; right: -130px; animation-delay: -6s; }
-@keyframes float { to { transform: translate(60px, 45px) scale(1.15); } }
 .ic { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; vertical-align: -.15em; }
 
 .topbar { background: rgba(255,255,255,.86); color: #062a63; backdrop-filter: blur(14px); box-shadow: 0 1px 0 #d6eaff; }
@@ -968,6 +960,7 @@ let verifyEmail = null;
 let resetEmail = null;
 let selectedAmount = null;
 let toastTimer = null;
+let csrfToken = null;   // FIXED: cached CSRF token
 
 // ============================================
 // UTILITIES
@@ -1010,30 +1003,85 @@ function fmtTime(sec) {
 }
 
 // ============================================
-// CSRF + API HELPER
+// CSRF — FIXED: fetch from /api/csrf on first call
 // ============================================
-function getCsrf() {
+async function ensureCsrf(force) {
+  if (csrfToken && !force) return csrfToken;
+  // Try cookie first
   const m = document.cookie.match(/(?:^|;\s*)csrf=([^;]+)/);
-  return m ? decodeURIComponent(m[1]) : "";
+  if (m && !force) {
+    csrfToken = decodeURIComponent(m[1]);
+    return csrfToken;
+  }
+  // Fetch from server
+  try {
+    const r = await fetch("/api/csrf", { credentials: "same-origin" });
+    const j = await r.json();
+    if (j.ok && j.csrf) {
+      csrfToken = j.csrf;
+      return csrfToken;
+    }
+  } catch (e) {}
+  return "";
 }
 
+// ============================================
+// API HELPER — FIXED: auto-CSRF + JSON support
+// ============================================
 async function api(url, opts) {
   opts = opts || {};
-  const headers = Object.assign({ "X-CSRF": getCsrf() }, opts.headers || {});
+  const method = (opts.method || "GET").toUpperCase();
+  const isPost = method !== "GET" && method !== "HEAD" && method !== "OPTIONS";
+
+  const headers = Object.assign({}, opts.headers || {});
+
+  // Auto CSRF for POST/PUT/DELETE
+  if (isPost) {
+    const tok = await ensureCsrf();
+    if (tok) headers["X-CSRF"] = tok;
+  }
+
+  // Auto JSON content-type if body is object
+  if (opts.body && typeof opts.body === "object" && !(opts.body instanceof FormData)) {
+    headers["Content-Type"] = "application/json";
+    opts.body = JSON.stringify(opts.body);
+  }
+
   const finalOpts = Object.assign({}, opts, {
     headers: headers,
     credentials: "same-origin"
   });
+
   try {
     const r = await fetch(url, finalOpts);
     let data;
     try { data = await r.json(); }
-    catch (e) { data = { ok: false, error: "Invalid response" }; }
+    catch (e) { data = { ok: false, error: "Invalid response (HTTP " + r.status + ")" }; }
     data._status = r.status;
+
+    // FIXED: If 403 CSRF error, refresh token and retry ONCE
+    if (r.status === 403 && isPost && !opts._retried) {
+      csrfToken = null;
+      const newTok = await ensureCsrf(true);
+      if (newTok) {
+        const retryOpts = Object.assign({}, opts, { _retried: true });
+        retryOpts.headers = Object.assign({}, opts.headers || {}, { "X-CSRF": newTok });
+        return api(url, retryOpts);
+      }
+    }
     return data;
   } catch (e) {
     return { ok: false, error: "Network error: " + e.message, _status: 0 };
   }
+}
+
+// Convenience: JSON POST
+function apiPost(url, body) {
+  return api(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: body
+  });
 }
 
 // ============================================
@@ -1130,18 +1178,25 @@ function init() {
     });
   }
 
-  // Try auto-login
-  (async () => {
-    try {
-      const r = await api("/api/me");
-      if (r.ok) {
-        currentUser = r.user;
-        applyUser();
-        showScreen("screenDash");
-        checkUnmatched();
-      }
-    } catch (e) {}
-  })();
+  // FIXED: Restore verifyEmail / resetEmail from sessionStorage
+  verifyEmail = sessionStorage.getItem("verifyEmail") || null;
+  resetEmail = sessionStorage.getItem("resetEmail") || null;
+
+  // FIXED: Fetch CSRF token on boot
+  ensureCsrf().then(() => {
+    // Try auto-login
+    (async () => {
+      try {
+        const r = await api("/api/me");
+        if (r.ok) {
+          currentUser = r.user;
+          applyUser();
+          showScreen("screenDash");
+          checkUnmatched();
+        }
+      } catch (e) {}
+    })();
+  });
 }
 
 function applyUser() {
@@ -1154,15 +1209,19 @@ function applyUser() {
 }
 
 async function loadMe() {
-  const r = await api("/api/me");
-  if (!r.ok) {
-    currentUser = null;
-    showScreen("screenLogin");
-    return false;
+  // FIXED: retry once if session cookie not yet visible
+  for (let i = 0; i < 2; i++) {
+    const r = await api("/api/me");
+    if (r.ok) {
+      currentUser = r.user;
+      applyUser();
+      return true;
+    }
+    if (i === 0) await new Promise(res => setTimeout(res, 300));
   }
-  currentUser = r.user;
-  applyUser();
-  return true;
+  currentUser = null;
+  showScreen("screenLogin");
+  return false;
 }
 
 async function checkUnmatched() {
@@ -1185,20 +1244,21 @@ async function doLogin() {
   if (!ident || !pwd) { toast("ਈਮੇਲ/ਮੋਬਾਈਲ ਤੇ ਪਾਸਵਰਡ ਭਰੋ", "error"); return; }
   showLoader("Login ho raha...");
   try {
-    const r = await api("/api/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ identifier: ident, password: pwd })
-    });
+    const r = await apiPost("/api/login", { identifier: ident, password: pwd });
     if (r.ok) {
-      await loadMe();
-      showScreen("screenDash");
-      checkUnmatched();
-      toast("Login ਹੋ ਗਿਆ");
-      $("loginId").value = "";
-      $("loginPwd").value = "";
+      const okMe = await loadMe();
+      if (okMe) {
+        showScreen("screenDash");
+        checkUnmatched();
+        toast("Login ਹੋ ਗਿਆ");
+        $("loginId").value = "";
+        $("loginPwd").value = "";
+      } else {
+        toast("Login ਹੋ ਗਿਆ — ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ", "error");
+      }
     } else if (r.need_verify) {
       verifyEmail = r.email;
+      sessionStorage.setItem("verifyEmail", r.email);
       $("verifySubtitle").textContent = "OTP ਭੇਜਿਆ: " + r.email;
       showScreen("screenVerify");
     } else {
@@ -1236,13 +1296,10 @@ async function doRegister() {
   }
   showLoader("Register ho raha...");
   try {
-    const r = await api("/api/register", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body)
-    });
+    const r = await apiPost("/api/register", body);
     if (r.ok) {
       verifyEmail = r.email;
+      sessionStorage.setItem("verifyEmail", r.email);
       $("verifySubtitle").textContent = "OTP ਭੇਜਿਆ: " + r.email;
       showScreen("screenVerify");
       toast("OTP ਭੇਜ ਦਿੱਤਾ");
@@ -1267,15 +1324,12 @@ async function doVerifyEmail() {
   if (!verifyEmail) { toast("ਪਹਿਲਾਂ register ਕਰੋ", "error"); return; }
   showLoader("Verify ho raha...");
   try {
-    const r = await api("/api/verify-email", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: verifyEmail, otp: otp })
-    });
+    const r = await apiPost("/api/verify-email", { email: verifyEmail, otp: otp });
     if (r.ok) {
       toast("ਈਮੇਲ ਵੈਰੀਫਾਈ ਹੋ ਗਈ ✅");
       $("verifyOtp").value = "";
       verifyEmail = null;
+      sessionStorage.removeItem("verifyEmail");
       showScreen("screenLogin");
     } else {
       toast(r.error || "Verify fail", "error");
@@ -1290,11 +1344,7 @@ async function doResendOtp() {
   if (!verifyEmail) { toast("ਪਹਿਲਾਂ register ਕਰੋ", "error"); return; }
   showLoader("OTP bhej raha...");
   try {
-    const r = await api("/api/resend-verify", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: verifyEmail })
-    });
+    const r = await apiPost("/api/resend-verify", { email: verifyEmail });
     toast(r.ok ? "OTP ਭੇਜ ਦਿੱਤਾ" : (r.error || "fail"), r.ok ? "success" : "error");
   } catch (e) {
     toast("Network error", "error");
@@ -1310,13 +1360,10 @@ async function doForgotPassword() {
   if (!email) { toast("ਈਮੇਲ ਭਰੋ", "error"); return; }
   showLoader("OTP bhej raha...");
   try {
-    const r = await api("/api/forgot-password", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: email })
-    });
+    const r = await apiPost("/api/forgot-password", { email: email });
     if (r.ok) {
       resetEmail = email;
+      sessionStorage.setItem("resetEmail", email);
       showScreen("screenReset");
       toast("OTP ਭੇਜ ਦਿੱਤਾ");
       $("forgotEmail").value = "";
@@ -1340,16 +1387,13 @@ async function doResetPassword() {
   if (!resetEmail) { toast("ਪਹਿਲਾਂ email ਭੇਜੋ", "error"); return; }
   showLoader("Password reset ho raha...");
   try {
-    const r = await api("/api/reset-password", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: resetEmail, otp: otp, password: pwd })
-    });
+    const r = await apiPost("/api/reset-password", { email: resetEmail, otp: otp, password: pwd });
     if (r.ok) {
       toast("ਪਾਸਵਰਡ ਬਦਲ ਗਿਆ ✅");
       $("resetOtp").value = "";
       $("resetPwd").value = "";
       resetEmail = null;
+      sessionStorage.removeItem("resetEmail");
       showScreen("screenLogin");
     } else {
       toast(r.error || "fail", "error");
@@ -1370,7 +1414,6 @@ async function doLogout() {
   $("topbar").style.display = "none";
   $("loginId").value = "";
   $("loginPwd").value = "";
-  // clear state
   clearInterval(pollTimer);
   clearInterval(orderTimer);
   currentOrder = null;
@@ -1404,7 +1447,7 @@ function setPinMode(isFirst) {
   $("pinOldWrap").style.display = isFirst ? "none" : "";
   $("pinTitle").textContent = isFirst ? "PIN ਸੈੱਟ ਕਰੋ" : "PIN ਬਦਲੋ";
   const modeBtn = $("pinMode");
-  if (modeBtn) modeBtn.textContent = "";
+  if (modeBtn) modeBtn.textContent = "";  // no toggle link
 }
 
 async function savePin() {
@@ -1423,11 +1466,7 @@ async function savePin() {
 
   showLoader("PIN save ho raha...");
   try {
-    const r = await api("/api/setup-pin", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body)
-    });
+    const r = await apiPost("/api/setup-pin", body);
     if (r.ok) {
       toast("PIN ਸੇਵ ਹੋ ਗਿਆ ✅");
       closePinSetup();
@@ -1451,7 +1490,6 @@ function onPdfSelected(input) {
     $("fileName").textContent = f.name + " (" + sizeMB + " MB)";
     $("previewResult").style.display = "none";
     $("downloadArea").style.display = "none";
-    // advance step indicator
     const steps = document.querySelectorAll(".steps li");
     steps.forEach((s, i) => s.classList.toggle("on", i === 0));
   } else {
@@ -1481,7 +1519,6 @@ async function doPreview() {
       $("previewImg").src = "data:image/png;base64," + r.preview_b64;
       $("previewResult").style.display = "";
       $("downloadArea").style.display = "none";
-      // advance steps: 0=upload, 1=preview, 2=download
       const steps = document.querySelectorAll(".steps li");
       steps.forEach((s, i) => s.classList.toggle("on", i <= 1));
       if (r.unverified) {
@@ -1532,7 +1569,6 @@ async function doUpload() {
       }
       $("downloadArea").style.display = "";
       $("previewResult").style.display = "none";
-      // advance steps
       const steps = document.querySelectorAll(".steps li");
       steps.forEach((s) => s.classList.add("on"));
       await loadMe();
@@ -1602,16 +1638,11 @@ async function createRechargeOrder() {
   }
   showLoader("Order ban raha...");
   try {
-    const r = await api("/api/recharge/create", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ amount: amount })
-    });
+    const r = await apiPost("/api/recharge/create", { amount: amount });
     if (r.ok) {
       currentOrder = r;
       $("rcPayAmount").textContent = "₹" + r.payable_amount;
       $("rcQrImg").src = r.qr_url + "?t=" + Date.now();
-      // extract UPI ID from uri
       try {
         const u = new URL(r.upi_uri);
         $("rcUpiId").textContent = u.searchParams.get("pa") || "—";
@@ -1643,7 +1674,6 @@ function startOrderTimer(seconds) {
     if (t <= 0) {
       clearInterval(orderTimer);
       t = 0;
-      // auto refresh
       refreshOrder();
     }
     $("rcTimer").textContent = fmtTime(Math.max(0, t));
@@ -1671,11 +1701,7 @@ function startOrderPoll() {
 async function refreshOrder() {
   if (!currentOrder) return;
   try {
-    const r = await api("/api/recharge/refresh", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ order_id: currentOrder.order_id })
-    });
+    const r = await apiPost("/api/recharge/refresh", { order_id: currentOrder.order_id });
     if (r.ok) {
       currentOrder = r;
       $("rcPayAmount").textContent = "₹" + r.payable_amount;
@@ -1698,17 +1724,20 @@ function openUPIApp(app) {
     toast("Order ਤਿਆਰ ਨਹੀਂ", "error"); return;
   }
   const uri = currentOrder.upi_uri;
-  // Try app-specific deep links, fallback to generic
+  const parts = uri.split("?");
+  const qs = parts.length > 1 ? parts[1] : "";
   let url = uri;
-  const urls = {
-    gpay: "tez://upi/pay?" + uri.split("?")[1],
-    phonepe: "phonepe://pay?" + uri.split("?")[1],
-    paytm: "paytmmp://pay?" + uri.split("?")[1],
-    bhim: "upi://pay?" + uri.split("?")[1],
-    amazon: "amazonpay://pay?" + uri.split("?")[1],
-    cred: "credpay://pay?" + uri.split("?")[1]
+  const schemes = {
+    gpay: "tez://upi/pay",
+    phonepe: "phonepe://pay",
+    paytm: "paytmmp://pay",
+    bhim: "upi://pay",
+    amazon: "amazonpay://pay",
+    cred: "credpay://pay"
   };
-  if (urls[app]) url = urls[app];
+  if (schemes[app]) {
+    url = schemes[app] + (qs ? "?" + qs : "");
+  }
   window.location.href = url;
 }
 
