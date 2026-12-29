@@ -7,6 +7,7 @@ Easy Sewa — hardened app.py (FULLY FIXED)
 - IST timezone
 - PIN lock with 423 status
 - Sheets mirror sync
+- index() searches root, templates/, static/
 """
 
 import os, io, re, json, time, uuid, math, random, hashlib, secrets, sqlite3
@@ -660,7 +661,23 @@ def receipt_pdf(order_ref, uid, pages, amount, tx, applicant_name, applicant_mob
 # ============================================================
 @app.route("/")
 def index():
-    return send_from_directory(BASE_DIR, "index.html")
+    """FIXED: Search multiple locations for index.html."""
+    for sub in ("", "templates", "static"):
+        folder = os.path.join(BASE_DIR, sub) if sub else BASE_DIR
+        f = os.path.join(folder, "index.html")
+        if os.path.isfile(f):
+            return send_from_directory(folder, "index.html")
+    return jsonify({"ok": False, "error": "index.html not found"}), 404
+
+@app.route("/debug/files")
+def debug_files():
+    """Temporary debug route — remove after fixing."""
+    files = []
+    for root, dirs, fs in os.walk(BASE_DIR):
+        dirs[:] = [d for d in dirs if d not in (".git", "node_modules", "__pycache__", ".venv")]
+        for f in fs:
+            files.append(os.path.relpath(os.path.join(root, f), BASE_DIR))
+    return jsonify({"base": BASE_DIR, "files": sorted(files)[:300]})
 
 @app.route("/manifest.webmanifest")
 def manifest():
