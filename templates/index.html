@@ -1629,16 +1629,18 @@ function b64toBlob(b64, type) {
 <style>
 /* Blur te lagataar chalan walian animations band (lag da main karan) */
 *, *::before, *::after { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
-.orbs, .auth-card::before { display: none !important; }
+.auth-card::before { display: none !important; }
+.orbs i { animation: none !important; filter: none !important; }
 .btn-primary::after, .rc-continue::after, .download-btn::after { display: none; }
 .wallet-box, .brand .logo, .file-drop .icon, .rc-timer { animation: none !important; }
 .wallet-box { transform: none !important; }
 body { background-attachment: scroll; }
 
 /* Blur di thaan solid background */
-body { --glass: linear-gradient(#fff, #fff); }
-body.dark { --glass: linear-gradient(#112650, #112650); }
-.auth-card, .dash-card, .upload-box { box-shadow: 0 4px 14px rgba(10,60,140,.12); }
+body { --glass: linear-gradient(145deg, rgba(255,255,255,.94), rgba(255,255,255,.82)); }
+.topbar { background: rgba(255,255,255,.96); }
+body.dark { --glass: linear-gradient(145deg, rgba(32,58,108,.96), rgba(14,28,60,.92)); }
+body.dark .topbar { background: #112650; }
 .auth-card:hover, .dash-card:hover, .upload-box:hover { background-image: var(--glass); }
 
 /* Keyboard: 16px nal iPhone zoom nahi karda */
