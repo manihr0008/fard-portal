@@ -12,110 +12,45 @@
 <style>
 /* ========== GLOBAL ========== */
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-body {
-  margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  background: #f3f4f6; color: #1a1a1a; min-height: 100vh;
-}
+body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f3f4f6; color: #1a1a1a; min-height: 100vh; }
 button { font-family: inherit; cursor: pointer; }
 input, select { font-family: inherit; }
 
 /* ========== TOP BAR ========== */
-.topbar {
-  background: linear-gradient(135deg, #0057d9, #0a84ff);
-  color: white; padding: 14px 18px;
-  display: flex; justify-content: space-between; align-items: center;
-  position: sticky; top: 0; z-index: 100;
-  box-shadow: 0 2px 8px rgba(0,0,0,0.15);
-}
+.topbar { background: linear-gradient(135deg, #0057d9, #0a84ff); color: white; padding: 14px 18px; display: flex; justify-content: space-between; align-items: center; position: sticky; top: 0; z-index: 100; box-shadow: 0 2px 8px rgba(0,0,0,0.15); }
 .topbar h1 { margin: 0; font-size: 18px; font-weight: 700; }
-.topbar .user-chip {
-  background: rgba(255,255,255,0.2); padding: 6px 12px;
-  border-radius: 20px; font-size: 12px; font-weight: 600;
-}
+.topbar .user-chip { background: rgba(255,255,255,0.2); padding: 6px 12px; border-radius: 20px; font-size: 12px; font-weight: 600; }
 
 /* ========== AUTH SCREENS ========== */
 .screen { display: none; min-height: calc(100vh - 56px); padding: 24px 16px; }
 .screen.active { display: block; }
 
-.auth-card {
-  max-width: 400px; margin: 20px auto;
-  background: white; border-radius: 20px; padding: 28px 22px;
-  box-shadow: 0 8px 30px rgba(0,0,0,0.12);
-}
-.auth-card h2 {
-  margin: 0 0 6px; text-align: center; font-size: 22px; color: #0057d9;
-}
-.auth-card .subtitle {
-  text-align: center; color: #888; font-size: 13px;
-  margin-bottom: 22px;
-}
+.auth-card { max-width: 400px; margin: 20px auto; background: white; border-radius: 20px; padding: 28px 22px; box-shadow: 0 8px 30px rgba(0,0,0,0.12); }
+.auth-card h2 { margin: 0 0 6px; text-align: center; font-size: 22px; color: #0057d9; }
+.auth-card .subtitle { text-align: center; color: #888; font-size: 13px; margin-bottom: 22px; }
 
 .field { margin-bottom: 14px; }
-.field label {
-  display: block; font-size: 12px; color: #555;
-  font-weight: 600; margin-bottom: 5px;
-}
-.field input {
-  width: 100%; padding: 12px 14px;
-  border: 2px solid #e5e7eb; border-radius: 10px;
-  font-size: 14px; outline: none; transition: border 0.2s;
-  background: #fafafa;
-}
+.field label { display: block; font-size: 12px; color: #555; font-weight: 600; margin-bottom: 5px; }
+.field input { width: 100%; padding: 12px 14px; border: 2px solid #e5e7eb; border-radius: 10px; font-size: 14px; outline: none; transition: border 0.2s; background: #fafafa; }
 .field input:focus { border-color: #0057d9; background: #fff; }
 
-.btn-primary {
-  width: 100%; padding: 14px;
-  background: linear-gradient(135deg, #0057d9, #0a84ff);
-  color: white; border: none; border-radius: 12px;
-  font-size: 15px; font-weight: 700;
-  box-shadow: 0 6px 18px rgba(0,87,217,0.35);
-  margin-top: 6px;
-  transition: transform 0.15s;
-}
+.btn-primary { width: 100%; padding: 14px; background: linear-gradient(135deg, #0057d9, #0a84ff); color: white; border: none; border-radius: 12px; font-size: 15px; font-weight: 700; box-shadow: 0 6px 18px rgba(0,87,217,0.35); margin-top: 6px; transition: transform 0.15s; }
 .btn-primary:active { transform: scale(0.98); }
 .btn-primary:disabled { opacity: 0.6; cursor: not-allowed; }
 
-.btn-link {
-  display: block; text-align: center; margin-top: 14px;
-  color: #0057d9; font-size: 13px; text-decoration: none;
-  font-weight: 600; background: none; border: none; width: 100%;
-  padding: 8px;
-}
-.auth-links {
-  display: flex; justify-content: space-between;
-  margin-top: 14px; gap: 8px;
-}
-.auth-links a {
-  color: #0057d9; font-size: 12.5px; font-weight: 600;
-  text-decoration: none;
-}
+.btn-link { display: block; text-align: center; margin-top: 14px; color: #0057d9; font-size: 13px; text-decoration: none; font-weight: 600; background: none; border: none; width: 100%; padding: 8px; }
+.auth-links { display: flex; justify-content: space-between; margin-top: 14px; gap: 8px; }
+.auth-links a { color: #0057d9; font-size: 12.5px; font-weight: 600; text-decoration: none; }
 
 /* ========== DASHBOARD ========== */
-.dash-card {
-  max-width: 500px; margin: 0 auto 16px;
-  background: white; border-radius: 18px; padding: 20px;
-  box-shadow: 0 4px 14px rgba(0,0,0,0.08);
-}
-.wallet-box {
-  background: linear-gradient(135deg, #0057d9, #0a84ff);
-  color: white; padding: 22px; border-radius: 16px;
-  text-align: center; margin-bottom: 16px;
-  box-shadow: 0 6px 20px rgba(0,87,217,0.3);
-}
+.dash-card { max-width: 500px; margin: 0 auto 16px; background: white; border-radius: 18px; padding: 20px; box-shadow: 0 4px 14px rgba(0,0,0,0.08); }
+.wallet-box { background: linear-gradient(135deg, #0057d9, #0a84ff); color: white; padding: 22px; border-radius: 16px; text-align: center; margin-bottom: 16px; box-shadow: 0 6px 20px rgba(0,87,217,0.3); }
 .wallet-box .label { font-size: 12px; opacity: 0.85; letter-spacing: 0.5px; }
 .wallet-box .amount { font-size: 38px; font-weight: 900; margin: 6px 0; }
 .wallet-box .user-info { font-size: 12.5px; opacity: 0.9; }
 
-.dash-grid {
-  display: grid; grid-template-columns: 1fr 1fr; gap: 12px;
-}
-.dash-btn {
-  padding: 18px 10px; border-radius: 14px;
-  background: white; border: 2px solid #e5e7eb;
-  font-size: 14px; font-weight: 700; color: #444;
-  display: flex; flex-direction: column; align-items: center;
-  gap: 8px; transition: all 0.15s;
-}
+.dash-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.dash-btn { padding: 18px 10px; border-radius: 14px; background: white; border: 2px solid #e5e7eb; font-size: 14px; font-weight: 700; color: #444; display: flex; flex-direction: column; align-items: center; gap: 8px; transition: all 0.15s; }
 .dash-btn:active { transform: scale(0.96); }
 .dash-btn .icon { font-size: 26px; }
 .dash-btn.recharge { border-color: #0057d9; color: #0057d9; }
@@ -123,208 +58,75 @@ input, select { font-family: inherit; }
 .dash-btn.history { border-color: #0a84ff; color: #0a84ff; }
 .dash-btn.logout { border-color: #ef4444; color: #ef4444; }
 
-.section-title {
-  font-size: 15px; font-weight: 700; margin: 22px 0 12px;
-  color: #1a1a1a; padding-left: 4px;
-}
+.section-title { font-size: 15px; font-weight: 700; margin: 22px 0 12px; color: #1a1a1a; padding-left: 4px; }
 
 /* ========== UPLOAD FORM ========== */
-.upload-box {
-  background: white; border-radius: 18px; padding: 20px;
-  max-width: 500px; margin: 0 auto;
-  box-shadow: 0 4px 14px rgba(0,0,0,0.08);
-}
-.file-drop {
-  border: 2px dashed #8cc8ff; border-radius: 14px;
-  padding: 26px 16px; text-align: center;
-  background: #f2f8ff; cursor: pointer;
-  transition: all 0.2s; margin-bottom: 14px;
-}
+.upload-box { background: white; border-radius: 18px; padding: 20px; max-width: 500px; margin: 0 auto; box-shadow: 0 4px 14px rgba(0,0,0,0.08); }
+.file-drop { border: 2px dashed #8cc8ff; border-radius: 14px; padding: 26px 16px; text-align: center; background: #f2f8ff; cursor: pointer; transition: all 0.2s; margin-bottom: 14px; }
 .file-drop:hover { border-color: #0057d9; background: #eaf4ff; }
 .file-drop input { display: none; }
 .file-drop .icon { font-size: 42px; margin-bottom: 6px; }
 .file-drop .label { font-size: 13px; color: #0057d9; font-weight: 600; }
 .file-drop .hint { font-size: 11px; color: #888; margin-top: 4px; }
-.file-drop .filename {
-  margin-top: 10px; font-size: 12px; color: #0062e6;
-  font-weight: 600; word-break: break-all;
-}
+.file-drop .filename { margin-top: 10px; font-size: 12px; color: #0062e6; font-weight: 600; word-break: break-all; }
 
-.preview-box {
-  margin-top: 14px; text-align: center;
-  background: #f9fafb; border-radius: 12px; padding: 10px;
-}
-.preview-box img {
-  max-width: 100%; border-radius: 8px;
-  box-shadow: 0 2px 10px rgba(0,0,0,0.12);
-}
+.preview-box { margin-top: 14px; text-align: center; background: #f9fafb; border-radius: 12px; padding: 10px; }
+.preview-box img { max-width: 100%; border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,0.12); }
 
-.pages-info {
-  background: #fef3c7; padding: 12px 14px;
-  border-radius: 10px; margin: 12px 0;
-  font-size: 13px; color: #92400e; font-weight: 600;
-  display: flex; justify-content: space-between;
-}
+.pages-info { background: #fef3c7; padding: 12px 14px; border-radius: 10px; margin: 12px 0; font-size: 13px; color: #92400e; font-weight: 600; display: flex; justify-content: space-between; }
 
-.download-btn {
-  display: block; width: 100%; padding: 14px;
-  background: linear-gradient(135deg, #0062e6, #2f9bff);
-  color: white; border: none; border-radius: 12px;
-  font-size: 15px; font-weight: 700;
-  margin-top: 10px; text-decoration: none;
-  text-align: center;
-}
-.download-btn.receipt {
-  background: linear-gradient(135deg, #f59e0b, #fbbf24);
-}
+.download-btn { display: block; width: 100%; padding: 14px; background: linear-gradient(135deg, #0062e6, #2f9bff); color: white; border: none; border-radius: 12px; font-size: 15px; font-weight: 700; margin-top: 10px; text-decoration: none; text-align: center; }
+.download-btn.receipt { background: linear-gradient(135deg, #f59e0b, #fbbf24); }
 
 /* ========== RECHARGE MODAL ========== */
-.modal-overlay {
-  position: fixed; inset: 0;
-  background: rgba(0,0,0,0.6);
-  display: none; align-items: center; justify-content: center;
-  z-index: 9999; padding: 16px;
-  backdrop-filter: blur(4px);
-}
+.modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.6); display: none; align-items: center; justify-content: center; z-index: 9999; padding: 16px; backdrop-filter: blur(4px); }
 .modal-overlay.active { display: flex; }
 
-.recharge-card {
-  background: #fff; border-radius: 20px;
-  width: 100%; max-width: 440px;
-  max-height: 92vh; overflow-y: auto;
-  box-shadow: 0 20px 60px rgba(0,0,0,0.35);
-  animation: rcSlideUp 0.3s ease;
-}
-@keyframes rcSlideUp {
-  from { transform: translateY(30px); opacity: 0; }
-  to { transform: translateY(0); opacity: 1; }
-}
+.recharge-card { background: #fff; border-radius: 20px; width: 100%; max-width: 440px; max-height: 92vh; overflow-y: auto; box-shadow: 0 20px 60px rgba(0,0,0,0.35); animation: rcSlideUp 0.3s ease; }
+@keyframes rcSlideUp { from { transform: translateY(30px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
 
-.rc-header {
-  display: flex; justify-content: space-between; align-items: center;
-  padding: 18px 22px; border-bottom: 1px solid #eee;
-  position: sticky; top: 0; background: #fff; z-index: 10;
-  border-radius: 20px 20px 0 0;
-}
+.rc-header { display: flex; justify-content: space-between; align-items: center; padding: 18px 22px; border-bottom: 1px solid #eee; position: sticky; top: 0; background: #fff; z-index: 10; border-radius: 20px 20px 0 0; }
 .rc-header h2 { margin: 0; font-size: 19px; color: #1a1a1a; }
-.rc-close {
-  background: #f5f5f5; border: none; width: 34px; height: 34px;
-  border-radius: 50%; cursor: pointer; font-size: 16px; color: #666;
-  display: flex; align-items: center; justify-content: center;
-}
+.rc-close { background: #f5f5f5; border: none; width: 34px; height: 34px; border-radius: 50%; cursor: pointer; font-size: 16px; color: #666; display: flex; align-items: center; justify-content: center; }
 
 #rcStep1, #rcStep2, #rcStep3 { padding: 20px 22px; }
-
-.rc-label {
-  font-size: 12px; color: #888; text-transform: uppercase;
-  letter-spacing: 0.6px; margin-bottom: 12px; font-weight: 700;
-}
-
-.rc-plans {
-  display: grid; grid-template-columns: repeat(2, 1fr);
-  gap: 12px; margin-bottom: 16px;
-}
-.rc-plan {
-  position: relative; padding: 20px 12px; border-radius: 14px;
-  border: 2px solid #e5e5e5; background: #fff;
-  cursor: pointer; transition: all 0.2s;
-  display: flex; flex-direction: column; align-items: center;
-  gap: 4px;
-}
+.rc-label { font-size: 12px; color: #888; text-transform: uppercase; letter-spacing: 0.6px; margin-bottom: 12px; font-weight: 700; }
+.rc-plans { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin-bottom: 16px; }
+.rc-plan { position: relative; padding: 20px 12px; border-radius: 14px; border: 2px solid #e5e5e5; background: #fff; cursor: pointer; transition: all 0.2s; display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .rc-plan:active { transform: scale(0.97); }
-.rc-plan.selected {
-  border-color: #0057d9;
-  background: linear-gradient(135deg, #eaf4ff 0%, #d6eaff 100%);
-  box-shadow: 0 4px 14px rgba(0,87,217,0.25);
-}
+.rc-plan.selected { border-color: #0057d9; background: linear-gradient(135deg, #eaf4ff 0%, #d6eaff 100%); box-shadow: 0 4px 14px rgba(0,87,217,0.25); }
 .rc-plan-amt { font-size: 22px; font-weight: 800; color: #1a1a1a; }
 .rc-plan.selected .rc-plan-amt { color: #0057d9; }
-.rc-plan-tag {
-  position: absolute; top: -9px; right: 8px;
-  background: #ff6b35; color: white; font-size: 9px;
-  padding: 3px 8px; border-radius: 10px; font-weight: 700;
-  letter-spacing: 0.3px;
-}
+.rc-plan-tag { position: absolute; top: -9px; right: 8px; background: #ff6b35; color: white; font-size: 9px; padding: 3px 8px; border-radius: 10px; font-weight: 700; letter-spacing: 0.3px; }
 .rc-plan-custom { border-style: dashed; border-color: #8cc8ff; }
 
-#rcCustomInput {
-  width: 100%; padding: 14px 16px; border: 2px solid #e5e5e5;
-  border-radius: 12px; font-size: 16px; margin-bottom: 16px;
-  outline: none; transition: border 0.2s;
-}
+#rcCustomInput { width: 100%; padding: 14px 16px; border: 2px solid #e5e5e5; border-radius: 12px; font-size: 16px; margin-bottom: 16px; outline: none; transition: border 0.2s; }
 #rcCustomInput:focus { border-color: #0057d9; }
 
-.rc-continue {
-  width: 100%; padding: 16px;
-  background: linear-gradient(135deg,#0057d9,#0a84ff);
-  color: white; border: none; border-radius: 14px;
-  font-size: 16px; font-weight: 700;
-  box-shadow: 0 6px 20px rgba(0,87,217,0.35);
-  transition: transform 0.15s;
-}
+.rc-continue { width: 100%; padding: 16px; background: linear-gradient(135deg,#0057d9,#0a84ff); color: white; border: none; border-radius: 14px; font-size: 16px; font-weight: 700; box-shadow: 0 6px 20px rgba(0,87,217,0.35); transition: transform 0.15s; }
 .rc-continue:active { transform: scale(0.98); }
 
-.rc-amt-banner {
-  background: linear-gradient(135deg, #fff7ed, #fed7aa);
-  border-radius: 16px; padding: 16px; text-align: center;
-  margin-bottom: 12px; border: 2px dashed #fb923c;
-}
-.rc-amt-label {
-  font-size: 11px; color: #9a3412; font-weight: 700;
-  letter-spacing: 0.5px;
-}
-.rc-amt-value {
-  font-size: 34px; font-weight: 900; color: #c2410c;
-  margin: 4px 0;
-}
+.rc-amt-banner { background: linear-gradient(135deg, #fff7ed, #fed7aa); border-radius: 16px; padding: 16px; text-align: center; margin-bottom: 12px; border: 2px dashed #fb923c; }
+.rc-amt-label { font-size: 11px; color: #9a3412; font-weight: 700; letter-spacing: 0.5px; }
+.rc-amt-value { font-size: 34px; font-weight: 900; color: #c2410c; margin: 4px 0; }
 .rc-amt-note { font-size: 10.5px; color: #9a3412; }
 
-.rc-timer {
-  text-align: center; padding: 10px; background: #fef3c7;
-  border-radius: 10px; margin-bottom: 14px;
-  font-size: 14px; color: #92400e; font-weight: 600;
-}
+.rc-timer { text-align: center; padding: 10px; background: #fef3c7; border-radius: 10px; margin-bottom: 14px; font-size: 14px; color: #92400e; font-weight: 600; }
 
 .rc-qr-wrap { text-align: center; margin-bottom: 18px; }
-.rc-qr-wrap img {
-  width: 190px; height: 190px; padding: 10px;
-  background: #fff; border-radius: 16px;
-  border: 2px solid #e5e5e5;
-  box-shadow: 0 4px 14px rgba(0,0,0,0.1);
-}
+.rc-qr-wrap img { width: 190px; height: 190px; padding: 10px; background: #fff; border-radius: 16px; border: 2px solid #e5e5e5; box-shadow: 0 4px 14px rgba(0,0,0,0.1); }
 .rc-qr-hint { font-size: 11.5px; color: #888; margin-top: 8px; }
 
 .rc-upi-apps { margin-bottom: 14px; }
-.rc-upi-title {
-  font-size: 13px; font-weight: 700; color: #555;
-  margin-bottom: 12px; text-align: center;
-}
-.rc-upi-grid {
-  display: grid; grid-template-columns: repeat(4, 1fr);
-  gap: 10px;
-}
-.upi-app-btn {
-  background: #fff; border: 2px solid #eee; border-radius: 12px;
-  padding: 10px 4px; cursor: pointer;
-  display: flex; flex-direction: column; align-items: center;
-  gap: 4px; transition: all 0.15s;
-}
+.rc-upi-title { font-size: 13px; font-weight: 700; color: #555; margin-bottom: 12px; text-align: center; }
+.rc-upi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.upi-app-btn { background: #fff; border: 2px solid #eee; border-radius: 12px; padding: 10px 4px; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 4px; transition: all 0.15s; }
 .upi-app-btn:active { transform: scale(0.94); }
-.upi-app-btn:hover {
-  border-color: #0057d9;
-  box-shadow: 0 4px 12px rgba(0,87,217,0.18);
-}
+.upi-app-btn:hover { border-color: #0057d9; box-shadow: 0 4px 12px rgba(0,87,217,0.18); }
 .upi-app-btn img { width: 32px; height: 32px; object-fit: contain; }
-.upi-app-btn span {
-  font-size: 10px; font-weight: 700; color: #444;
-  line-height: 1.2;
-}
+.upi-app-btn span { font-size: 10px; font-weight: 700; color: #444; line-height: 1.2; }
 
-.upi-icon {
-  width: 32px; height: 32px; border-radius: 8px;
-  display: flex; align-items: center; justify-content: center;
-  font-weight: 800; font-size: 14px; color: white;
-}
+.upi-icon { width: 32px; height: 32px; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 14px; color: white; }
 .upi-icon-gpay    { background: #4285F4; }
 .upi-icon-phonepe { background: #5f259f; }
 .upi-icon-paytm   { background: #00b9f5; }
@@ -333,49 +135,22 @@ input, select { font-family: inherit; }
 .upi-icon-cred    { background: #0a0a0a; }
 .upi-icon-other   { background: #0057d9; }
 
-.rc-copy-upi {
-  display: flex; justify-content: space-between; align-items: center;
-  padding: 12px 14px; background: #f9fafb; border-radius: 12px;
-  margin-bottom: 12px; border: 1px solid #e5e7eb;
-}
+.rc-copy-upi { display: flex; justify-content: space-between; align-items: center; padding: 12px 14px; background: #f9fafb; border-radius: 12px; margin-bottom: 12px; border: 1px solid #e5e7eb; }
 .rc-copy-label { font-size: 10.5px; color: #888; margin-bottom: 2px; }
-.rc-copy-value {
-  font-size: 13px; font-weight: 700; color: #1a1a1a;
-  font-family: 'Courier New', monospace;
-  word-break: break-all;
-}
-.rc-copy-btn {
-  padding: 8px 16px; background: #0057d9; color: white;
-  border: none; border-radius: 8px; font-size: 12px;
-  font-weight: 700; flex-shrink: 0;
-}
+.rc-copy-value { font-size: 13px; font-weight: 700; color: #1a1a1a; font-family: 'Courier New', monospace; word-break: break-all; }
+.rc-copy-btn { padding: 8px 16px; background: #0057d9; color: white; border: none; border-radius: 8px; font-size: 12px; font-weight: 700; flex-shrink: 0; }
 
-.rc-cancel {
-  width: 100%; padding: 12px; background: #f5f5f5;
-  border: none; border-radius: 12px; color: #666;
-  font-size: 14px; font-weight: 600;
-}
+.rc-cancel { width: 100%; padding: 12px; background: #f5f5f5; border: none; border-radius: 12px; color: #666; font-size: 14px; font-weight: 600; }
 
 .rc-success { text-align: center; padding: 24px 0; }
 .rc-success-icon { font-size: 68px; margin-bottom: 12px; }
 .rc-success-title { font-size: 21px; font-weight: 800; color: #0062e6; }
 .rc-success-amt { font-size: 34px; font-weight: 900; color: #1a1a1a; margin: 8px 0; }
 .rc-success-msg { color: #888; margin-bottom: 22px; font-size: 13px; }
-.rc-success-btn {
-  width: 100%; padding: 14px;
-  background: linear-gradient(135deg,#0062e6,#2f9bff);
-  color: white; border: none; border-radius: 12px;
-  font-size: 15px; font-weight: 700;
-}
+.rc-success-btn { width: 100%; padding: 14px; background: linear-gradient(135deg,#0062e6,#2f9bff); color: white; border: none; border-radius: 12px; font-size: 15px; font-weight: 700; }
 
 /* ========== TOAST ========== */
-.toast {
-  position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
-  background: #1a1a1a; color: white; padding: 12px 20px;
-  border-radius: 10px; font-size: 13px; font-weight: 600;
-  opacity: 0; transition: opacity 0.3s; z-index: 99999;
-  max-width: 90%; text-align: center;
-}
+.toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: #1a1a1a; color: white; padding: 12px 20px; border-radius: 10px; font-size: 13px; font-weight: 600; opacity: 0; transition: opacity 0.3s; z-index: 99999; max-width: 90%; text-align: center; }
 .toast.show { opacity: 1; }
 .toast.error { background: #dc2626; }
 .toast.success { background: #0062e6; }
@@ -405,18 +180,14 @@ body { background: #eef5ff; color: #0b1b36; overflow-x: hidden; }
 .brand em { font-style: normal; color: #0a84ff; }
 
 .auth-card, .dash-card, .upload-box { border: 1px solid #e0edfc; box-shadow: 0 14px 40px rgba(6,42,99,.09); border-radius: 24px; }
-
 .field input, #rcCustomInput { background: #f7faff; border: 1.5px solid #d7e7fa; border-radius: 13px; }
 .field input:focus, #rcCustomInput:focus { box-shadow: 0 0 0 4px rgba(10,132,255,.16); }
-
 .btn-primary, .rc-continue, .download-btn, .rc-success-btn, .rc-copy-btn, .dash-btn, .rc-plan, .upi-app-btn { position: relative; overflow: hidden; }
 .rc-plan { overflow: visible; }
 .btn-primary, .rc-continue, .download-btn, .rc-success-btn { border-radius: 15px; }
 .btn-primary:active, .rc-continue:active, .download-btn:active { transform: scale(.97); }
-
 .wallet-box { position: relative; overflow: hidden; background: linear-gradient(135deg,#062a63,#0057d9,#0a84ff,#0057d9); border-radius: 24px; }
 .wallet-box::after { content: ""; position: absolute; width: 180px; height: 180px; right: -50px; top: -70px; border-radius: 50%; border: 28px solid rgba(255,255,255,.09); }
-
 .dash-btn { border: 1.5px solid #d7e7fa; border-radius: 18px; background: linear-gradient(180deg,#fff,#f3f8ff); }
 .dash-btn:hover { border-color: #0a84ff; }
 .dash-btn .icon { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 15px; background: #d6eaff; color: #0057d9; }
@@ -468,36 +239,21 @@ body { background: #eef5ff; color: #0b1b36; overflow-x: hidden; }
   #screenDash > .upload-box { grid-column: 2; grid-row: 1 / span 4; }
 }
 
-/* ========== iOS LIQUID GLASS (simplified for performance) ========== */
-:root {
-  --glass: linear-gradient(145deg, rgba(255,255,255,.94), rgba(255,255,255,.82));
-  --rim: inset 0 1.5px 1px rgba(255,255,255,.95), inset 0 -1px 1px rgba(255,255,255,.5), inset 0 0 22px rgba(255,255,255,.35);
-}
+/* ========== iOS LIQUID GLASS ========== */
+:root { --glass: linear-gradient(145deg, rgba(255,255,255,.94), rgba(255,255,255,.82)); --rim: inset 0 1.5px 1px rgba(255,255,255,.95), inset 0 -1px 1px rgba(255,255,255,.5), inset 0 0 22px rgba(255,255,255,.35); }
 body { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", Inter, "Segoe UI", Roboto, sans-serif; background: linear-gradient(160deg,#f7fbff,#dcebff 55%,#eef6ff) fixed; letter-spacing: -.01em; }
 .orbs { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
 .orbs i { position: absolute; border-radius: 50%; }
 .orbs i:nth-child(1) { width: 300px; height: 300px; top: -60px; left: -90px; background: linear-gradient(135deg,#0a84ff,#7fd0ff); }
 .orbs i:nth-child(2) { width: 260px; height: 260px; top: 45%; right: -110px; background: linear-gradient(135deg,#8ecbff,#2457e6); }
 .orbs i:nth-child(3) { width: 220px; height: 220px; bottom: -60px; left: 8%; background: linear-gradient(135deg,#4fd8ff,#0a6cff); }
-
-.auth-card, .dash-card, .upload-box, .recharge-card, .dock, .topbar, .hero li {
-  background: var(--glass);
-  border: 1px solid rgba(255,255,255,.75); box-shadow: var(--rim), 0 20px 50px rgba(10,60,140,.14);
-}
+.auth-card, .dash-card, .upload-box, .recharge-card, .dock, .topbar, .hero li { background: var(--glass); border: 1px solid rgba(255,255,255,.75); box-shadow: var(--rim), 0 20px 50px rgba(10,60,140,.14); }
 .auth-card, .dash-card, .upload-box { border-radius: 32px; }
 .topbar { top: 10px; margin: 10px 12px 0; border-radius: 26px; padding: 10px 14px; }
-
-.field input, #rcCustomInput, .file-drop, .rc-copy-upi, .preview-box, .rc-timer, .pages-info, .rc-amt-banner {
-  background: rgba(255,255,255,.7); box-shadow: inset 0 2px 6px rgba(10,60,140,.07); border-radius: 18px;
-}
-.btn-primary, .rc-continue, .download-btn, .rc-success-btn, .rc-copy-btn {
-  border-radius: 999px; background: linear-gradient(180deg,#3da2ff,#006ae6) !important; color: #fff;
-  border: 1px solid rgba(255,255,255,.45); box-shadow: inset 0 2px 2px rgba(255,255,255,.5), inset 0 -3px 8px rgba(0,30,100,.28), 0 12px 26px rgba(0,100,230,.32);
-}
+.field input, #rcCustomInput, .file-drop, .rc-copy-upi, .preview-box, .rc-timer, .pages-info, .rc-amt-banner { background: rgba(255,255,255,.7); box-shadow: inset 0 2px 6px rgba(10,60,140,.07); border-radius: 18px; }
+.btn-primary, .rc-continue, .download-btn, .rc-success-btn, .rc-copy-btn { border-radius: 999px; background: linear-gradient(180deg,#3da2ff,#006ae6) !important; color: #fff; border: 1px solid rgba(255,255,255,.45); box-shadow: inset 0 2px 2px rgba(255,255,255,.5), inset 0 -3px 8px rgba(0,30,100,.28), 0 12px 26px rgba(0,100,230,.32); }
 .download-btn.receipt { background: rgba(255,255,255,.85) !important; color: #0057d9; }
-.dash-btn, .rc-plan, .upi-app-btn, .rc-close, .rc-cancel {
-  background: var(--glass); box-shadow: var(--rim), 0 8px 18px rgba(10,60,140,.1); border: 1px solid rgba(255,255,255,.85);
-}
+.dash-btn, .rc-plan, .upi-app-btn, .rc-close, .rc-cancel { background: var(--glass); box-shadow: var(--rim), 0 8px 18px rgba(10,60,140,.1); border: 1px solid rgba(255,255,255,.85); }
 .dash-btn { border-radius: 26px; }
 .dash-btn .icon { background: linear-gradient(180deg,#57b0ff,#0068e0); color: #fff; border-radius: 17px; }
 .dash-btn.logout .icon { background: none; color: #ef4444; }
@@ -508,20 +264,17 @@ body { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", Inter, 
 .wallet-box { border-radius: 32px; text-align: left; padding: 28px 26px; border: 1px solid rgba(255,255,255,.45); box-shadow: inset 0 2px 2px rgba(255,255,255,.45), inset 0 -10px 30px rgba(0,20,80,.3), 0 24px 45px rgba(0,87,217,.38); background-image: linear-gradient(135deg,#03296b,#0057d9,#35a7ff,#0057d9); }
 .wallet-box .amount { font-size: 46px; letter-spacing: -.03em; }
 .brand .logo, .logo { border-radius: 30%; box-shadow: inset 0 2px 2px rgba(255,255,255,.55), 0 10px 22px rgba(0,100,230,.35); }
-
 .hero { display: none; }
 .hero h2 { font-size: 54px; line-height: 1.15; margin: 0 0 16px; color: #062a63; }
 .hero em { font-style: normal; background: linear-gradient(90deg,#0057d9,#35b6ff); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .hero p { font-size: 17px; color: #4a5d7e; }
 .hero ul { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 12px; margin-top: 26px; }
 .hero li { padding: 12px 18px; border-radius: 999px; font-weight: 700; font-size: 14px; color: #0057d9; }
-
 .dock { display: none; position: fixed; left: 14px; right: 14px; bottom: calc(12px + env(safe-area-inset-bottom)); max-width: 440px; margin: auto; z-index: 500; border-radius: 999px; padding: 6px; }
 .dock button { flex: 1; border: 0; background: none; border-radius: 999px; padding: 8px 0; color: #4a5d7e; font-size: 10.5px; font-weight: 700; display: flex; flex-direction: column; align-items: center; gap: 3px; transition: .3s; }
 .dock button .ic { font-size: 21px; }
 .dock button.on { background: rgba(255,255,255,.85); color: #0057d9; }
 .toast { bottom: 100px; }
-
 @media (max-width: 899px) {
   body:has(#screenDash.active) .dock { display: flex; }
   #screenDash { padding-bottom: 110px; }
@@ -603,14 +356,8 @@ body.dark .apk { background: rgba(5,15,38,.55); color: #7cc0ff; }
     <div class="brand"><span class="logo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><b>Easy <em>Sewa</em></b></div>
     <h2>Login</h2>
     <div class="subtitle">Easy Sewa ਵਿੱਚ ਤੁਹਾਡਾ ਸਵਾਗਤ ਹੈ</div>
-    <div class="field">
-      <label>Mobile / Gmail</label>
-      <input type="text" id="loginId" placeholder="9876543210 ਜਾਂ name@gmail.com">
-    </div>
-    <div class="field">
-      <label>Password</label>
-      <input type="password" id="loginPwd" placeholder="ਪਾਸਵਰਡ">
-    </div>
+    <div class="field"><label>Mobile / Gmail</label><input type="text" id="loginId" placeholder="9876543210 ਜਾਂ name@gmail.com"></div>
+    <div class="field"><label>Password</label><input type="password" id="loginPwd" placeholder="ਪਾਸਵਰਡ"></div>
     <button class="btn-primary" onclick="doLogin(this)">Login</button>
     <div class="auth-links">
       <a href="#" onclick="showScreen('screenRegister');return false;">Register</a>
@@ -710,20 +457,9 @@ body.dark .apk { background: rgba(5,15,38,.55); color: #7cc0ff; }
       <div class="hint">QR ਵਾਲੀ PDF ਫਾਈਲ</div>
       <div class="filename" id="fileName"></div>
     </div>
-
-    <div class="field">
-      <label>Applicant Name</label>
-      <input id="applicantName" placeholder="ਬਿਨੈਕਾਰ ਦਾ ਨਾਮ">
-    </div>
-    <div class="field">
-      <label>Applicant Mobile</label>
-      <input id="applicantMobile" placeholder="10-ਅੰਕਾਂ ਦਾ ਮੋਬਾਈਲ" maxlength="10">
-    </div>
-    <div class="field">
-      <label>6-Digit PIN</label>
-      <input id="uploadPin" type="password" placeholder="PIN" maxlength="6" inputmode="numeric">
-    </div>
-
+    <div class="field"><label>Applicant Name</label><input id="applicantName" placeholder="ਬਿਨੈਕਾਰ ਦਾ ਨਾਮ"></div>
+    <div class="field"><label>Applicant Mobile</label><input id="applicantMobile" placeholder="10-ਅੰਕਾਂ ਦਾ ਮੋਬਾਈਲ" maxlength="10"></div>
+    <div class="field"><label>6-Digit PIN</label><input id="uploadPin" type="password" placeholder="PIN" maxlength="6" inputmode="numeric"></div>
     <button class="btn-primary" onclick="doPreview(this)">Preview</button>
 
     <div id="previewResult" style="display:none;">
@@ -731,12 +467,8 @@ body.dark .apk { background: rgba(5,15,38,.55); color: #7cc0ff; }
         <span>📑 Pages: <b id="prevPages">0</b></span>
         <span>💸 Cost: <b id="prevCost">₹0</b></span>
       </div>
-      <div class="preview-box">
-        <img id="previewImg" src="" alt="Preview">
-      </div>
-      <button class="btn-primary" style="background:linear-gradient(135deg,#0062e6,#2f9bff);margin-top:12px;" onclick="doUpload(this)">
-        ✅ Confirm & Pay
-      </button>
+      <div class="preview-box"><img id="previewImg" src="" alt="Preview"></div>
+      <button class="btn-primary" style="background:linear-gradient(135deg,#0062e6,#2f9bff);margin-top:12px;" onclick="doUpload(this)">✅ Confirm & Pay</button>
     </div>
 
     <div id="downloadArea" style="display:none;margin-top:14px;">
@@ -761,129 +493,63 @@ body.dark .apk { background: rgba(5,15,38,.55); color: #7cc0ff; }
   <button onclick="doLogout()"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H5v16h5M15 8l4 4-4 4M19 12H9"/></svg><span>Logout</span></button>
 </nav>
 
-<!-- ========== PIN SETUP MODAL ========== -->
+<!-- PIN SETUP MODAL -->
 <div class="modal-overlay" id="pinModal">
   <div class="recharge-card" style="max-width:380px;">
-    <div class="rc-header">
-      <h2 id="pinTitle">Change PIN</h2>
-      <button class="rc-close" onclick="closePinSetup()">✕</button>
-    </div>
+    <div class="rc-header"><h2 id="pinTitle">Change PIN</h2><button class="rc-close" onclick="closePinSetup()">✕</button></div>
     <div style="padding:20px 22px;">
-      <div class="field" id="pinOldWrap">
-        <label>Old PIN</label>
-        <input id="pinOld" type="password" maxlength="6" inputmode="numeric" autocomplete="off" placeholder="ਪੁਰਾਣਾ PIN">
-      </div>
-      <div class="field">
-        <label>New 6-Digit PIN</label>
-        <input id="pinNew" type="password" maxlength="6" inputmode="numeric" placeholder="••••••">
-      </div>
-      <div class="field">
-        <label>Confirm PIN</label>
-        <input id="pinConfirm" type="password" maxlength="6" inputmode="numeric" placeholder="••••••">
-      </div>
+      <div class="field" id="pinOldWrap"><label>Old PIN</label><input id="pinOld" type="password" maxlength="6" inputmode="numeric" autocomplete="off" placeholder="ਪੁਰਾਣਾ PIN"></div>
+      <div class="field"><label>New 6-Digit PIN</label><input id="pinNew" type="password" maxlength="6" inputmode="numeric" placeholder="••••••"></div>
+      <div class="field"><label>Confirm PIN</label><input id="pinConfirm" type="password" maxlength="6" inputmode="numeric" placeholder="••••••"></div>
       <button class="btn-primary" id="pinSave" onclick="savePin(this)">Save PIN</button>
       <button class="btn-link" id="pinMode" onclick="setPinMode(!pinFirstTime)"></button>
     </div>
   </div>
 </div>
 
-<!-- ========== RECHARGE MODAL ========== -->
+<!-- RECHARGE MODAL -->
 <div id="rechargeModal" class="modal-overlay">
   <div class="recharge-card">
-    <div class="rc-header">
-      <h2>Wallet Recharge</h2>
-      <button class="rc-close" onclick="closeRecharge()">✕</button>
-    </div>
-
+    <div class="rc-header"><h2>Wallet Recharge</h2><button class="rc-close" onclick="closeRecharge()">✕</button></div>
     <div id="rcStep1">
       <div class="rc-label">Select Recharge Amount</div>
       <div class="rc-plans">
-        <button class="rc-plan" data-amount="300" onclick="selectPlan(this)">
-          <span class="rc-plan-amt">₹300</span>
-          <span class="rc-plan-tag">Popular</span>
-        </button>
-        <button class="rc-plan" data-amount="500" onclick="selectPlan(this)">
-          <span class="rc-plan-amt">₹500</span>
-        </button>
-        <button class="rc-plan" data-amount="1000" onclick="selectPlan(this)">
-          <span class="rc-plan-amt">₹1000</span>
-        </button>
-        <button class="rc-plan" data-amount="2000" onclick="selectPlan(this)">
-          <span class="rc-plan-amt">₹2000</span>
-        </button>
-        <button class="rc-plan" data-amount="5000" onclick="selectPlan(this)">
-          <span class="rc-plan-amt">₹5000</span>
-          <span class="rc-plan-tag">Best</span>
-        </button>
-        <button class="rc-plan rc-plan-custom" onclick="showCustomAmount()">
-          <span class="rc-plan-amt">Custom</span>
-        </button>
+        <button class="rc-plan" data-amount="300" onclick="selectPlan(this)"><span class="rc-plan-amt">₹300</span><span class="rc-plan-tag">Popular</span></button>
+        <button class="rc-plan" data-amount="500" onclick="selectPlan(this)"><span class="rc-plan-amt">₹500</span></button>
+        <button class="rc-plan" data-amount="1000" onclick="selectPlan(this)"><span class="rc-plan-amt">₹1000</span></button>
+        <button class="rc-plan" data-amount="2000" onclick="selectPlan(this)"><span class="rc-plan-amt">₹2000</span></button>
+        <button class="rc-plan" data-amount="5000" onclick="selectPlan(this)"><span class="rc-plan-amt">₹5000</span><span class="rc-plan-tag">Best</span></button>
+        <button class="rc-plan rc-plan-custom" onclick="showCustomAmount()"><span class="rc-plan-amt">Custom</span></button>
       </div>
-      <div id="rcCustomWrap" style="display:none;">
-        <input type="number" id="rcCustomInput" placeholder="Enter ₹300 – ₹50000" min="300" max="50000">
-      </div>
+      <div id="rcCustomWrap" style="display:none;"><input type="number" id="rcCustomInput" placeholder="Enter ₹300 – ₹50000" min="300" max="50000"></div>
       <button class="rc-continue" onclick="createRechargeOrder(this)">Continue →</button>
     </div>
-
     <div id="rcStep2" style="display:none;">
       <div class="rc-amt-banner">
         <div class="rc-amt-label">PAY EXACTLY</div>
         <div class="rc-amt-value" id="rcPayAmount">₹0.00</div>
         <div class="rc-amt-note">⚠️ Include paise (e.g. .41) — auto-match ਲਈ ਜ਼ਰੂਰੀ</div>
       </div>
-
       <div class="rc-timer">⏱ Time left: <b id="rcTimer">05:00</b></div>
-
-      <div class="rc-qr-wrap">
-        <img id="rcQrImg" src="" alt="QR Code">
-        <div class="rc-qr-hint">Scan QR or use UPI apps below</div>
-      </div>
-
+      <div class="rc-qr-wrap"><img id="rcQrImg" src="" alt="QR Code"><div class="rc-qr-hint">Scan QR or use UPI apps below</div></div>
       <div class="rc-upi-apps">
         <div class="rc-upi-title">⚡ Pay with any UPI App</div>
         <div class="rc-upi-grid">
-          <button class="upi-app-btn" onclick="openUPIApp('gpay')">
-            <div class="upi-icon upi-icon-gpay">G</div>
-            <span>GPay</span>
-          </button>
-          <button class="upi-app-btn" onclick="openUPIApp('phonepe')">
-            <div class="upi-icon upi-icon-phonepe">पे</div>
-            <span>PhonePe</span>
-          </button>
-          <button class="upi-app-btn" onclick="openUPIApp('paytm')">
-            <div class="upi-icon upi-icon-paytm">P</div>
-            <span>Paytm</span>
-          </button>
-          <button class="upi-app-btn" onclick="openUPIApp('bhim')">
-            <div class="upi-icon upi-icon-bhim">B</div>
-            <span>BHIM</span>
-          </button>
-          <button class="upi-app-btn" onclick="openUPIApp('amazon')">
-            <div class="upi-icon upi-icon-amazon">A</div>
-            <span>Amazon</span>
-          </button>
-          <button class="upi-app-btn" onclick="openUPIApp('cred')">
-            <div class="upi-icon upi-icon-cred">C</div>
-            <span>CRED</span>
-          </button>
-          <button class="upi-app-btn" onclick="openUPIApp('other')">
-            <div class="upi-icon upi-icon-other">₹</div>
-            <span>Other UPI</span>
-          </button>
+          <button class="upi-app-btn" onclick="openUPIApp('gpay')"><div class="upi-icon upi-icon-gpay">G</div><span>GPay</span></button>
+          <button class="upi-app-btn" onclick="openUPIApp('phonepe')"><div class="upi-icon upi-icon-phonepe">पे</div><span>PhonePe</span></button>
+          <button class="upi-app-btn" onclick="openUPIApp('paytm')"><div class="upi-icon upi-icon-paytm">P</div><span>Paytm</span></button>
+          <button class="upi-app-btn" onclick="openUPIApp('bhim')"><div class="upi-icon upi-icon-bhim">B</div><span>BHIM</span></button>
+          <button class="upi-app-btn" onclick="openUPIApp('amazon')"><div class="upi-icon upi-icon-amazon">A</div><span>Amazon</span></button>
+          <button class="upi-app-btn" onclick="openUPIApp('cred')"><div class="upi-icon upi-icon-cred">C</div><span>CRED</span></button>
+          <button class="upi-app-btn" onclick="openUPIApp('other')"><div class="upi-icon upi-icon-other">₹</div><span>Other UPI</span></button>
         </div>
       </div>
-
       <div class="rc-copy-upi">
-        <div>
-          <div class="rc-copy-label">Or copy UPI ID</div>
-          <div class="rc-copy-value" id="rcUpiId">—</div>
-        </div>
+        <div><div class="rc-copy-label">Or copy UPI ID</div><div class="rc-copy-value" id="rcUpiId">—</div></div>
         <button class="rc-copy-btn" onclick="copyUpiId()">Copy</button>
       </div>
-
       <button class="rc-cancel" onclick="closeRecharge()">Cancel</button>
     </div>
-
     <div id="rcStep3" style="display:none;">
       <div class="rc-success">
         <div class="rc-success-icon"><svg viewBox="0 0 52 52"><circle cx="26" cy="26" r="24"/><path d="M15 27l7 7 15-15"/></svg></div>
@@ -896,7 +562,6 @@ body.dark .apk { background: rgba(5,15,38,.55); color: #7cc0ff; }
   </div>
 </div>
 
-<!-- ========== TOAST ========== -->
 <div class="toast" id="toast"></div>
 
 <script>
@@ -919,7 +584,13 @@ async function api(url, opts = {}) {
   }
   try {
     const r = await fetch(url, opts);
-    return await r.json();
+    const data = await r.json();
+    // ✅ Session expired handling
+    if (r.status === 401 && !url.includes('/api/login') && !url.includes('/api/me')) {
+      document.getElementById('topbar').style.display = 'none';
+      showScreen('screenLogin');
+    }
+    return data;
   } catch (e) {
     toast('Network error', 'error');
     return { ok: false, error: 'Network error' };
@@ -933,13 +604,8 @@ function showScreen(id) {
   document.getElementById(id).classList.add('active');
 }
 
-// FIXED: pending email stored in sessionStorage (per-tab)
-function setPendingEmail(email) {
-  try { sessionStorage.setItem('es-pending-email', email || ''); } catch (e) {}
-}
-function getPendingEmail() {
-  try { return sessionStorage.getItem('es-pending-email') || ''; } catch (e) { return ''; }
-}
+function setPendingEmail(email) { try { sessionStorage.setItem('es-pending-email', email || ''); } catch (e) {} }
+function getPendingEmail() { try { return sessionStorage.getItem('es-pending-email') || ''; } catch (e) { return ''; } }
 
 // ============================================
 // AUTH
@@ -948,14 +614,9 @@ async function doLogin(btn) {
   const identifier = document.getElementById('loginId').value.trim();
   const password = document.getElementById('loginPwd').value;
   if (!identifier || !password) return toast('ਈਮੇਲ/ਮੋਬਾਈਲ ਅਤੇ ਪਾਸਵਰਡ ਭਰੋ', 'error');
-
   btn.disabled = true; btn.textContent = 'Logging in...';
-  const res = await api('/api/login', {
-    method: 'POST', headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({ identifier, password })
-  });
+  const res = await api('/api/login', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ identifier, password }) });
   btn.disabled = false; btn.textContent = 'Login';
-
   if (res.ok) {
     toast('Login ਸਫਲ', 'success');
     await loadDashboard();
@@ -979,14 +640,9 @@ async function doRegister(btn) {
     password: document.getElementById('regPwd').value
   };
   if (!Object.values(data).every(v => v)) return toast('ਸਾਰੇ ਖੇਤਰ ਭਰੋ', 'error');
-
   btn.disabled = true; btn.textContent = 'Creating...';
-  const res = await api('/api/register', {
-    method: 'POST', headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify(data)
-  });
+  const res = await api('/api/register', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data) });
   btn.disabled = false; btn.textContent = 'Register';
-
   if (res.ok) {
     toast('OTP ਭੇਜ ਦਿੱਤਾ ਗਿਆ', 'success');
     setPendingEmail(res.email);
@@ -1002,14 +658,9 @@ async function doVerifyEmail(btn) {
   if (!otp) return toast('OTP ਭਰੋ', 'error');
   const email = getPendingEmail();
   if (!email) return toast('Email missing — register again', 'error');
-
   btn.disabled = true; btn.textContent = 'Verifying...';
-  const res = await api('/api/verify-email', {
-    method: 'POST', headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({ email, otp })
-  });
+  const res = await api('/api/verify-email', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ email, otp }) });
   btn.disabled = false; btn.textContent = 'Verify';
-
   if (res.ok) {
     toast('ਈਮੇਲ ਵੈਰੀਫਾਈ ਹੋ ਗਈ', 'success');
     setPendingEmail('');
@@ -1023,10 +674,7 @@ async function doResendOtp(btn) {
   const email = getPendingEmail();
   if (!email) return toast('Email missing — register again', 'error');
   btn.disabled = true; btn.textContent = 'Sending...';
-  const res = await api('/api/resend-verify', {
-    method: 'POST', headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({ email })
-  });
+  const res = await api('/api/resend-verify', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ email }) });
   btn.disabled = false; btn.textContent = 'OTP ਦੁਬਾਰਾ ਭੇਜੋ';
   toast(res.ok ? 'OTP ਭੇਜ ਦਿੱਤਾ' : (res.error || 'Fail'), res.ok ? 'success' : 'error');
 }
@@ -1035,10 +683,7 @@ async function doForgotPassword(btn) {
   const email = document.getElementById('forgotEmail').value.trim();
   if (!email) return toast('ਈਮੇਲ ਭਰੋ', 'error');
   btn.disabled = true; btn.textContent = 'Sending...';
-  const res = await api('/api/forgot-password', {
-    method: 'POST', headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({ email })
-  });
+  const res = await api('/api/forgot-password', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ email }) });
   btn.disabled = false; btn.textContent = 'Send OTP';
   if (res.ok) {
     toast('OTP ਭੇਜ ਦਿੱਤਾ', 'success');
@@ -1055,14 +700,9 @@ async function doResetPassword(btn) {
   if (!otp || !password) return toast('ਸਾਰੇ ਖੇਤਰ ਭਰੋ', 'error');
   const email = getPendingEmail();
   if (!email) return toast('Email missing — try again', 'error');
-
   btn.disabled = true; btn.textContent = 'Resetting...';
-  const res = await api('/api/reset-password', {
-    method: 'POST', headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({ email, otp, password })
-  });
+  const res = await api('/api/reset-password', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ email, otp, password }) });
   btn.disabled = false; btn.textContent = 'Reset';
-
   if (res.ok) {
     toast('ਪਾਸਵਰਡ ਬਦਲ ਗਿਆ', 'success');
     setPendingEmail('');
@@ -1080,6 +720,7 @@ let currentUser = null;
 async function loadDashboard() {
   const res = await api('/api/me');
   if (!res.ok) {
+    document.getElementById('topbar').style.display = 'none';
     showScreen('screenLogin');
     return;
   }
@@ -1129,12 +770,8 @@ async function savePin(btn) {
   if (!/^\d{6}$/.test(pin)) return toast('ਨਵਾਂ PIN 6 ਅੰਕਾਂ ਦਾ ਹੋਵੇ', 'error');
   if (pin !== confirmPin) return toast('PIN ਮੈਚ ਨਹੀਂ', 'error');
   if (!pinFirstTime && pin === old_pin) return toast('ਨਵਾਂ PIN ਵੱਖਰਾ ਰੱਖੋ', 'error');
-
   btn.disabled = true; btn.textContent = 'Saving...';
-  const res = await api('/api/setup-pin', {
-    method: 'POST', headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify(pinFirstTime ? { pin } : { old_pin, pin })
-  });
+  const res = await api('/api/setup-pin', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(pinFirstTime ? { pin } : { old_pin, pin }) });
   btn.disabled = false; btn.textContent = 'Save PIN';
   if (res.ok) {
     if (currentUser) currentUser.has_pin = true;
@@ -1146,7 +783,7 @@ async function savePin(btn) {
 }
 
 // ============================================
-// RECHARGE MODAL
+// RECHARGE
 // ============================================
 let selectedAmount = 0;
 let currentOrder = null;
@@ -1168,6 +805,8 @@ function closeRecharge() {
   document.getElementById('rechargeModal').classList.remove('active');
   if (timerInterval) clearInterval(timerInterval);
   if (statusPolling) clearInterval(statusPolling);
+  timerInterval = null;
+  statusPolling = null;
   currentOrder = null;
 }
 
@@ -1177,7 +816,6 @@ function selectPlan(el) {
   selectedAmount = parseFloat(el.dataset.amount);
   document.getElementById('rcCustomWrap').style.display = 'none';
 }
-
 function showCustomAmount() {
   document.querySelectorAll('.rc-plan').forEach(p => p.classList.remove('selected'));
   document.getElementById('rcCustomWrap').style.display = 'block';
@@ -1193,45 +831,24 @@ async function createRechargeOrder(btn) {
     if (amount > 50000) return toast('ਵੱਧ ਤੋਂ ਵੱਧ ₹50000', 'error');
   }
   if (!amount) return toast('ਰਕਮ ਚੁਣੋ', 'error');
-
   btn.disabled = true; btn.textContent = 'Creating order...';
-
-  const res = await api('/api/recharge/create', {
-    method: 'POST', headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({ amount })
-  });
-
+  const res = await api('/api/recharge/create', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ amount }) });
   btn.disabled = false; btn.textContent = 'Continue →';
-
   if (!res.ok) return toast(res.error || 'Error', 'error');
-
   currentOrder = res;
   document.getElementById('rcPayAmount').textContent = '₹' + res.payable_amount;
-
-  // FIXED: QR with error handler
   const qrImg = document.getElementById('rcQrImg');
-  qrImg.onerror = () => {
-    qrImg.style.display = 'none';
-    toast('QR ਲੋਡ ਨਹੀਂ ਹੋਇਆ — UPI ID copy ਕਰੋ', 'error');
-  };
+  qrImg.onerror = () => { qrImg.style.display = 'none'; toast('QR ਲੋਡ ਨਹੀਂ ਹੋਇਆ — UPI ID copy ਕਰੋ', 'error'); };
   qrImg.onload = () => { qrImg.style.display = ''; };
-  qrImg.src = res.qr_b64
-    ? 'data:image/png;base64,' + res.qr_b64
-    : res.qr_url + '?t=' + Date.now();
-
+  qrImg.src = res.qr_b64 ? 'data:image/png;base64,' + res.qr_b64 : res.qr_url + '?t=' + Date.now();
   document.getElementById('rcUpiId').textContent = extractUpiId(res.upi_uri);
-
   document.getElementById('rcStep1').style.display = 'none';
   document.getElementById('rcStep2').style.display = 'block';
-
   startTimer(res.expires_in);
   startStatusPolling(res.order_id);
 }
 
-function extractUpiId(uri) {
-  const m = (uri || '').match(/pa=([^&]+)/);
-  return m ? decodeURIComponent(m[1]) : '';
-}
+function extractUpiId(uri) { const m = (uri || '').match(/pa=([^&]+)/); return m ? decodeURIComponent(m[1]) : ''; }
 
 function startTimer(seconds) {
   if (timerInterval) clearInterval(timerInterval);
@@ -1260,13 +877,13 @@ function startStatusPolling(orderId) {
     const res = await api(`/api/recharge/status?order_id=${orderId}`);
     if (!res.ok) return;
     if (res.status === 'completed') {
-      clearInterval(statusPolling);
-      clearInterval(timerInterval);
+      clearInterval(statusPolling); clearInterval(timerInterval);
+      statusPolling = null; timerInterval = null;
       showRechargeSuccess(res.base_amount);
       await loadDashboard();
     } else if (res.status === 'expired') {
-      clearInterval(statusPolling);
-      clearInterval(timerInterval);
+      clearInterval(statusPolling); clearInterval(timerInterval);
+      statusPolling = null; timerInterval = null;
       toast('⏱ Order expired', 'error');
       closeRecharge();
     }
@@ -1288,15 +905,11 @@ async function copyUpiId() {
   } catch (e) {
     const ta = document.createElement('textarea');
     ta.value = txt;
-    document.body.appendChild(ta);
-    ta.select();
-    document.execCommand('copy');
-    document.body.removeChild(ta);
+    document.body.appendChild(ta); ta.select(); document.execCommand('copy'); document.body.removeChild(ta);
     toast('UPI ID copy ਹੋ ਗਿਆ', 'success');
   }
 }
 
-// ============== UPI APP DEEP LINKS — FIXED ==============
 const UPI_APP_CONFIG = {
   gpay:     { android: 'com.google.android.apps.nbu.paisa.user', ios: 'tez://upi/pay' },
   phonepe:  { android: 'com.phonepe.app',                        ios: 'phonepe://pay' },
@@ -1308,38 +921,25 @@ const UPI_APP_CONFIG = {
 };
 
 function openUPIApp(appKey) {
-  if (!currentOrder || !currentOrder.upi_uri) {
-    return toast('Order ਤਿਆਰ ਨਹੀਂ', 'error');
-  }
+  if (!currentOrder || !currentOrder.upi_uri) return toast('Order ਤਿਆਰ ਨਹੀਂ', 'error');
   const baseUri = currentOrder.upi_uri;
   const cfg = UPI_APP_CONFIG[appKey] || UPI_APP_CONFIG.other;
   const ua = navigator.userAgent || '';
   const isAndroid = /Android/i.test(ua);
   const isIOS = /iPhone|iPad|iPod/i.test(ua);
-
   let finalUri = baseUri;
-
   if (isAndroid && cfg.android) {
-    // FIXED: correct Android intent format
-    finalUri = 'intent://' + baseUri.replace(/^upi:\/\//, '')
-              + '#Intent;scheme=upi;package=' + cfg.android + ';end';
+    finalUri = 'intent://' + baseUri.replace(/^upi:\/\//, '') + '#Intent;scheme=upi;package=' + cfg.android + ';end';
   } else if (isIOS && cfg.ios) {
     finalUri = baseUri.replace(/^upi:\/\//, cfg.ios.replace('://pay', '://'));
   }
-
-  try {
-    window.location.href = finalUri;
-  } catch (e) {
-    setTimeout(() => {
-      toast('App ਨਹੀਂ ਖੁੱਲ੍ਹਿਆ — QR scan ਕਰੋ', 'error');
-    }, 800);
+  try { window.location.href = finalUri; } catch (e) {
+    setTimeout(() => toast('App ਨਹੀਂ ਖੁੱਲ੍ਹਿਆ — QR scan ਕਰੋ', 'error'), 800);
   }
 }
 
 if (!/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) {
-  document.addEventListener('DOMContentLoaded', () => {
-    document.querySelectorAll('.rc-upi-apps').forEach(el => el.style.display = 'none');
-  });
+  document.addEventListener('DOMContentLoaded', () => { document.querySelectorAll('.rc-upi-apps').forEach(el => el.style.display = 'none'); });
 }
 
 // ============================================
@@ -1347,10 +947,9 @@ if (!/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) {
 // ============================================
 let selectedFile = null;
 let previewData = null;
-
-// FIXED: memory leak prevention
 let lastFardUrl = null;
 let lastReceiptUrl = null;
+
 function revokeOldUrls() {
   if (lastFardUrl) { URL.revokeObjectURL(lastFardUrl); lastFardUrl = null; }
   if (lastReceiptUrl) { URL.revokeObjectURL(lastReceiptUrl); lastReceiptUrl = null; }
@@ -1374,18 +973,13 @@ async function doPreview(btn) {
   if (!selectedFile) return toast('PDF ਚੁਣੋ', 'error');
   const pin = document.getElementById('uploadPin').value.trim();
   if (!/^\d{6}$/.test(pin)) return toast('6-ਅੰਕਾਂ ਦਾ PIN ਭਰੋ', 'error');
-
   btn.disabled = true; btn.textContent = 'Generating preview...';
-
   const fd = new FormData();
   fd.append('pdf_file', selectedFile);
   fd.append('pin', pin);
-
   const res = await api('/api/preview', { method: 'POST', body: fd });
   btn.disabled = false; btn.textContent = 'Preview';
-
   if (!res.ok) return toast(res.error || 'Preview fail', 'error');
-
   previewData = res;
   document.getElementById('prevPages').textContent = res.pages;
   document.getElementById('prevCost').textContent = '₹' + res.total;
@@ -1399,42 +993,28 @@ async function doUpload(btn) {
   const pin = document.getElementById('uploadPin').value.trim();
   const applicant_name = document.getElementById('applicantName').value.trim();
   const applicant_mobile = document.getElementById('applicantMobile').value.trim();
-
   if (!applicant_name) return toast('ਬਿਨੈਕਾਰ ਦਾ ਨਾਮ ਭਰੋ', 'error');
   if (!/^[6-9]\d{9}$/.test(applicant_mobile)) return toast('ਸਹੀ ਮੋਬਾਈਲ ਨੰਬਰ ਭਰੋ', 'error');
-
   btn.disabled = true; btn.textContent = 'Processing...';
-
   const fd = new FormData();
   fd.append('pdf_file', selectedFile);
   fd.append('pin', pin);
   fd.append('applicant_name', applicant_name);
   fd.append('applicant_mobile', applicant_mobile);
-
   const res = await api('/upload', { method: 'POST', body: fd });
   btn.disabled = false; btn.textContent = '✅ Confirm & Pay';
-
   if (!res.ok) return toast(res.error || 'Upload fail', 'error');
-
-  // FIXED: revoke old URLs first
   revokeOldUrls();
-
   const fardBlob = b64toBlob(res.fard_b64, 'application/pdf');
   const receiptBlob = b64toBlob(res.receipt_b64, 'application/pdf');
   lastFardUrl = URL.createObjectURL(fardBlob);
   lastReceiptUrl = URL.createObjectURL(receiptBlob);
-
   const fardLink = document.getElementById('fardDownload');
-  fardLink.href = lastFardUrl;
-  fardLink.download = res.fard_filename;
-
+  fardLink.href = lastFardUrl; fardLink.download = res.fard_filename;
   const receiptLink = document.getElementById('receiptDownload');
-  receiptLink.href = lastReceiptUrl;
-  receiptLink.download = res.receipt_filename;
-
+  receiptLink.href = lastReceiptUrl; receiptLink.download = res.receipt_filename;
   document.getElementById('downloadArea').style.display = 'block';
   document.getElementById('previewResult').style.display = 'none';
-
   toast('✅ PDF ਤਿਆਰ ਹੈ — Download ਕਰੋ', 'success');
   await loadDashboard();
 }
@@ -1473,14 +1053,10 @@ document.addEventListener('pointerdown', e => {
 });
 
 ['copy', 'cut', 'contextmenu', 'dragstart', 'selectstart'].forEach(type =>
-  document.addEventListener(type, e => {
-    if (!e.target.closest?.('input, textarea, .rc-copy-value')) e.preventDefault();
-  }));
+  document.addEventListener(type, e => { if (!e.target.closest?.('input, textarea, .rc-copy-value')) e.preventDefault(); }));
 ['gesturestart', 'gesturechange'].forEach(type => document.addEventListener(type, e => e.preventDefault()));
 document.addEventListener('wheel', e => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
-document.addEventListener('keydown', e => {
-  if ((e.ctrlKey || e.metaKey) && ['+', '-', '=', '0'].includes(e.key)) e.preventDefault();
-});
+document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && ['+', '-', '=', '0'].includes(e.key)) e.preventDefault(); });
 
 const inApp = matchMedia('(display-mode: standalone)').matches || document.referrer.startsWith('android-app://');
 if (!inApp) fetch('/static/EasySewa.apk', { method: 'HEAD' })
@@ -1490,17 +1066,11 @@ if (!inApp) fetch('/static/EasySewa.apk', { method: 'HEAD' })
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 let installEvent = null;
 const installBar = document.getElementById('install');
-window.addEventListener('beforeinstallprompt', e => {
-  e.preventDefault();
-  installEvent = e;
-  installBar.hidden = false;
-});
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvent = e; installBar.hidden = false; });
 document.getElementById('installBtn').onclick = async () => {
   if (!installEvent) return;
-  installBar.hidden = true;
-  installEvent.prompt();
-  await installEvent.userChoice;
-  installEvent = null;
+  installBar.hidden = true; installEvent.prompt();
+  await installEvent.userChoice; installEvent = null;
 };
 document.getElementById('installNo').onclick = () => installBar.hidden = true;
 window.addEventListener('appinstalled', () => { installBar.hidden = true; toast('App ਇੰਸਟਾਲ ਹੋ ਗਈ', 'success'); });
@@ -1591,13 +1161,9 @@ new MutationObserver(() => {
 // ============================================
 (async function init() {
   const res = await api('/api/me');
-  if (res.ok) {
-    await loadDashboard();
-  } else {
-    showScreen('screenLogin');
-  }
+  if (res.ok) { await loadDashboard(); }
+  else { showScreen('screenLogin'); }
 })();
 </script>
-
 </body>
 </html>
