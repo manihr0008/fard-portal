@@ -1,1 +1,1 @@
-web: gunicorn app:app --bind 0.0.0.0:$PORT --timeout 120 --workers 2 --threads 4
+web: gunicorn app:app --bind 0.0.0.0:$PORT --worker-class gthread --workers 1 --threads 16 --timeout 180 --keep-alive 30 --max-requests 500 --max-requests-jitter 50 --graceful-timeout 20 --access-logfile - --error-logfile -
