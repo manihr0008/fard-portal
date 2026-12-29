@@ -669,16 +669,6 @@ def index():
             return send_from_directory(folder, "index.html")
     return jsonify({"ok": False, "error": "index.html not found"}), 404
 
-@app.route("/debug/files")
-def debug_files():
-    """Temporary debug route — remove after fixing."""
-    files = []
-    for root, dirs, fs in os.walk(BASE_DIR):
-        dirs[:] = [d for d in dirs if d not in (".git", "node_modules", "__pycache__", ".venv")]
-        for f in fs:
-            files.append(os.path.relpath(os.path.join(root, f), BASE_DIR))
-    return jsonify({"base": BASE_DIR, "files": sorted(files)[:300]})
-
 @app.route("/manifest.webmanifest")
 def manifest():
     return send_from_directory(app.static_folder, "manifest.webmanifest",
